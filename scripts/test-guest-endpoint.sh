@@ -42,6 +42,9 @@
 # reference deployment on 2026-08-10, where the demo loop then transcoded 4K
 # for nobody until it was noticed. Timings per cycle are printed at the end.
 # Exit 0 all pass, 1 any fail, 2 precondition.
+# On a non-zero exit the full logs of telemetry, rtmp-ingest, earshot and
+# loop-source, plus every pusher's log, are saved before telemetry is
+# recreated, in $GUEST_TEST_LOGDIR (default scratch/guest-test-logs/<time>).
 set -u
 cd "$(dirname "$0")/.."
 
@@ -269,8 +272,11 @@ why_not_live() {  # why_not_live <name>
     local name=$1
     echo "[guest-test]   pusher log (/tmp/guestpush-$name.log):"
     sed 's/^/[guest-test]     /' "/tmp/guestpush-$name.log" 2>/dev/null | head -15         || echo "[guest-test]     (no log - container may never have started)"
-    echo "[guest-test]   arbiter's last words:"
-    docker compose logs --tail 15 telemetry 2>/dev/null         | grep -iE "guest|reject|ban|grace" | sed 's/^/[guest-test]     /' | tail -8
+    # Unfiltered on purpose. A keyword filter here once kept a single frame of a
+    # Python traceback and dropped the exception line, so the one failure it
+    # was meant to explain (nightly run #395, 2026-12-03) stayed unexplained.
+    echo "[guest-test]   arbiter's last words (telemetry, last 40 lines):"
+    docker compose logs --no-log-prefix --tail 40 telemetry 2>/dev/null | sed 's/^/[guest-test]     /'
 }
 
 # Wait through a grace window until the slot is free AND the loop publishes.
@@ -311,6 +317,17 @@ log "starting stack with GUEST_ENABLED=1 GRACE=$TG_GRACE CAP=$TG_CAP COOLDOWN=$T
 restore_stack() {
     local rc=$?
     [ -n "${REPORT:-}" ] && rm -f "$REPORT"
+    # On any failure, keep the full logs BEFORE telemetry is recreated below:
+    # the recreate starts a new container, and its log starts empty.
+    if [ "$rc" -ne 0 ]; then
+        local dir="${GUEST_TEST_LOGDIR:-scratch/guest-test-logs/$(date +%Y%m%d-%H%M%S)}" s
+        mkdir -p "$dir"
+        for s in telemetry rtmp-ingest earshot loop-source; do
+            docker compose logs --timestamps --no-log-prefix "$s" > "$dir/$s.log" 2>&1 || true
+        done
+        cp /tmp/guestpush-*.log "$dir/" 2>/dev/null || true
+        log "full service logs and pusher logs saved in $dir"
+    fi
     log "restoring production timings (unsetting the suite's overrides)"
     env -u GUEST_GRACE_S -u GUEST_MAX_S -u GUEST_COOLDOWN_S -u TEL_IDLE_STOP_MIN \
         docker compose up -d --force-recreate --no-deps telemetry >/dev/null 2>&1 \

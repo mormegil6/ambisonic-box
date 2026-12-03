@@ -342,7 +342,19 @@ jobs:
       - name: test-guest-endpoint.sh
         env:
           GUEST_ENABLED: '1'
+          GUEST_TEST_LOGDIR: ${{ runner.temp }}/guest-test-logs
         run: ./scripts/test-guest-endpoint.sh
+
+      # The suite recreates telemetry on exit, so the step below sees only the
+      # new container's log. The full logs from the failed run are these.
+      - name: upload the suite's logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: guest-test-logs
+          path: ${{ runner.temp }}/guest-test-logs
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: diagnostics on failure
         if: failure()
