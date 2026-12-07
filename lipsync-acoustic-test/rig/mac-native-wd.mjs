@@ -5,7 +5,7 @@ const [tag, browser] = process.argv.slice(2); const PI = process.env.PI || 'pi-h
 const here = path.dirname(new URL(import.meta.url).pathname), out = path.join(here, '../runs');
 const [WX, WY] = (process.env.WIN || '80,60').split(',').map(Number);
 const sleep = ms => new Promise(r => setTimeout(r, ms)); const PORT = browser === 'firefox' ? 4450 : 4451;
-const srv = http.createServer((q, r) => { const f = path.join(here, 'www', q.url.split('?')[0].slice(1)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); }
+const srv = http.createServer((q, r) => { const f = path.join(here, 'www', path.basename(q.url.split('?')[0])); if (!fs.existsSync(f) || !fs.statSync(f).isFile()) { r.writeHead(404); return r.end(); }
   const buf = fs.readFileSync(f); r.writeHead(200, { 'Content-Type': f.endsWith('.mp4') ? 'video/mp4' : 'text/html', 'Content-Length': buf.length }); r.end(buf); }).listen(8771, '127.0.0.1');
 const driver = spawn(browser === 'firefox' ? 'geckodriver' : 'safaridriver', ['-p', String(PORT)], { stdio: 'ignore' });
 const base = `http://127.0.0.1:${PORT}`;

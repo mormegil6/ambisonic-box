@@ -30,7 +30,7 @@ export function startProxy({ port, clip, bundle, base = 'https://stream.bmroz.eu
         body = Buffer.from(body.toString('utf8').replace('<head>', '<head><script>' + INSTRUMENT + '</script>'));
       }
       res.writeHead(r.status, { ...out, 'Content-Length': body.length }); res.end(req.method === 'HEAD' ? undefined : body);
-    } catch (e) { res.writeHead(502); res.end(String(e)); }
+    } catch (e) { console.error('proxy:', req.url, e); res.writeHead(502); res.end('proxy: the request failed, see the terminal'); }
   });
   return new Promise(ok => server.listen(port, '127.0.0.1', () => ok(server)));
 }
