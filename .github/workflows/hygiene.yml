@@ -55,6 +55,9 @@ jobs:
           python3 -m compileall -q telemetry services/srt-gateway
           echo "ok"
 
+      - name: the guest grace timer against a stepped wall clock
+        run: python3 tests/telemetry/test_guest_grace.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'

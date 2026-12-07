@@ -1549,9 +1549,22 @@ def guest_tick():
     with _guest_lock:
         now = time.time()
         if _guest["state"] == "grace" and _guest["grace_started"]:
-            if now - _guest["grace_started"] >= GUEST_GRACE_S:
+            left = GUEST_GRACE_S - (now - _guest["grace_started"])
+            if left <= 0:
                 ended = "grace expired"
                 _guest_end_locked(ended)
+            else:
+                # Not yet, by the wall clock: aim the timer at what is left.
+                # The timer that calls this counts on the monotonic clock and
+                # this compares time.time(), and the two do not always agree:
+                # where the wall clock is stepped back (Docker Desktop's VM
+                # does it by up to 10 ms, 4 times in 780 one-second timers,
+                # measured 2026-12-07) the timer fires with the grace a few
+                # milliseconds short. Before this the early firing did nothing
+                # and the grace ran on until the next collector cycle, up to
+                # TEL_INTERVAL late, with the slot held and the loop down
+                # (the guest suite's "loop did not resume", twice in two runs).
+                _grace_timer_arm(left)
         elif _guest["state"] == "live":
             # update pings come every 10 s; 60 s of silence means ingest died or
             # the callback path broke mid-session. Treat as a disconnect.
