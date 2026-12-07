@@ -104,12 +104,12 @@ Authoritative, because it reports the value the gateway is running with rather t
 Filled in, the URL looks like this. **The passphrase below is an example - yours will be different**, and pasting this one will be refused at the handshake:
 
 ```
-srt://127.0.0.1:8891?streamid=owner,projection=360&passphrase=th1s-is-n0t-your-passphrase-check-your-env-file&latency=2000000&pkt_size=1128
+srt://127.0.0.1:8891?streamid=owner,projection=360-2d&passphrase=th1s-is-n0t-your-passphrase-check-your-env-file&latency=2000000&pkt_size=1128
 ```
 
-Everything except the passphrase is literal, including the word `owner` and the `,projection=360` after it. `127.0.0.1` is right when OBS runs on the box itself. Anywhere else, replace only that part with the address you reach the box on, and leave the rest exactly as it is.
+Everything except the passphrase is literal, including the word `owner` and the `,projection=360-2d` after it. `127.0.0.1` is right when OBS runs on the box itself. Anywhere else, replace only that part with the address you reach the box on, and leave the rest exactly as it is.
 
-`projection=360` says the picture is a full sphere. With a 180° camera, write `streamid=owner,projection=180` for a single square picture or `streamid=owner,projection=180-3d` for left and right eye side by side. The details are in [A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360).
+`projection=360-2d` says the picture is a full sphere. With a 180° camera, write `streamid=owner,projection=180-2d` for a single square picture or `streamid=owner,projection=180-3d` for left and right eye side by side. The details are in [A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360).
 
 **Beware a space in front of `srt://` when you paste.** It is invisible in that field, and it does not fail the way you would expect: ffmpeg stops recognising `srt://` as a protocol and treats the whole string as a filename, so OBS reports `No such file or directory` and it reads as though the box is unreachable. On Windows the same paste says `Invalid argument` instead. If you meet either, click into the field, press Home, and delete one character before believing anything else. Diagnosed the hard way on 2026-08-10.
 
@@ -119,7 +119,7 @@ Everything except the passphrase is literal, including the word `owner` and the 
 |---|---|
 | Type | **Custom Output (FFmpeg)** |
 | FFmpeg Output Type | **Output to URL** |
-| File path or URL | `srt://<box-address>:8891?streamid=owner,projection=360&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128` - `127.0.0.1` if OBS runs on the box, otherwise the address you reach it on |
+| File path or URL | `srt://<box-address>:8891?streamid=owner,projection=360-2d&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128` - `127.0.0.1` if OBS runs on the box, otherwise the address you reach it on |
 | Container Format | **mpegts** |
 | Audio Encoder | plain **`aac`** - tick **"Show all codecs"** if it is hidden |
 | Audio Track | tick **1, 2, 3, 4** |
@@ -128,7 +128,7 @@ Everything except the passphrase is literal, including the word `owner` and the 
 
 <div align="center"><img src="images/obs-macos/08_OBS-recording-streaming-settings.png" width="92%" alt="OBS Settings, Output, Recording tab on macOS: Output Mode Advanced, Type is Custom Output (FFmpeg), FFmpeg Output Type is Output to URL, the URL srt://127.0.0.1:8891?streamid=owner&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128, Container Format mpegts, Video Bitrate 20000 Kbps, Keyframe interval 60, Show all codecs ticked, Video Encoder h264_videotoolbox, Audio Bitrate 384 Kbps, Audio Track 1 to 4 ticked and 5 to 6 clear, Audio Encoder aac."></div>
 
-<p align="center"><em>The URL carries both parameters that matter: <code>&amp;latency=2000000</code>, since SRT's default of about 120 ms survives loopback and little else, and <code>&amp;pkt_size=1128</code>, for the reason in <a href="#5-point-obs-at-the-box">the tunnel trap below</a>. The passphrase is shown as a placeholder, and the link in the screenshot is an older one, without the <code>,projection=360</code> that now follows <code>owner</code>. <code>./scripts/setup.sh</code> prints the current link with your real passphrase in it, so paste that one. <code>127.0.0.1</code> is right only when OBS runs on the box, otherwise put the address you reach it on. The 20000 Kbps here is for 8K; 6000 suits 4096x2048, so set it against your own resolution and uplink rather than copying the figure.</em></p>
+<p align="center"><em>The URL carries both parameters that matter: <code>&amp;latency=2000000</code>, since SRT's default of about 120 ms survives loopback and little else, and <code>&amp;pkt_size=1128</code>, for the reason in <a href="#5-point-obs-at-the-box">the tunnel trap below</a>. The passphrase is shown as a placeholder, and the link in the screenshot is an older one, without the <code>,projection=360-2d</code> that now follows <code>owner</code>. <code>./scripts/setup.sh</code> prints the current link with your real passphrase in it, so paste that one. <code>127.0.0.1</code> is right only when OBS runs on the box, otherwise put the address you reach it on. The 20000 Kbps here is for 8K; 6000 suits 4096x2048, so set it against your own resolution and uplink rather than copying the figure.</em></p>
 
 The screenshot shows **`h264_videotoolbox`**, Apple's hardware encoder, which keeps the work off the CPU. `libx264` is the software fallback and is present on every machine. Whichever you choose, keep the keyframe interval at 60 frames - 2 s at 30 fps - because that is what the segment duration downstream is aligned to.
 
@@ -148,7 +148,7 @@ The URL above uses whatever address reaches your box. To stream from a different
 1. **On your router**, forward UDP 8891 to the box. The owner route already listens on all interfaces, so there is nothing to change on the box itself.
 2. **In OBS**, put the address you reach the box on into the same URL:
 
-`srt://<address-you-reach-the-box-on>:8891?streamid=owner,projection=360&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128`
+`srt://<address-you-reach-the-box-on>:8891?streamid=owner,projection=360-2d&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128`
 
 That is the whole thing: an address, a port, your key, and the stream goes. The URL has the same shape whether you reach the box over a LAN, a VPN or the open internet, so nothing about your OBS setup changes when you travel.
 
@@ -168,7 +168,7 @@ Everything above sends **your** stream, authenticated. The guest endpoint answer
 
 | | Owner (above) | Guest |
 |---|---|---|
-| URL | `srt://<box>:8891?streamid=owner,projection=360&passphrase=<SRT_OWNER_PASSPHRASE>&...` | `srt://<box>:8890?streamid=<any-name>,projection=360&...` |
+| URL | `srt://<box>:8891?streamid=owner,projection=360-2d&passphrase=<SRT_OWNER_PASSPHRASE>&...` | `srt://<box>:8890?streamid=<any-name>,projection=360-2d&...` |
 | Reachable from | loopback, a VPN address, or a forwarded public port | wherever the guest is, so a LAN or public address |
 
 Turn it on with `GUEST_ENABLED=1` in `.env` and `docker compose up -d`. The dashboard on `:8090` then shows a **GUEST ENDPOINT** row reading `free`; while it is off that row reads `disabled` and every push is refused with a bare `Couldn't open ... I/O error` that looks like a network fault and is not one. Sessions are capped, rate-limited and logged - the rules are in [docs/GUEST-ENDPOINT.md](GUEST-ENDPOINT.md). Read that before exposing it, because it genuinely takes no password from anyone.

@@ -150,9 +150,9 @@ Two ways in. **SRT is the recommended one**: stock OBS, no patched fork, the sam
 |---|---|---|
 | Sender | stock OBS, macOS or Windows | OBS Music Edition, Windows only |
 | Audio | one 4-channel track (1st order) or four (3rd order), detected from the stream | one AAC track, 4 or 16 channels, passed straight through (a single track, so there is nothing to detect) |
-| Endpoint | `srt://<box>:8891?streamid=owner,projection=360&passphrase=…` | Server `rtmp://<box>:1935/owner`, Stream Key `<any-name>?token=<RTMP_OWNER_KEY>,projection=360` |
+| Endpoint | `srt://<box>:8891?streamid=owner,projection=360-2d&passphrase=…` | Server `rtmp://<box>:1935/owner`, Stream Key `<any-name>?token=<RTMP_OWNER_KEY>,projection=360-2d` |
 
-`,projection=360` at the end of the `streamid` and of the Stream Key says the picture is a full sphere. With a 180° camera, write another value there: see [A picture that is not a full 360°](#a-picture-that-is-not-a-full-360).
+`,projection=360-2d` at the end of the `streamid` and of the Stream Key says the picture is a full sphere. With a 180° camera, write another value there: see [A picture that is not a full 360°](#a-picture-that-is-not-a-full-360).
 
 Run [`./scripts/setup.sh`](scripts/setup.sh) first ([`.\setup.cmd`](setup.cmd) on Windows). It generates your own key and passphrase and **prints the full SRT URL with the passphrase already filled in** - paste that rather than retyping it. Lost it? `docker compose exec srt-gateway-owner printenv SRT_OWNER_PASSPHRASE`.
 
@@ -183,19 +183,21 @@ The stream appears at `http://<host>:8080/dash/<DASH_NAME>.mpd` (default `hoast_
 
 ### A picture that is not a full 360°
 
-The `projection` field in the link says how the picture is laid out. The links on this page carry `projection=360`, a full sphere, which is also what the player assumes when the field is left out. With a 180° camera, write another value:
+The `projection` field in the link says how the picture is laid out. The links on this page carry `projection=360-2d`, a full sphere, which is also what the player assumes when the field is left out. With a 180° camera, write another value:
 
 | Picture | `projection` | SRT `streamid` | RTMP Stream Key |
 |---|---|---|---|
-| Full sphere, 2:1 | `360`, or leave the field out | `owner,projection=360` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=360` |
-| Half sphere, one square picture | `180` | `owner,projection=180` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180` |
+| Full sphere, 2:1 | `360-2d`, or leave the field out | `owner,projection=360-2d` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=360-2d` |
+| Half sphere, one square picture | `180-2d` | `owner,projection=180-2d` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180-2d` |
 | Half sphere in 3D, left and right eye side by side | `180-3d` | `owner,projection=180-3d` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180-3d` |
 
-The field is written the same way on both routes: behind a comma and without spaces, at the end of the SRT `streamid` (`srt://<box>:8891?streamid=owner,projection=180-3d&passphrase=…`) or at the end of the RTMP Stream Key. A guest adds it after their own name: `streamid=<any-name>,projection=180` on SRT, Stream Key `<any-name>,projection=180` on RTMP. Because a comma ends the key, `RTMP_OWNER_KEY` itself must not contain one (rtmp-ingest warns at start if it does).
+The spellings `360` and `180` from v1.4.0 are still accepted and mean the same as `360-2d` and `180-2d`, so a link saved with them keeps working.
 
-The player page states what it is showing and why, for example "half sphere, left and right eye side by side, as declared by the sender". A viewer can override it on their own page with `?projection=180` (or `360`, or `180-3d`) in the page address.
+The field is written the same way on both routes: behind a comma and without spaces, at the end of the SRT `streamid` (`srt://<box>:8891?streamid=owner,projection=180-3d&passphrase=…`) or at the end of the RTMP Stream Key. A guest adds it after their own name: `streamid=<any-name>,projection=180-2d` on SRT, Stream Key `<any-name>,projection=180-2d` on RTMP. Because a comma ends the key, `RTMP_OWNER_KEY` itself must not contain one (rtmp-ingest warns at start if it does).
 
-A stream is refused when its `projection` is not one of the three values (`360-3d`, a full sphere for each eye, is not supported), and on SRT also when the picture is square but declared as `360` or `180-3d`. The sender sees only a dropped connection, so the reason is shown on the player page for ten minutes, the same way as for a wrong audio layout.
+The player page states what it is showing and why, for example "half sphere, left and right eye side by side, as declared by the sender". A viewer can override it on their own page with `?projection=180-2d` (or `360-2d`, or `180-3d`) in the page address.
+
+A stream is refused when its `projection` is not one of the values above. That includes `360-3d`: the player has no stereo 360 view, so a full sphere for each eye cannot be shown; send a flat 360 picture as `360-2d`. On SRT a stream is also refused when the picture is square but declared as `360-2d` or `180-3d`. The sender sees only a dropped connection, so the reason is shown on the player page for ten minutes, the same way as for a wrong audio layout.
 
 ## Guest test endpoint (the `guest` application)
 
@@ -203,7 +205,7 @@ Anyone with an ambisonic microphone rig and OBS can test their stream against th
 
 > **Try it on the public demo, no key needed:** point OBS (settings as in [Stream your own content](#stream-your-own-content)) at:
 >
-> `srt://ingest.bmroz.eu:8890?streamid=<any-name>,projection=360&latency=2000000&pkt_size=1128`
+> `srt://ingest.bmroz.eu:8890?streamid=<any-name>,projection=360-2d&latency=2000000&pkt_size=1128`
 >
 > Your stream is then visible at: <https://stream.bmroz.eu/>
 >

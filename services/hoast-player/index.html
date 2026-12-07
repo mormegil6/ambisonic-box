@@ -989,24 +989,38 @@
         // gateway's), `player` is what hoast360.initialize() calls the same
         // thing.
         var PROJECTIONS = {
-            '360':    { player: '360',    label: '360\u00b0',    shape: 'equirectangular' },
-            '180':    { player: '180',    label: '180\u00b0',    shape: 'half sphere' },
+            '360-2d': { player: '360',    label: '360\u00b0',    shape: 'equirectangular' },
+            '180-2d': { player: '180',    label: '180\u00b0',    shape: 'half sphere' },
             '180-3d': { player: '180_LR', label: '180\u00b0 3D', shape: 'half sphere, left and right eye side by side' }
         };
+        // Plain 360 and 180 are read as 360-2d and 180-2d, as the box reads
+        // them: they were the names of the flat pictures up to v1.4.0, and
+        // links and bookmarks still carry them.
+        var PROJECTION_ALIASES = { '360': '360-2d', '180': '180-2d' };
+
+        // The PROJECTIONS key for a value as written (any case, spaces around
+        // it, an alias), or null when it is not one.
+        function projectionKey(v) {
+            if (typeof v !== 'string') return null;
+            var k = v.trim().toLowerCase();
+            if (Object.prototype.hasOwnProperty.call(PROJECTION_ALIASES, k)) k = PROJECTION_ALIASES[k];
+            return Object.prototype.hasOwnProperty.call(PROJECTIONS, k) ? k : null;
+        }
 
         // Which projection to play, and on whose word: `by` is 'sender' or
         // 'clip' (the source passed in), 'viewer', or 'default' when nobody
-        // said and 360 is assumed. ?projection= in this page's own address
+        // said and 360-2d is assumed. ?projection= in this page's own address
         // outranks the declared one - it is how a viewer corrects a sender who
         // declared nothing, or the wrong thing. An unknown value there is not
         // guessed at: it is ignored and named in the notice.
         function chooseProjection(declared, source) {
-            var out = { value: '360', by: 'default', ignored: null };
-            if (declared && PROJECTIONS[declared]) { out.value = declared; out.by = source; }
+            var out = { value: '360-2d', by: 'default', ignored: null };
+            var d = projectionKey(declared);
+            if (d) { out.value = d; out.by = source; }
             var q = new URLSearchParams(location.search).get('projection');
             if (q !== null && q !== '') {
-                var k = q.trim().toLowerCase();
-                if (PROJECTIONS[k]) { out.value = k; out.by = 'viewer'; }
+                var k = projectionKey(q);
+                if (k) { out.value = k; out.by = 'viewer'; }
                 else out.ignored = q.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24);
             }
             return out;
@@ -1041,7 +1055,7 @@
             var vod = typeof MODE !== 'undefined' && MODE === 'vod';
             var shape = window.__PROJ_SHAPE__;
             if (pr && pr.by !== 'viewer' && !vod && live && live.ready) {
-                var now = (live.projection && PROJECTIONS[live.projection]) ? live.projection : '360';
+                var now = projectionKey(live.projection) || '360-2d';
                 if (now !== pr.value) {
                     text = 'The stream is now sent as ' + PROJECTIONS[now].label
                          + ', and this page is still showing it as ' + PROJECTIONS[pr.value].label
@@ -1049,7 +1063,7 @@
                     reload = true;
                 }
             }
-            if (!text && pr && shape && pr.value !== '180'
+            if (!text && pr && shape && pr.value !== '180-2d'
                     && Math.abs(shape.w / shape.h - 1) < 0.05) {
                 text = 'The picture is square (' + shape.w + '\u00d7' + shape.h + '), which fits 180\u00b0, '
                      + 'but it is being shown as ' + PROJECTIONS[pr.value].label + (
@@ -1057,13 +1071,17 @@
                         pr.by === 'viewer'  ? ' because this page\u2019s address says so' :
                         pr.by === 'clip'    ? ' because the clip is set that way' :
                                               ' because the sender declared that')
-                     + '. To view it as 180\u00b0, add ?projection=180 to this page\u2019s address.';
+                     + '. To view it as 180\u00b0, add ?projection=180-2d to this page\u2019s address.';
             }
             if (!text && !vod && live && live.projection_notice)
                 text = String(live.projection_notice);
+            if (!text && pr && pr.ignored !== null && pr.ignored.toLowerCase() === '360-3d')
+                text = '\u201c?projection=' + pr.ignored + '\u201d in this page\u2019s address asks for a stereo 360 '
+                     + 'picture, which is not supported: the player has no stereo 360 view, so it was ignored. '
+                     + 'Use 360-2d for a flat 360 picture.';
             if (!text && pr && pr.ignored !== null)
                 text = '\u201c?projection=' + pr.ignored + '\u201d in this page\u2019s address is not a known '
-                     + 'projection, so it was ignored. Known values: 360, 180, 180-3d.';
+                     + 'projection, so it was ignored. Known values: 360-2d, 180-2d, 180-3d.';
             if (!text) { box.hidden = true; return; }
             document.getElementById('projNoticeText').textContent = text;
             document.getElementById('projNoticeReloadRow').hidden = !reload;
@@ -1210,7 +1228,7 @@
 
       // A clip that is not a full 360 sphere says so with a projection field,
       // one of the keys of PROJECTIONS above: projection: '180-3d'. Without
-      // the field a clip plays as 360.
+      // the field a clip plays as 360-2d.
       var CLIPS = {
         directions: {
           title: "Directions",

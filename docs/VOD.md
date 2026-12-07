@@ -89,7 +89,7 @@ The player side-loads these as native `<track>` elements rather than reading a D
 Both shipped clips are full spheres, which is what the player assumes. For a clip made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`:
 
 ```js
-projection: '180-3d'   // or '180' for a single square picture
+projection: '180-3d'   // or '180-2d' for a single square picture
 ```
 
 The values are the ones a live sender uses ([A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.

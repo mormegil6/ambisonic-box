@@ -99,16 +99,19 @@ class GatewayParsing(unittest.TestCase):
             "owner": ("owner", None),
             "": ("", None),
             "owner,projection=180-3d": ("owner", "180-3d"),
-            "owner,projection=180": ("owner", "180"),
+            "owner,projection=180-2d": ("owner", "180-2d"),
             "owner,projection=": ("owner", ""),
+            "kevin,projection=360-2d": ("kevin", "360-2d"),
+            # the sender's text exactly as sent: an alias is read later
+            "owner,projection=180": ("owner", "180"),
             "kevin,projection=360": ("kevin", "360"),
             "#!::r=owner,m=publish": ("owner", None),
             "#!::r=owner,m=publish,projection=180-3d": ("owner", "180-3d"),
-            "#!::m=publish,projection=180,r=studio": ("studio", "180"),
+            "#!::m=publish,projection=180-2d,r=studio": ("studio", "180-2d"),
             "#!::m=publish": ("", None),
             # a field that is not projection= is ignored, not glued to the name
             "owner,colour=red": ("owner", None),
-            "projection=180": ("", "180"),
+            "projection=180-2d": ("", "180-2d"),
         }
         for sid, want in cases.items():
             self.assertEqual(gw.parse_streamid(sid), want, sid)
@@ -121,16 +124,30 @@ class GatewayParsing(unittest.TestCase):
         for mod in (gw, tel):
             check = getattr(mod, "check_projection", None) or mod._projection_check
             self.assertEqual(check(None), (None, None))
-            for v in ("360", "180", "180-3d"):
+            for v in ("360-2d", "180-2d", "180-3d"):
                 self.assertEqual(check(v), (v, None))
             self.assertEqual(check("180-3D"), ("180-3d", None))
+            # read tolerantly, as ever: case and spaces around the value
+            self.assertEqual(check("180-2D"), ("180-2d", None))
+            self.assertEqual(check(" 180-2d "), ("180-2d", None))
+            self.assertEqual(check("360-2D"), ("360-2d", None))
+            # plain 360 and 180 are the same values, spelled as before 360-2d
+            # and 180-2d existed, with the same tolerance
+            for alias, value in (("360", "360-2d"), ("180", "180-2d"),
+                                 (" 360 ", "360-2d"), ("180 ", "180-2d")):
+                self.assertEqual(check(alias), (value, None), alias)
+            # an alias is only a whole value, never part of one
+            for text in ("360-3", "180-", "1800", "360d"):
+                self.assertIsNone(check(text)[0], text)
             value, err = check("360-3d")
             self.assertIsNone(value)
-            self.assertIn("not supported", err)
-            self.assertIn("use 360, 180 or 180-3d", err)
+            self.assertEqual(err, "a stereo 360 picture (projection 360-3d) is not "
+                                  "supported: the player has no stereo 360 view; "
+                                  "use 360-2d for a flat 360 picture")
+            self.assertEqual(check(" 360-3D "), (None, err))
             value, err = check("vr180")
             self.assertIsNone(value)
-            self.assertEqual(err, "unknown projection 'vr180'; use 360, 180 or 180-3d")
+            self.assertEqual(err, "unknown projection 'vr180'; use 360-2d, 180-2d or 180-3d")
             # the quoted text goes on a public page: markup is stripped, length capped
             value, err = check("<script>alert(1)</script>" + "x" * 80)
             self.assertNotIn("<", err)
@@ -146,20 +163,43 @@ class GatewayParsing(unittest.TestCase):
 
     def test_both_programs_agree(self):
         self.assertEqual(gw.PROJECTIONS, tel.PROJECTIONS)
-        for raw in ("360", "180", "180-3d", "360-3d", "nonsense", "180_LR"):
-            self.assertEqual(gw.check_projection(raw), tel._projection_check(raw), raw)
+        self.assertEqual(gw.PROJECTION_ALIASES, tel.PROJECTION_ALIASES)
+        self.assertEqual(gw.PROJECTION_HINT, tel.PROJECTION_HINT)
+        for raw in ("360-2d", "180-2d", "180-3d", "360-3d", "nonsense", "180_LR",
+                    "360", "180", "180-2D", " 180-2d ", ""):
+            self.assertEqual(gw.check_projection(raw),
+                             tel._projection_check(raw, field=True), raw)
+
+    def test_the_player_page_agrees(self):
+        # services/hoast-player/index.html maps the same values to the
+        # player's own names and reads the same aliases
+        with open(os.path.join(REPO, "services/hoast-player/index.html"),
+                  encoding="utf-8") as f:
+            page = f.read()
+        block = re.search(r"var PROJECTIONS = \{(.*?)\n\s*\};", page, re.S).group(1)
+        keys = tuple(re.findall(r"^\s*'([^']+)'\s*:", block, re.M))
+        self.assertEqual(keys, gw.PROJECTIONS)
+        aliases = re.search(r"var PROJECTION_ALIASES = \{([^}]*)\}", page).group(1)
+        self.assertEqual(dict(re.findall(r"'([^']+)'\s*:\s*'([^']+)'", aliases)),
+                         gw.PROJECTION_ALIASES)
 
     def test_frame_shape(self):
         f = gw.check_frame_shape
-        self.assertIsNone(f("360", 3840, 1920))
+        self.assertIsNone(f("360-2d", 3840, 1920))
         self.assertIsNone(f("180-3d", 5760, 2880))
-        self.assertIsNone(f("180", 2880, 2880))
-        self.assertIsNone(f("180", 3840, 1920))        # not provable: taken at its word
+        self.assertIsNone(f("180-2d", 2880, 2880))
+        self.assertIsNone(f("180-2d", 3840, 1920))     # not provable: taken at its word
         self.assertIsNone(f(None, 2880, 2880))         # nothing declared: never checked
-        self.assertIsNone(f("360", 0, 0))              # probe did not resolve the size
-        self.assertIn("square (2880x2880)", f("360", 2880, 2880))
+        self.assertIsNone(f("360-2d", 0, 0))           # probe did not resolve the size
+        self.assertIn("square (2880x2880)", f("360-2d", 2880, 2880))
         self.assertIn("declared 180-3d", f("180-3d", 1920, 1920))
-        self.assertIsNone(f("360", 1920, 1080))        # 16:9 is not square
+        self.assertIsNone(f("360-2d", 1920, 1080))     # 16:9 is not square
+        # the gateway checks the value check_projection returned, so a square
+        # picture sent as plain 360 is refused like one sent as 360-2d
+        for raw in ("360", "360-2d"):
+            value, _ = gw.check_projection(raw)
+            self.assertIn("declared 360-2d", f(value, 2880, 2880), raw)
+            self.assertIn("fits projection=180-2d", f(value, 2880, 2880), raw)
 
     def test_rtmp_republish_carries_projection(self):
         gw.SRT_DIRECT = False
@@ -168,6 +208,22 @@ class GatewayParsing(unittest.TestCase):
         self.assertTrue(cmd[-1].endswith("&projection=180-3d"), cmd[-1])
         cmd = gw.child_command("kevin", "198.51.100.7", 1, "h264", None)
         self.assertNotIn("projection", cmd[-1])
+
+    def test_plain_360_and_180_on_the_srt_route(self):
+        # a streamid saved before 360-2d and 180-2d existed gives exactly what
+        # the new spelling gives, all the way to what telemetry is told
+        gw.SRT_DIRECT = False
+        gw.JOIN_MAP = "0.0-FL"
+        for old, new in (("360", "360-2d"), ("180", "180-2d"),
+                         ("180 ", "180-2d"), ("360", "360-2D")):
+            for form in ("owner,projection=%s", "#!::r=owner,m=publish,projection=%s",
+                         "owner, Projection=%s"):
+                a = gw.check_projection(gw.parse_streamid(form % old)[1])
+                b = gw.check_projection(gw.parse_streamid(form % new)[1])
+                self.assertEqual(a, b, form % old)
+                self.assertEqual(a, (new.strip().lower(), None), form % old)
+                cmd = gw.child_command("owner", "198.51.100.7", 1, "h264", a[0])
+                self.assertTrue(cmd[-1].endswith("&projection=" + a[0]), cmd[-1])
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs ffmpeg")
     def test_probe_video_size(self):
@@ -208,7 +264,9 @@ class ShippedLinks(unittest.TestCase):
             for sid in sids:
                 name, projection = gw.parse_streamid(sid)
                 self.assertEqual(name, "owner", f"{rel}: {sid}")
-                self.assertEqual(gw.check_projection(projection), ("360", None), f"{rel}: {sid}")
+                # written as 360-2d, not the plain 360 the box also accepts
+                self.assertEqual(projection, "360-2d", f"{rel}: {sid}")
+                self.assertEqual(gw.check_projection(projection), ("360-2d", None), f"{rel}: {sid}")
 
     def test_every_documented_link_declares_a_known_projection(self):
         seen = 0
@@ -219,6 +277,8 @@ class ShippedLinks(unittest.TestCase):
                 self.assertTrue(name, f"{rel}: {sid}")
                 self.assertIsNone(error, f"{rel}: {sid}")
                 self.assertIn(value, gw.PROJECTIONS, f"{rel}: {sid}")
+                # a link people copy teaches the current spelling
+                self.assertNotIn(projection, gw.PROJECTION_ALIASES, f"{rel}: {sid}")
                 seen += 1
         self.assertGreater(seen, 15)
 
@@ -258,13 +318,13 @@ class TelemetryState(unittest.TestCase):
         proj, notice = self.live()
         self.assertIsNone(proj)
         self.assertEqual(notice, "The last owner stream was refused - unknown "
-                                 "projection 'vr180'; use 360, 180 or 180-3d.")
+                                 "projection 'vr180'; use 360-2d, 180-2d or 180-3d.")
         self.assertFalse(tel._owner["live"])            # a refusal is not a session
         tel.owner_done("the-key")                       # nginx's done for it: nothing to end
         self.assertEqual(self.live()[1], notice)
         # the corrected link is admitted and ends the sentence
-        self.assertTrue(tel.owner_notify("the-key", "203.0.113.5", "180"))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertTrue(tel.owner_notify("the-key", "203.0.113.5", "180-2d"))
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_refused_second_publish_leaves_the_live_owner_alone(self):
         # the owner is on air; a second device with the same key and a bad link
@@ -291,7 +351,7 @@ class TelemetryState(unittest.TestCase):
             self.assertFalse(tel.live_probe()["owner"])
             tel.owner_notify(tel.LOOP_NAME)             # the demo loop is no owner
             self.assertFalse(tel.live_probe()["owner"])
-            tel.owner_notify("the-key", "203.0.113.5", "180")
+            tel.owner_notify("the-key", "203.0.113.5", "180-2d")
             p = tel.live_probe()
             self.assertEqual((p["owner"], p["endpoint"]), (True, {"state": "off"}))
             with tel._owner_lock:
@@ -326,7 +386,7 @@ class TelemetryState(unittest.TestCase):
             tel._ingest_owner_name = real
 
     def test_saved_owner_value_goes_with_the_session(self):
-        tel.owner_notify("the-key", "203.0.113.5", "180")
+        tel.owner_notify("the-key", "203.0.113.5", "180-2d")
         self.assertTrue(tel.OSTATE.exists())
         with tel._owner_lock:
             tel._owner["since"] = 0
@@ -355,27 +415,27 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual((code, self.live()), (200, (None, None)))
 
     def test_owner_refusal_from_the_gateway_becomes_a_notice(self):
-        tel.gw_reject("owner", "unknown projection 'vr180'; use 360, 180 or 180-3d")
+        tel.gw_reject("owner", "unknown projection 'vr180'; use 360-2d, 180-2d or 180-3d")
         proj, notice = self.live()
         self.assertIsNone(proj)
         self.assertEqual(notice, "The last owner stream was refused - unknown "
-                                 "projection 'vr180'; use 360, 180 or 180-3d.")
+                                 "projection 'vr180'; use 360-2d, 180-2d or 180-3d.")
         # it does not outlive its window
         tel._projection_notice[0]["at"] -= tel.PROJECTION_NOTICE_S + 1
         self.assertEqual(self.live(), (None, None))
 
     def test_owner_refusal_notice_ends_when_a_guest_goes_on_air(self):
-        tel.gw_reject("owner", "unknown projection 'x'; use 360, 180 or 180-3d")
-        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "180"), 201)
-        self.assertEqual(self.live(), ("180", None))
+        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 180-2d or 180-3d")
+        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "180-2d"), 201)
+        self.assertEqual(self.live(), ("180-2d", None))
         with tel._guest_lock:
             tel._guest_end_locked("operator kill")
         self.assertEqual(self.live(), (None, None))
 
     def test_owner_refusal_does_not_write_over_a_live_owner(self):
-        tel.owner_notify("owner", projection="180")
-        tel.gw_reject("owner", "unknown projection 'x'; use 360, 180 or 180-3d")
-        self.assertEqual(self.live(), ("180", None))
+        tel.owner_notify("owner", projection="180-2d")
+        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 180-2d or 180-3d")
+        self.assertEqual(self.live(), ("180-2d", None))
         self.assertIsNone(tel._projection_notice[0])
 
     def test_guest(self):
@@ -391,19 +451,19 @@ class TelemetryState(unittest.TestCase):
         ep = tel.guest_public()
         self.assertEqual(ep["state"], "free")
         self.assertIn("360-3d", ep["last_end_reason"])
-        self.assertIn("use 360, 180 or 180-3d", ep["last_end_reason"])
+        self.assertIn("use 360-2d for a flat 360 picture", ep["last_end_reason"])
         self.assertEqual(self.live(), (None, None))
 
     def test_guest_refusal_does_not_touch_a_live_session(self):
-        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "180"), 201)
+        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "180-2d"), 201)
         self.assertEqual(tel.guest_publish("mallory", "198.51.100.9", "nonsense"), 403)
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
         self.assertIsNone(tel.guest_public().get("last_end_reason"))
 
     def test_guest_direct_claim(self):
-        code, body = tel.gw_claim("guest", "kevin", "198.51.100.7", "4", "180")
+        code, body = tel.gw_claim("guest", "kevin", "198.51.100.7", "4", "180-2d")
         self.assertEqual(code, 200)
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_guest_value_survives_a_telemetry_restart(self):
         tel.guest_publish("kevin", "198.51.100.7", "180-3d")
@@ -422,16 +482,18 @@ class TelemetryState(unittest.TestCase):
     # --- RTMP: the field after the stream name, as on SRT -------------------
     def test_publish_name_is_read_like_a_streamid(self):
         for text in ("k", "k,projection=180-3d", "k,projection=", "k,projection",
-                     "k,x=1,projection=180", "k,projection=180,x=1",
-                     "projection=180", "k,projection=180,projection=360", "",
-                     "k, projection=180", "k,Projection=180", "k,PROJECTION =180",
-                     "k,xprojection=180"):
+                     "k,x=1,projection=180-2d", "k,projection=180-2d,x=1",
+                     "projection=180-2d", "k,projection=180-2d,projection=360-2d", "",
+                     "k, projection=180-2d", "k,Projection=180-2d", "k,PROJECTION =180-2d",
+                     "k,xprojection=180-2d", "k,projection=180", "k,projection=360"):
             self.assertEqual(tel._split_pub_name(text), gw.parse_streamid(text), text)
         # a space after the comma or a capital letter is still the field: read
         # strictly it would be dropped and the picture shown as 360 in silence
-        for text in ("k, projection=180", "k,Projection=180", "k,PROJECTION =180"):
-            self.assertEqual(tel._split_pub_name(text), ("k", "180"), text)
-        self.assertEqual(tel._split_pub_name("k,xprojection=180"), ("k", None))
+        for text in ("k, projection=180-2d", "k,Projection=180-2d", "k,PROJECTION =180-2d"):
+            self.assertEqual(tel._split_pub_name(text), ("k", "180-2d"), text)
+        # the name parsers return the text as sent; an alias is read later
+        self.assertEqual(tel._split_pub_name("k,projection=180"), ("k", "180"))
+        self.assertEqual(tel._split_pub_name("k,xprojection=180-2d"), ("k", None))
         self.assertEqual(gw.parse_streamid("#!::r=owner, Projection=180-3d"),
                          ("owner", "180-3d"))
 
@@ -450,13 +512,13 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(self.live(), (None, None))
 
     def test_rtmp_owner_field_wins_over_the_argument(self):
-        tel.owner_notify("the-key,projection=180", "203.0.113.5", "360")
-        self.assertEqual(self.live(), ("180", None))
+        tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", "360-2d")
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_rtmp_owner_field_counts_on_a_callback_without_the_argument(self):
         # an older nginx template forwards no projection argument at all
-        self.assertTrue(tel.owner_notify("the-key,projection=180", "203.0.113.5"))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertTrue(tel.owner_notify("the-key,projection=180-2d", "203.0.113.5"))
+        self.assertEqual(self.live(), ("180-2d", None))
         self.assertIsNone(tel.owner_notify("the-key,projection=bogus", "203.0.113.9"))
 
     def test_rtmp_owner_unknown_field_value_is_refused_with_a_reason(self):
@@ -464,7 +526,7 @@ class TelemetryState(unittest.TestCase):
         proj, notice = self.live()
         self.assertIsNone(proj)
         self.assertIn("360-3d", notice)
-        self.assertIn("use 360, 180 or 180-3d", notice)
+        self.assertIn("use 360-2d for a flat 360 picture", notice)
         self.assertNotIn("the-key", notice)
         self.assertFalse(tel._owner["live"])
 
@@ -490,8 +552,8 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(tel._owner_projection_saved("cam"), "180-3d")
         reset()
         # other fields beside it are ignored, as in a streamid
-        self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "x=1,projection=180"))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "x=1,projection=180-2d"))
+        self.assertEqual(self.live(), ("180-2d", None))
         reset()
         # an unknown value is refused, an empty one too
         self.assertIsNone(tel.owner_notify("cam", "203.0.113.5", "", "projection=dome"))
@@ -503,19 +565,19 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(self.live(), (None, None))
         reset()
         # written in both places, the one in the name counts
-        self.assertTrue(tel.owner_notify("cam,projection=180", "203.0.113.5", "",
-                                         "projection=360"))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertTrue(tel.owner_notify("cam,projection=180-2d", "203.0.113.5", "",
+                                         "projection=360-2d"))
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_rtmp_owner_field_survives_a_telemetry_restart_without_the_file(self):
         # ingest lists the publisher under its whole name, so nothing saved is needed
         self.assertFalse(tel.OSTATE.exists())
         real = tel._ingest_owner_name
         try:
-            tel._ingest_owner_name = lambda: "the-key,projection=180"
+            tel._ingest_owner_name = lambda: "the-key,projection=180-2d"
             tel._owner_relatch_check()
-            self.assertEqual(self.live(), ("180", None))
-            self.assertEqual(tel._owner["name"], "the-key,projection=180")
+            self.assertEqual(self.live(), ("180-2d", None))
+            self.assertEqual(tel._owner["name"], "the-key,projection=180-2d")
             # a publisher that was admitted while telemetry was away, with a
             # value nobody checked: latched (it IS on air), shown as undeclared
             reset()
@@ -554,7 +616,7 @@ class TelemetryState(unittest.TestCase):
     def test_a_corrected_link_that_drops_the_field_is_undeclared(self):
         # through an older rtmp-ingest template, whose callback carries no
         # projection argument at all
-        self.assertTrue(tel.owner_notify("x,projection=180", "203.0.113.5"))
+        self.assertTrue(tel.owner_notify("x,projection=180-2d", "203.0.113.5"))
         ingest()
         self.assertTrue(tel.owner_notify("x", "203.0.113.5"))
         self.assertEqual(tel._owner["name"], "x")
@@ -562,39 +624,39 @@ class TelemetryState(unittest.TestCase):
         self.assertFalse(tel.OSTATE.exists())
 
     def test_two_devices_with_the_same_key_and_different_fields_stay_two(self):
-        self.assertTrue(tel.owner_notify("the-key,projection=180", "203.0.113.5", ""))
+        self.assertTrue(tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", ""))
         # the first is still publishing at ingest when the second arrives
-        ingest("the-key,projection=180")
-        self.assertFalse(tel.owner_notify("the-key,projection=360", "203.0.113.9", ""))
-        self.assertEqual(tel._owner["name"], "the-key,projection=180")
-        self.assertEqual(self.live(), ("180", None))    # the first one's picture
+        ingest("the-key,projection=180-2d")
+        self.assertFalse(tel.owner_notify("the-key,projection=360-2d", "203.0.113.9", ""))
+        self.assertEqual(tel._owner["name"], "the-key,projection=180-2d")
+        self.assertEqual(self.live(), ("180-2d", None))    # the first one's picture
         # the second leaving ends nothing
         with tel._owner_lock:
             tel._owner["since"] = 0
-        tel.owner_done("the-key,projection=360")
+        tel.owner_done("the-key,projection=360-2d")
         self.assertTrue(tel._owner["live"])
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
         # also with no answer from ingest: the done's name is not the latch's
         ingest(None)
-        tel.owner_done("the-key,projection=360")
+        tel.owner_done("the-key,projection=360-2d")
         self.assertTrue(tel._owner["live"])
         ingest()
-        tel.owner_done("the-key,projection=180")
+        tel.owner_done("the-key,projection=180-2d")
         self.assertFalse(tel._owner["live"])
 
     def test_no_answer_from_ingest_is_not_taken_for_the_owner_being_gone(self):
-        self.assertTrue(tel.owner_notify("the-key,projection=180", "203.0.113.5", ""))
+        self.assertTrue(tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", ""))
         ingest(None)                # the stat page cannot be read
-        self.assertFalse(tel.owner_notify("the-key,projection=360", "203.0.113.9", ""))
-        self.assertEqual(tel._owner["name"], "the-key,projection=180")
-        self.assertEqual(self.live(), ("180", None))
+        self.assertFalse(tel.owner_notify("the-key,projection=360-2d", "203.0.113.9", ""))
+        self.assertEqual(tel._owner["name"], "the-key,projection=180-2d")
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_a_direct_srt_owner_is_never_taken_over_by_an_rtmp_publish(self):
         # the gateway's own call carries no address; ingest never lists a
         # direct session, so "not listed" says nothing about it
         self.assertTrue(tel.owner_notify("owner", None, "180-3d"))
-        ingest("owner,projection=360")
-        self.assertFalse(tel.owner_notify("owner,projection=360", "203.0.113.9", ""))
+        ingest("owner,projection=360-2d")
+        self.assertFalse(tel.owner_notify("owner,projection=360-2d", "203.0.113.9", ""))
         self.assertEqual(tel._owner["name"], "owner")
         self.assertEqual(self.live(), ("180-3d", None))
         # nor does a refused RTMP push write its sentence over it
@@ -611,7 +673,7 @@ class TelemetryState(unittest.TestCase):
         self.assertFalse(tel.owner_notify("cam", "203.0.113.9", ""))
         self.assertEqual(self.live(), ("180-3d", None))
         self.assertEqual(tel._owner_projection_saved("cam"), "180-3d")
-        self.assertFalse(tel.owner_notify("cam", "203.0.113.9", "", "projection=360"))
+        self.assertFalse(tel.owner_notify("cam", "203.0.113.9", "", "projection=360-2d"))
         self.assertEqual(self.live(), ("180-3d", None))
         # when it gives up, nginx-rtmp sends a done under the owner's name
         with tel._owner_lock:
@@ -628,20 +690,20 @@ class TelemetryState(unittest.TestCase):
         self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180-3d"))
         for listed in ((), (None,)):    # gone from ingest, or no answer from it
             ingest(*listed)
-            self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180"))
-            self.assertEqual(self.live(), ("180", None))
+            self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180-2d"))
+            self.assertEqual(self.live(), ("180-2d", None))
             self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180-3d"))
             self.assertEqual(self.live(), ("180-3d", None))
 
     def test_a_bad_link_under_a_live_owner_leaves_no_sentence_behind(self):
-        tel.owner_notify("the-key,projection=180", "203.0.113.5", "")
-        ingest("the-key,projection=180")
+        tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", "")
+        ingest("the-key,projection=180-2d")
         self.assertIsNone(tel.owner_notify("the-key,projection=dome", "203.0.113.9", ""))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
         with tel._owner_lock:
             tel._owner["since"] = 0
         ingest()
-        tel.owner_done("the-key,projection=180")
+        tel.owner_done("the-key,projection=180-2d")
         # the broadcast that just ended was not refused, so the page says nothing
         self.assertEqual(self.live(), (None, None))
 
@@ -651,8 +713,8 @@ class TelemetryState(unittest.TestCase):
         # sender must find the reason on the page
         def stale_latch():
             reset()
-            tel.owner_notify("the-key,projection=180", "203.0.113.5", "")
-            tel.owner_done("the-key,projection=180")
+            tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", "")
+            tel.owner_done("the-key,projection=180-2d")
             self.assertTrue(tel._owner["live"])
             with tel._owner_lock:
                 tel._owner["since"] -= 10               # the sender retypes the link
@@ -671,15 +733,15 @@ class TelemetryState(unittest.TestCase):
         # and a latch a moment old is left alone even when ingest does not
         # list it yet
         reset()
-        tel.owner_notify("the-key,projection=180", "203.0.113.5", "")
+        tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", "")
         self.assertIsNone(tel.owner_notify("the-key,projection=18O", "203.0.113.9", ""))
         self.assertTrue(tel._owner["live"])
 
     def test_a_second_owner_keeps_what_it_declared_for_when_the_first_leaves(self):
-        self.assertTrue(tel.owner_notify("camA", "203.0.113.5", "", "projection=180"))
+        self.assertTrue(tel.owner_notify("camA", "203.0.113.5", "", "projection=180-2d"))
         ingest("camA")
         self.assertFalse(tel.owner_notify("camB", "203.0.113.9", "", "projection=180-3d"))
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
         with tel._owner_lock:
             tel._owner["since"] = 0
         ingest("camB")
@@ -690,16 +752,16 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(self.live(), ("180-3d", None))
         # and had camB left first, nothing of it would remain
         reset()
-        tel.owner_notify("camA", "203.0.113.5", "", "projection=180")
+        tel.owner_notify("camA", "203.0.113.5", "", "projection=180-2d")
         ingest("camA")
         tel.owner_notify("camB", "203.0.113.9", "", "projection=180-3d")
         tel.owner_done("camB")
         self.assertEqual(tel._owner_seen, {})
 
     def test_the_saved_copy_belongs_to_one_whole_name(self):
-        # on air as <key>,projection=180; telemetry goes down; the owner stops
+        # on air as <key>,projection=180-2d; telemetry goes down; the owner stops
         # and pushes again as plain <key>, a 360 picture; telemetry starts
-        tel.owner_notify("the-key,projection=180", "203.0.113.5", "")
+        tel.owner_notify("the-key,projection=180-2d", "203.0.113.5", "")
         self.assertTrue(tel.OSTATE.exists())
         with tel._owner_lock:
             tel._owner.update(live=False, name=None, since=None, projection=None)
@@ -710,20 +772,20 @@ class TelemetryState(unittest.TestCase):
         self.assertFalse(tel.OSTATE.exists())           # and the stale copy is gone
 
     def test_ingest_lists_the_whole_name_and_the_latch_is_found_under_it(self):
-        ingest("the-key,projection=180")
+        ingest("the-key,projection=180-2d")
         # owner_tick's check: a live owner must be found under the name the
         # latch holds, or the latch is cleared after two cycles and the
         # demo loop starts beside it
-        self.assertTrue(tel._ingest_owner_publishing("the-key,projection=180"))
+        self.assertTrue(tel._ingest_owner_publishing("the-key,projection=180-2d"))
         self.assertFalse(tel._ingest_owner_publishing("the-key"))
-        self.assertFalse(tel._ingest_owner_publishing("the-key,projection=360"))
-        self.assertEqual(tel._ingest_owner_name(), "the-key,projection=180")
+        self.assertFalse(tel._ingest_owner_publishing("the-key,projection=360-2d"))
+        self.assertEqual(tel._ingest_owner_name(), "the-key,projection=180-2d")
         self.assertIs(tel._ingest_owner_listed("the-key"), False)
         # the demo loop, and only under its exact name, is never an owner
         ingest(tel.LOOP_NAME)
         self.assertIsNone(tel._ingest_owner_name())
-        ingest(tel.LOOP_NAME + ",projection=180")
-        self.assertEqual(tel._ingest_owner_name(), tel.LOOP_NAME + ",projection=180")
+        ingest(tel.LOOP_NAME + ",projection=180-2d")
+        self.assertEqual(tel._ingest_owner_name(), tel.LOOP_NAME + ",projection=180-2d")
         # an unreadable page: "not publishing" for the backstop, which waits
         # for two in a row, and "no answer" for the callers that act on one
         ingest(None)
@@ -733,19 +795,19 @@ class TelemetryState(unittest.TestCase):
     def test_the_demo_loops_name_with_a_field_is_an_owner(self):
         # rtmp-ingest admits loop-source's token only under the loop's exact
         # name, so this publish passed the check with the OWNER's key
-        whole = tel.LOOP_NAME + ",projection=180"
+        whole = tel.LOOP_NAME + ",projection=180-2d"
         self.assertTrue(tel.owner_notify(whole, "203.0.113.5", ""))
         self.assertTrue(tel._owner["live"])
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(self.live(), ("180-2d", None))
         with tel._owner_lock:
             tel._owner["since"] = 0
         tel.owner_done(whole)
         self.assertFalse(tel._owner["live"])
 
     def test_one_owner_has_one_label_whatever_the_field(self):
-        self.assertEqual(tel._owner_label("the-key,projection=180"),
+        self.assertEqual(tel._owner_label("the-key,projection=180-2d"),
                          tel._owner_label("the-key"))
-        self.assertNotIn("the-key", tel._owner_label("the-key,projection=180"))
+        self.assertNotIn("the-key", tel._owner_label("the-key,projection=180-2d"))
         self.assertNotEqual(tel._owner_label("the-key"), tel._owner_label("another-key"))
         self.assertEqual(tel._owner_label(tel.LOOP_NAME), tel.LOOP_NAME)
 
@@ -764,8 +826,8 @@ class TelemetryState(unittest.TestCase):
             tel._guest_timer[0] = None
 
     def test_rtmp_guest_field_wins_over_the_argument(self):
-        self.assertEqual(tel.guest_publish("kevin,projection=180", "198.51.100.7", "360"), 201)
-        self.assertEqual(self.live(), ("180", None))
+        self.assertEqual(tel.guest_publish("kevin,projection=180-2d", "198.51.100.7", "360-2d"), 201)
+        self.assertEqual(self.live(), ("180-2d", None))
 
     def test_rtmp_guest_unknown_field_value_is_refused_with_a_reason(self):
         self.assertEqual(tel.guest_publish("kevin,projection=fisheye", "198.51.100.7"), 403)
@@ -783,16 +845,122 @@ class TelemetryState(unittest.TestCase):
         real = tel._ingest_guest_publishing
         try:
             tel._ingest_guest_publishing = lambda: True
-            self.assertEqual(tel.guest_update("kevin,projection=180"), 200)
+            self.assertEqual(tel.guest_update("kevin,projection=180-2d"), 200)
             self.assertEqual(tel._guest["name"], "kevin")
-            self.assertEqual(self.live(), ("180", None))
+            self.assertEqual(self.live(), ("180-2d", None))
         finally:
             tel._ingest_guest_publishing = real
 
     def test_owner_taking_over_shows_the_owners_value_not_the_guests(self):
-        tel.guest_publish("kevin", "198.51.100.7", "180")
+        tel.guest_publish("kevin", "198.51.100.7", "180-2d")
         tel.owner_notify("owner", projection="")
         self.assertEqual(self.live(), (None, None))
+
+
+class PlainSpellings(unittest.TestCase):
+    """Plain 360 and 180, the spellings up to v1.4.0, are the same values as
+    360-2d and 180-2d on every way a value reaches telemetry, and /api/live
+    reports the new spelling."""
+
+    def setUp(self):
+        reset()
+
+    def live(self):
+        p = tel.live_probe()
+        return p["projection"], p["projection_notice"]
+
+    def same(self, run):
+        """run(spelling) on a fresh state for each spelling of each value;
+        both spellings must end the same way, on the new one."""
+        for old, new in (("360", "360-2d"), ("180", "180-2d")):
+            got = []
+            for text in (old, new, old.upper() + " ", " " + new.upper()):
+                reset()
+                got.append((run(text), self.live()))
+            self.assertEqual(got[0], got[1], old)
+            self.assertEqual(got[2], got[1], old)
+            self.assertEqual(got[3], got[1], old)
+            self.assertEqual(got[0][1], (new, None), old)
+
+    def test_rtmp_owner_field_in_the_name(self):
+        self.same(lambda v: tel.owner_notify("the-key,projection=" + v, "203.0.113.5", ""))
+
+    def test_rtmp_owner_field_after_the_token(self):
+        self.same(lambda v: tel.owner_notify("cam", "203.0.113.5", "", "projection=" + v))
+
+    def test_srt_republish_argument(self):
+        # SRT_DIRECT=0: the gateway's publish argument through rtmp-ingest
+        self.same(lambda v: tel.owner_notify("owner", "172.18.0.9", v))
+
+    def test_srt_direct_claim(self):
+        self.same(lambda v: tel.gw_claim("owner", "owner", "203.0.113.5", "4", v)[0])
+        self.same(lambda v: tel.gw_claim("guest", "kevin", "198.51.100.7", "4", v)[0])
+
+    def test_rtmp_guest_field_and_argument(self):
+        self.same(lambda v: tel.guest_publish("kevin,projection=" + v, "198.51.100.7"))
+        self.same(lambda v: tel.guest_publish("kevin", "198.51.100.7", v))
+
+    def test_the_same_value_respelled_is_not_another_picture(self):
+        # the owner on air as projection=180; a second encoder with the same
+        # stream key and projection=180-2d declares the same picture, so this
+        # is the owner's reconnect, not a second encoder with another value
+        self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180"))
+        ingest("cam")
+        self.assertTrue(tel.owner_notify("cam", "203.0.113.5", "", "projection=180-2d"))
+        self.assertEqual(self.live(), ("180-2d", None))
+
+    def test_a_v140_owner_file_still_restores(self):
+        # owner_projection.json written by v1.4.0 for an owner on air with a
+        # value beside the name; telemetry restarts into this release
+        tel.OSTATE.write_text(json.dumps({"owner": tel._owner_file_key("cam"),
+                                          "projection": "180"}))
+        self.assertEqual(tel._owner_projection_saved("cam"), "180-2d")
+        real = tel._ingest_owner_name
+        try:
+            tel._ingest_owner_name = lambda: "cam"
+            tel._owner_relatch_check()
+        finally:
+            tel._ingest_owner_name = real
+        self.assertTrue(tel._owner["live"])
+        self.assertEqual(self.live(), ("180-2d", None))
+        # and the file now holds the new spelling
+        self.assertEqual(json.loads(tel.OSTATE.read_text())["projection"], "180-2d")
+        # a value no release knew is not restored
+        tel.OSTATE.write_text(json.dumps({"owner": tel._owner_file_key("cam"),
+                                          "projection": "dome"}))
+        self.assertIsNone(tel._owner_projection_saved("cam"))
+
+    def test_a_v140_owner_name_with_the_field_still_relatches(self):
+        real = tel._ingest_owner_name
+        try:
+            tel._ingest_owner_name = lambda: "the-key,projection=360"
+            tel._owner_relatch_check()
+        finally:
+            tel._ingest_owner_name = real
+        self.assertEqual(self.live(), ("360-2d", None))
+
+    def test_a_v140_guest_file_still_restores(self):
+        tel.guest_publish("kevin", "198.51.100.7", "180-2d")
+        st = json.loads(tel.GSTATE.read_text())
+        st["projection"] = "180"                # as v1.4.0 wrote it
+        reset()
+        tel.GSTATE.write_text(json.dumps(st))
+        real = tel._ingest_guest_publishing
+        try:
+            tel._ingest_guest_publishing = lambda: True
+            tel._guest_boot()
+        finally:
+            tel._ingest_guest_publishing = real
+        self.assertEqual(tel._guest["state"], "live")
+        self.assertEqual(self.live(), ("180-2d", None))
+
+    def test_360_3d_is_still_refused(self):
+        self.assertIsNone(tel.owner_notify("the-key,projection=360-3d", "203.0.113.5", ""))
+        self.assertEqual(self.live()[1], "The last owner stream was refused - a stereo "
+                         "360 picture (projection 360-3d) is not supported: the player "
+                         "has no stereo 360 view; use 360-2d for a flat 360 picture.")
+        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "360-3d"), 403)
+        self.assertIn("no stereo 360 view", tel.guest_public()["last_end_reason"])
 
 
 class Routes(unittest.TestCase):
@@ -837,9 +1005,17 @@ class Routes(unittest.TestCase):
         self.assertEqual(self.projection(), ("180-3d", None))
 
     def test_owner_field_after_the_token(self):
-        # nginx forwards what followed the key as it came: field=projection=180
-        self.assertEqual(self.get(self.NOTIFY % ("cam", "", "projection=180")), 200)
-        self.assertEqual(self.projection(), ("180", None))
+        # nginx forwards what followed the key as it came: field=projection=180-2d
+        self.assertEqual(self.get(self.NOTIFY % ("cam", "", "projection=180-2d")), 200)
+        self.assertEqual(self.projection(), ("180-2d", None))
+
+    def test_owner_plain_spelling_through_the_route(self):
+        for name, arg, field in (("the-key,projection=180", "", ""),
+                                 ("cam", "", "projection=180"),
+                                 ("owner", "180", "")):
+            reset()
+            self.assertEqual(self.get(self.NOTIFY % (name, arg, field)), 200, (name, arg, field))
+            self.assertEqual(self.projection(), ("180-2d", None), (name, arg, field))
 
     def test_owner_argument_from_the_gateway(self):
         self.assertEqual(self.get(self.NOTIFY % ("owner", "180-3d", "")), 200)
@@ -866,18 +1042,18 @@ class Routes(unittest.TestCase):
 
     def test_guest_field_in_the_name(self):
         q = "?call=publish&addr=198.51.100.7&app=guest&name=%s&type=live"
-        self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin,projection=180"), 201)
-        self.assertEqual(self.projection(), ("180", None))
+        self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin,projection=180-2d"), 201)
+        self.assertEqual(self.projection(), ("180-2d", None))
         self.assertEqual(self.get("/rtmp/guest/update?call=update_publish&name="
-                                  "kevin,projection=180"), 200)
+                                  "kevin,projection=180-2d"), 200)
         reset()
         # the gateway's argument, and the field winning over it
         self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin" + "&projection=180-3d"), 201)
         self.assertEqual(self.projection(), ("180-3d", None))
         reset()
-        self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin,projection=180"
-                                  + "&projection=360"), 201)
-        self.assertEqual(self.projection(), ("180", None))
+        self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin,projection=180-2d"
+                                  + "&projection=360-2d"), 201)
+        self.assertEqual(self.projection(), ("180-2d", None))
         reset()
         self.assertEqual(self.get("/rtmp/guest/publish" + q % "kevin,projection=dome"), 403)
 

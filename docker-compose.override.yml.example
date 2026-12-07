@@ -84,7 +84,7 @@ services:
   # OBS then targets (Recording > Custom Output (FFmpeg), container mpegts,
   # four 4-channel tracks - the same recipe as docs/obs-windows.md section 5,
   # only the URL differs):
-  #   srt://<private-ip>:8891?streamid=owner,projection=360&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128
+  #   srt://<private-ip>:8891?streamid=owner,projection=360-2d&passphrase=<SRT_OWNER_PASSPHRASE>&latency=2000000&pkt_size=1128
   #
   # Uncomment the whole block to use it.
   #

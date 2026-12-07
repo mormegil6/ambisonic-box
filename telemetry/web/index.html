@@ -618,15 +618,16 @@ healthy"><span class="dot" style="background:${col('--grn')}"></span>telemetry<b
   $('eg').textContent  = s.egress||"—";
   $('nclients').textContent = s.stream ? s.stream.nclients : "—";
   // The picture's layout, from /api/live: what the sender wrote in the link's
-  // projection field (360, 180 or 180-3d), which is what the player page
-  // shows. Nothing declared is played as 360. The notice is the sentence the
+  // projection field (360-2d, 180-2d or 180-3d; a plain 360 or 180 arrives
+  // already read as 360-2d or 180-2d), which is what the player page shows.
+  // Nothing declared is played as 360-2d. The notice is the sentence the
   // player page shows after an owner's stream was refused over its
   // projection; it quotes the sender's text, so textContent only.
   const pic = s.picture || null;
   $('picture').textContent = !pic ? "—"
     : (!pic.live ? "—"
        : pic.projection ? pic.projection + ' · declared'
-       : '360 · not declared')
+       : '360-2d · not declared')
       + (pic.notice ? ' · ' + pic.notice : '');
   const age = s.stream ? s.stream.segment_age_s : null;
   $('segage').textContent = age==null ? "—" : age+"s";

@@ -694,8 +694,9 @@ def live_probe():
             # /api/start's owner_active answer, already say an owner is on.
             "owner": owner_live,
             # How the session on air says its picture is laid out (one of
-            # PROJECTIONS), or null when nothing was declared, which the page
-            # plays as 360. projection_notice is a sentence for the page after
+            # PROJECTIONS, an alias already read as the value it names), or
+            # null when nothing was declared, which the page plays as 360-2d.
+            # projection_notice is a sentence for the page after
             # an owner's stream was refused over its projection.
             "projection": projection,
             "projection_notice": projection_notice,
@@ -993,11 +994,11 @@ OWNER_END_REASON = "ended for an owner broadcast"   # NOT in _guest_end_locked's
                            # owner is innocent, so no 300 s cooldown afterwards
 
 # What the owner on air declared, on disk, so a telemetry restart in the middle
-# of an owner session does not turn a 180 picture into a 360 one. It is needed
-# for a value that arrived BESIDE the publish name: the publish argument the
-# SRT gateway sends when it republishes into rtmp-ingest (SRT_DIRECT=0), and
-# a field written after the token ('<name>?token=<key>,projection=180'). Both
-# arrive once, with the publish, and ingest's publisher list (all
+# of an owner session does not turn a 180-2d picture into a 360-2d one. It is
+# needed for a value that arrived BESIDE the publish name: the publish argument
+# the SRT gateway sends when it republishes into rtmp-ingest (SRT_DIRECT=0),
+# and a field written after the token ('<name>?token=<key>,projection=180-2d').
+# Both arrive once, with the publish, and ingest's publisher list (all
 # _owner_relatch_check has afterwards) does not carry them. A ,projection=
 # field in the name itself is part of the listed name and needs no copy. The
 # name is stored as a hash, never as it is: on the RTMP route it can be
@@ -1011,8 +1012,9 @@ OSTATE = DATA/"owner_projection.json"
 
 def _owner_file_key(name):
     """The publisher a saved projection belongs to: a hash of the WHOLE publish
-    name. Not _owner_label, which leaves the field out: '<key>,projection=180'
-    and a later plain '<key>' are two sessions with two answers."""
+    name. Not _owner_label, which leaves the field out:
+    '<key>,projection=180-2d' and a later plain '<key>' are two sessions with
+    two answers."""
     return hashlib.sha256((name or "").encode()).hexdigest()[:16]
 
 def _owner_projection_save():
@@ -1027,11 +1029,14 @@ def _owner_projection_save():
         pass
 
 def _owner_projection_saved(name):
-    """The value saved for this publisher, or None."""
+    """The value saved for this publisher, or None. A file written before
+    360-2d and 180-2d existed holds plain 360 or 180, read as those."""
     try:
         st = json.loads(OSTATE.read_text())
-        if st.get("owner") == _owner_file_key(name) and st.get("projection") in PROJECTIONS:
-            return st["projection"]
+        v = st.get("projection")
+        v = PROJECTION_ALIASES.get(v, v) if isinstance(v, str) else None
+        if st.get("owner") == _owner_file_key(name) and v in PROJECTIONS:
+            return v
     except Exception:
         pass
     return None
@@ -1044,12 +1049,17 @@ def _owner_projection_saved(name):
 # here can work it out, and a wrong guess shows as a smeared or doubled picture. The SRT
 # gateway carries the same list and wording (services/srt-gateway/gateway.py)
 # and the player page maps the values to the player's own names; all three
-# must agree.
-#   360     a full sphere, equirectangular, 2:1 (the default when nothing is said)
-#   180     the front half sphere, one picture, 1:1
+# must agree, aliases included.
+#   360-2d  a full sphere, equirectangular, 2:1 (the default when nothing is said)
+#   180-2d  the front half sphere, one picture, 1:1
 #   180-3d  the front half sphere for each eye, left and right side by side, 2:1
-PROJECTIONS = ("360", "180", "180-3d")
-PROJECTION_HINT = "use 360, 180 or 180-3d"
+PROJECTIONS = ("360-2d", "180-2d", "180-3d")
+# Plain 360 and 180 are accepted for good and read as 360-2d and 180-2d: they
+# were the names of the flat pictures up to v1.4.0, and senders have links
+# saved that way. Applied wherever a value comes in (_projection_check, the
+# saved owner_projection.json), so everything past that sees one spelling.
+PROJECTION_ALIASES = {"360": "360-2d", "180": "180-2d"}
+PROJECTION_HINT = "use 360-2d, 180-2d or 180-3d"
 _KEEP = object()            # owner_notify: "this callback carries no projection"
 # A sentence for the player page about an OWNER push refused over its
 # projection, on either route, shown for PROJECTION_NOTICE_S after the refusal
@@ -1071,9 +1081,9 @@ def _split_pub_name(raw):
     name, projection = "", None
     for i, part in enumerate((raw or "").split(",")):
         k, eq, v = part.partition("=")
-        # ', projection=180' and 'Projection=180' are the same field: read
-        # strictly they would be ignored and the picture shown as 360, with
-        # nothing to tell the sender why
+        # ', projection=180-2d' and 'Projection=180-2d' are the same field:
+        # read strictly they would be ignored and the picture shown as a full
+        # sphere, with nothing to tell the sender why
         if k.strip().lower() == "projection" and eq:
             projection = v
         elif i == 0:
@@ -1083,8 +1093,9 @@ def _split_pub_name(raw):
 
 def _projection_check(raw, field=False):
     """-> (value, error). value is one of PROJECTIONS, or None when the sender
-    declared nothing. error is a sentence for the sender when the text is not
-    one of them. The text is quoted back through the allowlist a guest's name
+    declared nothing; an alias (plain 360 or 180) comes back as the value it
+    names. error is a sentence for the sender when the text is not one of
+    them. The text is quoted back through the allowlist a guest's name
     gets (no dot, so not a host name) and cut to 16 characters, because the
     sentence is shown on the public player page.
 
@@ -1096,11 +1107,13 @@ def _projection_check(raw, field=False):
     if raw is None or (raw == "" and not field):
         return None, None
     v = raw.strip().lower()
+    v = PROJECTION_ALIASES.get(v, v)
     if v in PROJECTIONS:
         return v, None
     if v == "360-3d":
-        return None, ("projection 360-3d (a 360 picture for each eye) is not "
-                      "supported; " + PROJECTION_HINT)
+        return None, ("a stereo 360 picture (projection 360-3d) is not "
+                      "supported: the player has no stereo 360 view; use "
+                      "360-2d for a flat 360 picture")
     shown = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:16]
     return None, f"unknown projection '{shown}'; {PROJECTION_HINT}"
 
@@ -1108,7 +1121,7 @@ def _projection_check(raw, field=False):
 def projection_public():
     """-> (projection, notice) for /api/live: what the session on air declared
     (None for the demo loop and for a sender that said nothing, which the page
-    plays as 360), and the notice sentence if one is current."""
+    plays as 360-2d), and the notice sentence if one is current."""
     with _owner_lock:
         owner_live, owner_proj = _owner["live"], _owner["projection"]
     with _guest_lock:
@@ -3128,6 +3141,11 @@ def _guest_boot():
         st = json.loads(GSTATE.read_text())
         with _guest_lock:
             _guest.update({k: st.get(k, _guest[k]) for k in _guest})
+            # a file written before 360-2d and 180-2d existed holds plain 360
+            # or 180; /api/live reports one spelling
+            p = _guest["projection"]
+            _guest["projection"] = (_projection_check(p)[0]
+                                    if isinstance(p, str) else None)
     except Exception:
         return
     with _guest_lock:

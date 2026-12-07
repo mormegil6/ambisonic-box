@@ -201,9 +201,9 @@ def parse_streamid(sid):
         sid, bare = sid[4:], False
     for i, part in enumerate(sid.split(",")):
         k, eq, v = part.partition("=")
-        # ', projection=180' and 'Projection=180' are the same field: read
-        # strictly they would be ignored and the picture shown as 360, with
-        # nothing to tell the sender why
+        # ', projection=180-2d' and 'Projection=180-2d' are the same field:
+        # read strictly they would be ignored and the picture shown as a full
+        # sphere, with nothing to tell the sender why
         if k.strip().lower() == "projection" and eq:
             projection = v
         elif bare and i == 0:
@@ -214,46 +214,54 @@ def parse_streamid(sid):
 
 
 # How the picture is laid out, as the sender declares it. Telemetry carries the
-# same list (telemetry/collect.py, PROJECTIONS) and so does the player page;
-# all three must agree.
-#   360     a full sphere, equirectangular, 2:1 (the default when nothing is said)
-#   180     the front half sphere, one picture, 1:1
+# same list and aliases (telemetry/collect.py, PROJECTIONS) and so does the
+# player page; all three must agree.
+#   360-2d  a full sphere, equirectangular, 2:1 (the default when nothing is said)
+#   180-2d  the front half sphere, one picture, 1:1
 #   180-3d  the front half sphere for each eye, left and right side by side, 2:1
-PROJECTIONS = ("360", "180", "180-3d")
-PROJECTION_HINT = "use 360, 180 or 180-3d"
+PROJECTIONS = ("360-2d", "180-2d", "180-3d")
+# Plain 360 and 180 are accepted for good and read as 360-2d and 180-2d: they
+# were the names of the flat pictures up to v1.4.0, and senders have links
+# saved that way.
+PROJECTION_ALIASES = {"360": "360-2d", "180": "180-2d"}
+PROJECTION_HINT = "use 360-2d, 180-2d or 180-3d"
 
 
 def check_projection(raw):
     """-> (value, error). value is one of PROJECTIONS, or None when the sender
-    declared nothing. error is a sentence for the sender when the declared text
-    is not one of them; an undeclared projection is never an error. The text is
+    declared nothing; an alias (plain 360 or 180) comes back as the value it
+    names. error is a sentence for the sender when the declared text is not
+    one of them; an undeclared projection is never an error. The text is
     quoted back through the allowlist a guest's name gets (no dot, so not a
     host name) and cut to 16 characters, because the sentence is shown on the
     public player page."""
     if raw is None:
         return None, None
     v = raw.strip().lower()
+    v = PROJECTION_ALIASES.get(v, v)
     if v in PROJECTIONS:
         return v, None
     if v == "360-3d":
-        return None, ("projection 360-3d (a 360 picture for each eye) is not "
-                      "supported; " + PROJECTION_HINT)
+        return None, ("a stereo 360 picture (projection 360-3d) is not "
+                      "supported: the player has no stereo 360 view; use "
+                      "360-2d for a flat 360 picture")
     shown = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:16]
     return None, f"unknown projection '{shown}'; {PROJECTION_HINT}"
 
 
 def check_frame_shape(projection, width, height):
     """-> error sentence, or None. Refuses only what the frame's shape can
-    prove: a square picture declared as 360 or 180-3d, both of which are twice
-    as wide as they are high. A 2:1 frame cannot be told apart (a full sphere
-    and two half spheres side by side have the same shape), so there the
-    declaration is taken at its word, and an undeclared projection is never
-    checked."""
-    if projection not in ("360", "180-3d") or not width or not height:
+    prove: a square picture declared as 360-2d or 180-3d, both of which are
+    twice as wide as they are high. A 2:1 frame cannot be told apart (a full
+    sphere and two half spheres side by side have the same shape), so there
+    the declaration is taken at its word, and an undeclared projection is
+    never checked. projection is a value check_projection() returned, so an
+    alias has already become the value it names."""
+    if projection not in ("360-2d", "180-3d") or not width or not height:
         return None
     if abs(width / height - 1) < 0.05:
         return (f"the picture is square ({width}x{height}), which fits "
-                f"projection=180, but the sender declared {projection}")
+                f"projection=180-2d, but the sender declared {projection}")
     return None
 
 
