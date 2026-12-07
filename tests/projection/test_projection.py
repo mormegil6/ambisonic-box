@@ -16,6 +16,7 @@ is skipped without them.
 import importlib.util
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -178,6 +179,48 @@ class GatewayParsing(unittest.TestCase):
                 capture_output=True).stdout
             self.assertEqual(gw.probe_video(ts), want)
         self.assertEqual(gw.probe_video(b"not a transport stream"), ("", 0, 0))
+
+
+class ShippedLinks(unittest.TestCase):
+    """The links people copy, read with the gateway's own parser: a slip in a
+    streamid there is refused for everyone who pastes it."""
+
+    SID = re.compile(r"srt://[^\s\"`]*[?&]streamid=([^&\s\"`]*)")
+    # file -> how many owner links it holds: the two OBS profiles, and the two
+    # lines of which scripts/setup.sh prints one
+    OWNER = {"docs/fixtures/obs-macos-profile/basic.ini": 1,
+             "docs/fixtures/obs-windows-profile/basic.ini": 1,
+             "scripts/setup.sh": 2}
+    DOCS = ("README.md", ".env.example", "docker-compose.override.yml.example",
+            "docs/ENDPOINTS.md", "docs/GUEST-ENDPOINT.md",
+            "docs/obs-macos.md", "docs/obs-windows.md", "docs/fixtures/README.md")
+
+    def sids(self, rel):
+        with open(os.path.join(REPO, rel), encoding="utf-8") as f:
+            # the alt text of a screenshot quotes the link the picture shows
+            return [sid for line in f if 'alt="' not in line
+                    for sid in self.SID.findall(line)]
+
+    def test_owner_link_declares_a_full_sphere(self):
+        for rel, count in self.OWNER.items():
+            sids = self.sids(rel)
+            self.assertEqual(len(sids), count, rel)
+            for sid in sids:
+                name, projection = gw.parse_streamid(sid)
+                self.assertEqual(name, "owner", f"{rel}: {sid}")
+                self.assertEqual(gw.check_projection(projection), ("360", None), f"{rel}: {sid}")
+
+    def test_every_documented_link_declares_a_known_projection(self):
+        seen = 0
+        for rel in self.DOCS:
+            for sid in self.sids(rel):
+                name, projection = gw.parse_streamid(sid)
+                value, error = gw.check_projection(projection)
+                self.assertTrue(name, f"{rel}: {sid}")
+                self.assertIsNone(error, f"{rel}: {sid}")
+                self.assertIn(value, gw.PROJECTIONS, f"{rel}: {sid}")
+                seen += 1
+        self.assertGreater(seen, 15)
 
 
 class TelemetryState(unittest.TestCase):

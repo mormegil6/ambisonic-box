@@ -86,7 +86,7 @@ The player side-loads these as native `<track>` elements rather than reading a D
 
 ## A clip that is not a full 360°
 
-Both shipped clips are full spheres, which is what the player assumes. A clip made with a 180° camera says so in the same `CLIPS` table, with one more field beside `captions`:
+Both shipped clips are full spheres, which is what the player assumes. For a clip made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`:
 
 ```js
 projection: '180-3d'   // or '180' for a single square picture

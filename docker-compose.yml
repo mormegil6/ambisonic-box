@@ -399,7 +399,8 @@ services:
       # Seconds of manifest a player needs before it can start. Must exceed the
       # player's live delay (30 s), or dash.js fails on the short timeline.
       - TEL_READY_S=${TEL_READY_S:-35}
-      # Guest test endpoint (rtmp://<host>:1935/guest/<any-name>, no key).
+      # Guest test endpoint (rtmp://<host>:1935/guest/<any-name>,projection=360,
+      # no key).
       # Master switch (must match rtmp-ingest's), reconnect window after a
       # guest disconnects, and the absolute session cap (enforced within
       # ~10 s of expiry, via the on_update ping).

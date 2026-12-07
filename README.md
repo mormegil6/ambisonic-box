@@ -150,7 +150,9 @@ Two ways in. **SRT is the recommended one**: stock OBS, no patched fork, the sam
 |---|---|---|
 | Sender | stock OBS, macOS or Windows | OBS Music Edition, Windows only |
 | Audio | one 4-channel track (1st order) or four (3rd order), detected from the stream | one AAC track, 4 or 16 channels, passed straight through (a single track, so there is nothing to detect) |
-| Endpoint | `srt://<box>:8891?streamid=owner&passphrase=…` | Server `rtmp://<box>:1935/owner`, Stream Key `<any-name>?token=<RTMP_OWNER_KEY>` |
+| Endpoint | `srt://<box>:8891?streamid=owner,projection=360&passphrase=…` | Server `rtmp://<box>:1935/owner`, Stream Key `<any-name>?token=<RTMP_OWNER_KEY>,projection=360` |
+
+`,projection=360` at the end of the `streamid` and of the Stream Key says the picture is a full sphere. With a 180° camera, write another value there: see [A picture that is not a full 360°](#a-picture-that-is-not-a-full-360).
 
 Run [`./scripts/setup.sh`](scripts/setup.sh) first ([`.\setup.cmd`](setup.cmd) on Windows). It generates your own key and passphrase and **prints the full SRT URL with the passphrase already filled in** - paste that rather than retyping it. Lost it? `docker compose exec srt-gateway-owner printenv SRT_OWNER_PASSPHRASE`.
 
@@ -181,11 +183,11 @@ The stream appears at `http://<host>:8080/dash/<DASH_NAME>.mpd` (default `hoast_
 
 ### A picture that is not a full 360°
 
-The player shows a full sphere unless the sender says otherwise. A 180° camera says so in the link, with a `projection` field:
+The `projection` field in the link says how the picture is laid out. The links on this page carry `projection=360`, a full sphere, which is also what the player assumes when the field is left out. With a 180° camera, write another value:
 
 | Picture | `projection` | SRT `streamid` | RTMP Stream Key |
 |---|---|---|---|
-| Full sphere, 2:1 | `360`, or leave the field out | `owner` | `<any-name>?token=<RTMP_OWNER_KEY>` |
+| Full sphere, 2:1 | `360`, or leave the field out | `owner,projection=360` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=360` |
 | Half sphere, one square picture | `180` | `owner,projection=180` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180` |
 | Half sphere in 3D, left and right eye side by side | `180-3d` | `owner,projection=180-3d` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180-3d` |
 
@@ -201,7 +203,7 @@ Anyone with an ambisonic microphone rig and OBS can test their stream against th
 
 > **Try it on the public demo, no key needed:** point OBS (settings as in [Stream your own content](#stream-your-own-content)) at:
 >
-> `srt://ingest.bmroz.eu:8890?streamid=<any-name>&latency=2000000&pkt_size=1128`
+> `srt://ingest.bmroz.eu:8890?streamid=<any-name>,projection=360&latency=2000000&pkt_size=1128`
 >
 > Your stream is then visible at: <https://stream.bmroz.eu/>
 >
