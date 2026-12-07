@@ -50,6 +50,9 @@
   .kv div .k{min-height:2.6em}
   .kv div .k .hint{display:block;text-transform:none;letter-spacing:0;opacity:.65;font-size:10.5px}
   .kv div .v{font-size:15px;margin-top:3px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  /* A refusal sentence is far wider than a detail column: under the grid,
+     full width, rather than inside the Picture cell */
+  .kv-note{margin:12px 0 0;color:var(--amb);font-size:13px}
   /* Stream detail only: one label carries a two-line hint, so keep every value on the same baseline */
   #streamDetail > div{display:flex;flex-direction:column}
   #streamDetail > div .v{margin-top:auto;padding-top:3px}
@@ -179,13 +182,14 @@
     <h2>Stream detail</h2>
     <div class="kv" id="streamDetail">
       <div><div class="k">Resolution</div><div class="v" id="res">—</div></div>
+      <div><div class="k">Picture <span class="hint">(the link's projection field)</span></div><div class="v" id="picture">—</div></div>
+      <div><div class="k">Spatial audio</div><div class="v" id="spatial">—</div></div>
       <div><div class="k">Bitrate / viewer</div><div class="v" id="br">—</div></div>
       <div><div class="k">Egress (all viewers)</div><div class="v" id="eg">—</div></div>
       <div><div class="k">RTMP links <span class="hint">(2 = publisher + transcoder)</span></div><div class="v" id="nclients">—</div></div>
       <div><div class="k">Segment age</div><div class="v" id="segage">—</div></div>
-      <div><div class="k">Spatial audio</div><div class="v" id="spatial">—</div></div>
-      <div><div class="k">Picture <span class="hint">(the link's projection field)</span></div><div class="v" id="picture">—</div></div>
     </div>
+    <p class="kv-note" id="pictureNote" hidden></p>
   </section>
 
   <section>
@@ -622,13 +626,14 @@ healthy"><span class="dot" style="background:${col('--grn')}"></span>telemetry<b
   // already read as 360-2d or 180-2d), which is what the player page shows.
   // Nothing declared is played as 360-2d. The notice is the sentence the
   // player page shows after an owner's stream was refused over its
-  // projection; it quotes the sender's text, so textContent only.
+  // projection, shown on its own line under the grid; it quotes the
+  // sender's text, so textContent only.
   const pic = s.picture || null;
-  $('picture').textContent = !pic ? "—"
-    : (!pic.live ? "—"
-       : pic.projection ? pic.projection + ' · declared'
-       : '360-2d · not declared')
-      + (pic.notice ? ' · ' + pic.notice : '');
+  $('picture').textContent = !pic || !pic.live ? "—"
+    : pic.projection ? pic.projection + ' · declared'
+    : '360-2d · not declared';
+  $('pictureNote').textContent = pic && pic.notice ? pic.notice : '';
+  $('pictureNote').hidden = !(pic && pic.notice);
   const age = s.stream ? s.stream.segment_age_s : null;
   $('segage').textContent = age==null ? "—" : age+"s";
   $('segage').className = "v" + (age!=null && age>15 ? " stale":"");
