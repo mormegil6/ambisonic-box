@@ -9,7 +9,7 @@
   "host": "your-tailscale-name-or-ip",
   "boxLinks": [
     {
-      "label": "360° Player",
+      "label": "Player",
       "port": 8080,
       "path": "/"
     },
