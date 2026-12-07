@@ -266,6 +266,8 @@ Two things are deliberately *not* env-tunable: the audio policy (16-ch Opus, har
 | [`scripts/plot-aac-bitrate.py`](scripts/plot-aac-bitrate.py) | regenerate the AAC bitrate-vs-quality figure |
 | [`scripts/pick-excerpt.py`](scripts/pick-excerpt.py) | choose a measurement excerpt by content - level, spectral flatness, steadiness - rather than by a fixed offset |
 | [`scripts/smoke-hoast360.js`](scripts/smoke-hoast360.js) | headless-browser smoke test of the patched player |
+| [`rotator-test/maths-check.mjs`](rotator-test/maths-check.mjs) | whether the sound field turns with the view: an independent spherical-harmonic computation against what any two `HoastRotator.js` files do ([results](rotator-test/README.md)) |
+| [`rotator-test/browser-check.mjs`](rotator-test/browser-check.mjs) | the same in headless Chrome, through the rotator's real Web Audio graph and the player's camera controls |
 
 `package-dash-variants.sh` drives Shaka Packager through the compose `tools` profile. The pattern for manual runs is `docker compose run --rm shaka <packager args>`.
 
@@ -348,6 +350,7 @@ Some measured results behind this README (transcode thermals, the bitrate and te
 - [lipsync-acoustic-test/RESULTS.md](lipsync-acoustic-test/RESULTS.md): the offset between sound and picture, measured twice. By the browser's own timing, at the Mac's sound output in Chrome, Safari and Firefox, v1.3.13 played the sound about 60 ms late against video with an ordinary trimming edit list (500 ms for a 0.5 s trim) in the browsers that skip an empty edit, a defect the checks on the page's own clocks had passed; v1.3.14 removes it. At the screen, timed by a photodiode on a MacBook, an external monitor and a Galaxy S25, the sound comes before the picture in every case: by 17 to 61 ms in the browsers' own playback of a plain MP4 and by 37 to 80 ms in this player, a delay that depends on the screen and that the page cannot read
 - [opus-compression-test/RESULTS.md](opus-compression-test/RESULTS.md): what libopus `-compression_level` is worth on 16-channel ambisonics, judged with AMBIQUAL on real recordings. Answer: leave it unset - there is no meaningful CPU to reclaim (0.9 % of a core), and solo piano is the one material that shows any degradation
 - [aac-bitrate-test/RESULTS.md](aac-bitrate-test/RESULTS.md): where the contribution leg's 96 kbit/s/channel setting actually sits, measured against AMBIQUAL and, as a second opinion in a different domain, BAM-Q. From 64 to 128 kbit/s/channel the AAC leg alone gains quality 1.22 to 1.40x faster than the AAC-then-Opus cascade a viewer receives, on all five excerpts, and neither curve flattens inside the range tested, so 96 is not a measured knee. Building the binaural render for BAM-Q also surfaced and fixed a real defect in HOAST360's decoding-filter loading, upstream since 2020, that cost more than any codec setting tested
+- [rotator-test/README.md](rotator-test/README.md): whether the sound field turns with the view. The original HOAST360 rotator got pitch and roll backwards: looking 30° up at a source moved it to 60° up, and tilting the head in a headset rolled the sound field the wrong way. The player here carries the fix since v1.4.0, and it is offered upstream. Two checks and a blind headset test on a Quest 3 (12 of 12 trials heard the right way round) back it.
 
 ## License
 

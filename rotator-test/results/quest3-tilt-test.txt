@@ -1,0 +1,24 @@
+Blind head-tilt test, fixed and original HoastRotator
+Device: Meta Quest 3, Meta Quest Browser, WebXR immersive-vr (headset view entered in every trial)
+Variant new = the fixed rotator, variant old = the original
+
+Two practice trials first, then twelve in shuffled order
+Practice A: variant new, largest tilt 62 deg to the left, 34 deg to the right
+Practice B: variant old, largest tilt 55 deg to the left, 14 deg to the right
+Trial 1: variant old, answer left ear, largest tilt 52 deg to the left, 49 deg to the right
+Trial 2: variant old, answer left ear, largest tilt 58 deg to the left, 46 deg to the right
+Trial 3: variant old, answer left ear, largest tilt 58 deg to the left, 1 deg to the right
+Trial 4: variant old, answer left ear, largest tilt 56 deg to the left, 0 deg to the right
+Trial 5: variant new, answer right ear, largest tilt 58 deg to the left, 0 deg to the right
+Trial 6: variant old, answer left ear, largest tilt 57 deg to the left, 0 deg to the right
+Trial 7: variant new, answer right ear, largest tilt 58 deg to the left, 1 deg to the right
+Trial 8: variant new, answer right ear, largest tilt 60 deg to the left, 0 deg to the right
+Trial 9: variant new, answer right ear, largest tilt 64 deg to the left, 11 deg to the right
+Trial 10: variant new, answer right ear, largest tilt 58 deg to the left, 0 deg to the right
+Trial 11: variant new, answer right ear, largest tilt 65 deg to the left, 4 deg to the right
+Trial 12: variant old, answer left ear, largest tilt 59 deg to the left, 0 deg to the right
+
+Corrected version heard as right ear: 6 of 6
+Previous version heard as left ear: 6 of 6
+Could not tell: 0 of 12
+Short code, trial 1 first (N corrected version, O previous version, then R right ear, L left ear, U could not tell): OL OL OL OL NR OL NR NR NR NR NR OL

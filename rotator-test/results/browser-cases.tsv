@@ -1,0 +1,7 @@
+case	path	view	source_in_picture	seen	old_heard	old_err_deg	new_heard	new_err_deg
+front	window	az 0.00 el 0.00	az 0.00 el 0.00	az 0.00 el 0.00	az 0.00 el 0.00	0.00	az 0.00 el 0.00	0.00
+yaw	window	az -40.00 el 0.00	az -40.00 el 0.00	az 0.00 el 0.00	az 0.00 el 0.00	0.00	az 0.00 el 0.00	0.00
+pitch-up	window	az 0.00 el 30.00	az 0.00 el 30.00	az 0.00 el 0.00	az 0.00 el 60.00	60.00	az 0.00 el 0.00	0.00
+pitch-up-centre	window	az 0.00 el 30.00	az 0.00 el 0.00	az 0.00 el -30.00	az 0.00 el 30.00	60.00	az 0.00 el -30.00	0.00
+pitch-down	window	az 0.00 el -30.00	az 0.00 el -30.00	az 0.00 el 0.00	az 0.00 el -60.00	60.00	az 0.00 el 0.00	0.00
+tilt	webxr	yaw 0.00 pitch 0.00 roll 60.00	az 0.00 el 60.00	az -56.31 el 25.66	az 56.31 el 25.66	97.18	az -56.31 el 25.66	0.00
