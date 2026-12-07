@@ -12,6 +12,14 @@
 # security is left out on purpose: its scan takes longer than a whole publish
 # and fails on upstream CVEs nobody here can fix.
 #
+# A run that GitHub failed to start (conclusion startup_failure, no job ever
+# ran) is not counted either way: it tested nothing, so it neither fails the
+# release nor stands in for a passing run. After the Actions outage of
+# 2026-12-07 GitHub replayed the v1.5.0 tag push several times and every
+# replay ended that way; counted, they would have failed this check on a
+# commit whose CI had not run at all. A workflow file that is really broken
+# still stops a release: it never produces the passing run this waits for.
+#
 # Needs GITHUB_REPOSITORY, which a GitHub runner sets, and GH_TOKEN, which the
 # calling step has to set, with actions: read.
 set -euo pipefail
@@ -33,6 +41,7 @@ while :; do
     runs=$(jq -r --arg tag "$tag" '.workflow_runs[]
              | select(.head_branch == "main" or .head_branch == $tag)
              | select(.name == "hygiene" or .name == "build" or .name == "integration")
+             | select(.conclusion != "startup_failure")
              | "\(.name) \(if .head_branch == $tag then "tag" else "main" end) \(.status) \(.conclusion // "-") \(.html_url)"' <<< "$json")
     pending=0
     for wf in hygiene build integration; do
