@@ -199,7 +199,7 @@
       <div id="overlay">
         <div id="topfill"></div>
         <div id="headers">
-          <span class="kicker" id="kicker">Live 360&deg; &middot; <span id="stKicker">3rd-order Ambisonics</span></span>
+          <span class="kicker" id="kicker">Live <span id="kickerProj">360&deg;</span> &middot; <span id="stKicker">3rd-order Ambisonics</span></span>
           <h1><span id="h1">Ambisonic Box</span></h1>
           <p id="hoast-text">A spatial-audio 360&deg; video stream: third-order Ambisonic sound (16 channels)
              rotated to follow your view and binauralized in real time, delivered live over MPEG-DASH.</p>
@@ -238,6 +238,16 @@
         </div>
       </div>
       <p class="hint" id="hint">Drag to look around; use headphones for the spatial audio.</p>
+
+      <!-- What needs saying about the picture's projection: the box refused
+           the owner's stream over it, the picture's shape contradicts the one
+           in use, the stream's projection changed while this page was open, or
+           this page's own ?projection= is not a known value. Mechanical
+           message, English only, textContent only. -->
+      <div class="guest-notice" id="projNotice" hidden>
+        <p id="projNoticeText"></p>
+        <p id="projNoticeReloadRow" hidden><button id="projNoticeReload" type="button">Reload</button></p>
+      </div>
 
       <!-- Guest-stream notice: filled from brand.json (guestDisclaimer, or the
            built-in GN_DEFAULT wording when a deployment provides none;
@@ -298,7 +308,7 @@
            Higher-Order Ambisonic audio, built on Envelop Earshot, Shaka Packager and the HOAST360 player.</p>
         <div class="specs">
           <div class="card"><div class="k">Spatial audio</div><div class="v"><span id="stSpatial">3rd-order <abbr title="Higher-Order Ambisonics">HOA</abbr></span> <small><span id="stCh">16</span> ch<span id="stConv"> &middot; ACN/SN3D</span></small></div></div>
-          <div class="card"><div class="k">Video</div><div class="v"><span id="stCodec">360&deg;</span> <small>equirectangular</small></div></div>
+          <div class="card"><div class="k">Video</div><div class="v"><span id="stCodec">360&deg;</span> <small id="stProj">equirectangular</small></div></div>
           <div class="card"><div class="k">Audio codec</div><div class="v"><span id="stACodec">Opus</span> <small><span id="stCh2">16</span>-channel</small></div></div>
           <div class="card"><div class="k">Delivery</div><div class="v" id="stDelivery">MPEG-DASH <small>live</small></div></div>
           <div class="card"><div class="k">Deployment</div><div class="v">Docker <small>containerised toolchain</small></div></div>
@@ -488,6 +498,9 @@
             // name, so this page serves whichever stream currently owns the box.
             if (p.mpd) window.__MPD__ = p.mpd;
             setGuestCell(p.endpoint);
+            // window.__LAST_P__ (set above) carries p.projection and
+            // p.projection_notice; the notice box reads them from there
+            renderProjNotice();
         }
 
         // Guest-stream notice, shown ONLY while a guest session holds the
@@ -625,6 +638,10 @@
                         ? 'Ostatni strumie\u0144 testowy najwyra\u017aniej si\u0119 zako\u0144czy\u0142, a czas na ponowne po\u0142\u0105czenie' + dur + ' up\u0142yn\u0105\u0142.'
                         : 'The last test stream appears to have ended, and the reconnection window' + dur + ' has closed.' };
                 }
+                // A refused projection: the reason names the value and the
+                // valid ones, which is the whole diagnosis, so it stays
+                // verbatim in both languages under a "refused" lead.
+                if (/projection/.test(r)) return { audio: false, refused: true, text: r };
                 if (/^operator kill$/.test(r)) return { audio: false, text: pl
                     ? 'zosta\u0142 zatrzymany przez operatora'
                     : 'it was stopped by the operator' };
@@ -642,7 +659,10 @@
             // sentence reads as a parsing error rather than a sentence. Applied
             // to both leads so the separator does not depend on which reason
             // happened to arrive.
-            var lead = c.audio
+            var lead = c.refused
+                ? (pl ? 'Ostatni strumie\u0144 testowy zosta\u0142 odrzucony - '
+                      : 'The last test stream was refused - ')
+                : c.audio
                 ? (pl ? 'Ostatni strumie\u0144 testowy zosta\u0142 zatrzymany - '
                       : 'The last test stream was stopped - ')
                 : (pl ? 'Ostatni strumie\u0144 testowy zako\u0144czy\u0142 si\u0119 - '
@@ -750,7 +770,12 @@
             // the literal is only the fallback for a stack without telemetry.
             var liveMpd = window.__MPD__ || "/dash/hoast_demo.mpd";
             orderFromMpd(liveMpd).then(function (order) {
-                hoast360.initialize(liveMpd, "/irs/", order);
+                // The projection is read HERE, at the moment of starting, from
+                // the newest probe: the session on air when the page loaded may
+                // not be the one on air when the viewer presses play.
+                var live = window.__LAST_P__ || {};
+                hoast360.initialize(liveMpd, "/irs/", order,
+                                    projectionOptions(live.projection, 'sender'));
             });
         }
 
@@ -947,6 +972,127 @@
             return h.toString(36);
         }
 
+        // ---- projection --------------------------------------------------
+        // How the picture is laid out. The stream itself cannot say, so the
+        // SENDER declares it in the link they push to (`,projection=180-3d`
+        // after the name: the SRT streamid, the RTMP stream key) and the box
+        // passes it on in /api/live; a VOD clip carries it in
+        // CLIPS. The keys are the box's names (telemetry's PROJECTIONS, the
+        // gateway's), `player` is what hoast360.initialize() calls the same
+        // thing.
+        var PROJECTIONS = {
+            '360':    { player: '360',    label: '360\u00b0',    shape: 'equirectangular' },
+            '180':    { player: '180',    label: '180\u00b0',    shape: 'half sphere' },
+            '180-3d': { player: '180_LR', label: '180\u00b0 3D', shape: 'half sphere, left and right eye side by side' }
+        };
+
+        // Which projection to play, and on whose word: `by` is 'sender' or
+        // 'clip' (the source passed in), 'viewer', or 'default' when nobody
+        // said and 360 is assumed. ?projection= in this page's own address
+        // outranks the declared one - it is how a viewer corrects a sender who
+        // declared nothing, or the wrong thing. An unknown value there is not
+        // guessed at: it is ignored and named in the notice.
+        function chooseProjection(declared, source) {
+            var out = { value: '360', by: 'default', ignored: null };
+            if (declared && PROJECTIONS[declared]) { out.value = declared; out.by = source; }
+            var q = new URLSearchParams(location.search).get('projection');
+            if (q !== null && q !== '') {
+                var k = q.trim().toLowerCase();
+                if (PROJECTIONS[k]) { out.value = k; out.by = 'viewer'; }
+                else out.ignored = q.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 24);
+            }
+            return out;
+        }
+
+        // Say what is being shown, where the page already describes the video:
+        // the kicker above the title and the Video tile.
+        function showProjection(pr) {
+            var P = PROJECTIONS[pr.value];
+            var kp = document.getElementById('kickerProj'); if (kp) kp.textContent = P.label;
+            var vc = document.getElementById('stCodec');
+            if (vc) vc.textContent = vc.textContent.replace(/^(360|180)\u00b0( 3D)?/, P.label);
+            var sm = document.getElementById('stProj');
+            if (sm) sm.textContent = P.shape + (
+                pr.by === 'sender' ? ', as declared by the sender' :
+                pr.by === 'clip'   ? ', as set for this clip' :
+                pr.by === 'viewer' ? ', as set in this page\u2019s address' : '');
+        }
+
+        // The one notice box. Reasons in order of what the viewer most needs:
+        // a projection that changed under a running player (only a reload
+        // fixes that; initialize() is not re-entrant), a picture whose shape
+        // contradicts the projection in use, what the box said about the
+        // sender's declaration, and an unknown ?projection= on this page.
+        function renderProjNotice() {
+            var box = document.getElementById('projNotice');
+            if (!box) return;
+            var pr = window.__PROJ__, live = window.__LAST_P__, text = '', reload = false;
+            // MODE belongs to a later script block; by the time anything calls
+            // this it exists, but do not depend on the order
+            var vod = typeof MODE !== 'undefined' && MODE === 'vod';
+            var shape = window.__PROJ_SHAPE__;
+            if (pr && pr.by !== 'viewer' && !vod && live && live.ready) {
+                var now = (live.projection && PROJECTIONS[live.projection]) ? live.projection : '360';
+                if (now !== pr.value) {
+                    text = 'The stream is now sent as ' + PROJECTIONS[now].label
+                         + ', and this page is still showing it as ' + PROJECTIONS[pr.value].label
+                         + '. Reload the page to see it correctly.';
+                    reload = true;
+                }
+            }
+            if (!text && pr && shape && pr.value !== '180'
+                    && Math.abs(shape.w / shape.h - 1) < 0.05) {
+                text = 'The picture is square (' + shape.w + '\u00d7' + shape.h + '), which fits 180\u00b0, '
+                     + 'but it is being shown as ' + PROJECTIONS[pr.value].label + (
+                        pr.by === 'default' ? ' because nothing else was declared' :
+                        pr.by === 'viewer'  ? ' because this page\u2019s address says so' :
+                        pr.by === 'clip'    ? ' because the clip is set that way' :
+                                              ' because the sender declared that')
+                     + '. To view it as 180\u00b0, add ?projection=180 to this page\u2019s address.';
+            }
+            if (!text && !vod && live && live.projection_notice)
+                text = String(live.projection_notice);
+            if (!text && pr && pr.ignored !== null)
+                text = '\u201c?projection=' + pr.ignored + '\u201d in this page\u2019s address is not a known '
+                     + 'projection, so it was ignored. Known values: 360, 180, 180-3d.';
+            if (!text) { box.hidden = true; return; }
+            document.getElementById('projNoticeText').textContent = text;
+            document.getElementById('projNoticeReloadRow').hidden = !reload;
+            var rb = document.getElementById('projNoticeReload');
+            if (rb && !rb.dataset.bound) {
+                rb.dataset.bound = '1';
+                rb.addEventListener('click', function () { location.reload(); });
+            }
+            box.hidden = false;
+        }
+
+        // Read the picture's size once the player has one. The element is
+        // created by initialize(), and the size arrives with the first
+        // segment, so this looks for both for a while and then gives up
+        // quietly: the check is a courtesy, not a gate.
+        function watchFrameShape() {
+            var tries = 0;
+            var t = setInterval(function () {
+                var v = document.querySelector('#hoast360-player video') || document.querySelector('video');
+                if (v && v.videoWidth > 0 && v.videoHeight > 0) {
+                    clearInterval(t);
+                    window.__PROJ_SHAPE__ = { w: v.videoWidth, h: v.videoHeight };
+                    renderProjNotice();
+                } else if (++tries > 240) clearInterval(t);
+            }, 500);
+        }
+
+        // The options initialize() takes for the chosen projection, with the
+        // page's own state set on the way: every route into the player (live,
+        // VOD) goes through here.
+        function projectionOptions(declared, source) {
+            var pr = window.__PROJ__ = chooseProjection(declared, source);
+            showProjection(pr);
+            renderProjNotice();
+            watchFrameShape();
+            return { projection: PROJECTIONS[pr.value].player };
+        }
+
         function orderFromMpd(url) {
             return fetch(url, { cache: 'no-store' })
                 .then(function (r) { return r.ok ? r.text() : ''; })
@@ -1053,6 +1199,9 @@
         return base + path;
       }
 
+      // A clip that is not a full 360 sphere says so with a projection field,
+      // one of the keys of PROJECTIONS above: projection: '180-3d'. Without
+      // the field a clip plays as 360.
       var CLIPS = {
         directions: {
           title: "Directions",
@@ -1108,7 +1257,7 @@
         var lead = document.getElementById('aboutLead');
         if (lead) lead.innerHTML = 'On-demand third-order Ambisonic (16-channel) 360° reference clips, delivered over the same MPEG-DASH pipeline as the live stream and rendered in your browser by the HOAST360 engine, which rotates the sound field to match wherever you look. Use them to check orientation, spatial imaging and audio/video sync.';
         var del = document.getElementById('stDelivery'); if (del) del.innerHTML = 'MPEG-DASH <small>on-demand, AV1</small>';
-        var vc = document.getElementById('stCodec'); if (vc) vc.textContent = '360° AV1';
+        var vc = document.getElementById('stCodec'); if (vc) vc.textContent = PROJECTIONS[chooseProjection(info.projection, 'clip').value].label + ' AV1';
 
         // hide live-only chrome
         var sp = document.getElementById('statusPanel'); if (sp) sp.hidden = true;
@@ -1171,7 +1320,8 @@
                   // visits still hit cache, and a query string does not affect how
                   // relative segment URLs resolve.
                   hoast360.initialize(clipMpd + (LAST_MPD_VER ? '?v=' + LAST_MPD_VER : ''),
-                                      '/irs/', order);
+                                      '/irs/', order,
+                                      projectionOptions(info.projection, 'clip'));
               });
             })
             .catch(function (status) {
@@ -1394,7 +1544,7 @@
             set('stRes',s.resolution||"-"); set('stBr',s.bitrate||"-"); set('stUp',dur(s.uptime_s));
             // Spec tiles track the manifest, so a stream of a different ambisonic
             // order or codec pointed at this server describes itself correctly.
-            if(s.video_codec) set('stCodec',"360° "+s.video_codec);
+            if(s.video_codec) set('stCodec',((window.__PROJ__ && PROJECTIONS[window.__PROJ__.value].label) || "360°")+" "+s.video_codec);
             // Delivery container follows the video codec, the same rule the
             // encoder applies (H.264 passthrough is packaged as fMP4, VP9 as
             // WebM), so derive it instead of hardcoding one. A fixed label is

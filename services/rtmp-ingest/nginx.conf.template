@@ -123,6 +123,12 @@ http {
         #   rtmp://<host>:1935/owner/${RTMP_OWNER_KEY}
         #   rtmp://<host>:1935/owner/<anything>?token=${RTMP_OWNER_KEY}
         #   rtmp://<host>:1935/owner/<anything>?token=${LOOP_SOURCE_KEY}   (loop-source only)
+        # An owner may add the picture's projection at the end of the stream
+        # key, the way an SRT sender adds it to the streamid:
+        #   <key>,projection=180-3d
+        #   <anything>?token=<key>,projection=180-3d
+        #   <anything>,projection=180-3d?token=<key>
+        # See the name and token checks below.
         location = /auth {
             # The publish credential arrives here as ?token= (or the stream
             # name); keep it out of the access log so the key is not written to
@@ -138,10 +144,43 @@ http {
             # publish. rtmpauth carries no credential, and if= means only
             # rejections are written at all.
             access_log /dev/stdout rtmpauth if=$auth_denied;
+            # Set before the first `return`: @owner_authed reads $token_tail
+            # on every path, and a variable no `set` has run for is replaced
+            # by an empty string WITH a warning that carries the request line.
+            set $name_head "";
+            set $token_head "";
+            set $token_tail "";
             if ($arg_name = '${RTMP_OWNER_KEY}') {
                 return 418;
             }
+            # The key followed by more comma-separated fields, which is how a
+            # sender declares the projection: <key>,projection=180-3d. Only
+            # the part before the first comma is the key; telemetry reads the
+            # rest (it gets the whole name below) and refuses a value it does
+            # not know. nginx-rtmp sends ',' and '=' in the name as they are,
+            # so the comma can be matched here without decoding anything.
+            # [^,]+ keeps $name_head empty unless a comma follows a non-empty
+            # name, and the entrypoint refuses to start with an empty key, so
+            # the comparison cannot pass by both sides being empty.
+            if ($arg_name ~ "^([^,]+),") {
+                set $name_head $1;
+            }
+            if ($name_head = '${RTMP_OWNER_KEY}') {
+                return 418;
+            }
             if ($arg_token = '${RTMP_OWNER_KEY}') {
+                return 418;
+            }
+            # The same after the token, for a sender whose stream key ends
+            # <anything>?token=<key>,projection=180-3d: the part before the
+            # first comma is the key, and what follows goes to telemetry as
+            # field= (see @owner_authed). Only the owner's key is read this
+            # way; loop-source's token below must still match whole.
+            if ($arg_token ~ "^([^,]+),(.*)$") {
+                set $token_head $1;
+                set $token_tail $2;
+            }
+            if ($token_head = '${RTMP_OWNER_KEY}') {
                 return 418;
             }
             # loop-source's token is accepted ONLY together with the loop's own
@@ -208,7 +247,21 @@ http {
             # internal republish under SRT_DIRECT=0 - the first spends the
             # key over the wire and should prompt a rotation, the second
             # never leaves the docker network and must not nag.
-            proxy_pass $arbiter/rtmp/owner/notify?name=$arg_name&addr=$arg_addr;
+            # The projection reaches telemetry two ways. A sender writes it
+            # into the name (<key>,projection=180-3d), so it travels in name=
+            # with everything else. The SRT gateway, republishing here under
+            # SRT_DIRECT=0, hands its already checked value over as a publish
+            # ARGUMENT instead (&projection=180-3d after the token), which
+            # nginx-rtmp passes to on_publish and this line forwards; it is
+            # empty when there is none. And a sender who wrote the field after
+            # the token (?token=<key>,projection=180-3d) has it cut off the
+            # token in /auth and forwarded as field=, never with the key.
+            # Telemetry checks the value whichever way it came.
+            # An unknown value is the one thing telemetry answers 403 to here,
+            # and that 403 is passed on (only 5xx is masked below), so
+            # nginx-rtmp drops the publisher. It is not a 401 from /auth, so it
+            # writes no rtmp-auth-denied line and fail2ban does not count it.
+            proxy_pass $arbiter/rtmp/owner/notify?name=$arg_name&addr=$arg_addr&projection=$arg_projection&field=$token_tail;
             proxy_read_timeout 3s;
             proxy_intercept_errors on;
             error_page 500 502 503 504 = @owner_authed_fallback;

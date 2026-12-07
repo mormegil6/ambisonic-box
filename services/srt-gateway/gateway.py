@@ -188,15 +188,73 @@ def sanitize(name):
 
 
 def parse_streamid(sid):
-    """Bare name, or Haivision access-control form '#!::r=name,m=publish'."""
+    """-> (name, projection). The streamid is a bare name or the Haivision
+    access-control form '#!::r=name,m=publish', and either may carry one more
+    comma-separated field, projection=<value>, saying how the picture is laid
+    out: 'owner,projection=180-3d' or '#!::r=owner,projection=180-3d'.
+    projection is the sender's text exactly as sent, or None when the field is
+    absent; check_projection() decides what it means. Other fields are
+    ignored."""
     sid = sid or ""
+    name, projection, bare = "", None, True
     if sid.startswith("#!::"):
-        for part in sid[4:].split(","):
-            k, _, v = part.partition("=")
-            if k == "r":
-                return v
-        return ""
-    return sid
+        sid, bare = sid[4:], False
+    for i, part in enumerate(sid.split(",")):
+        k, eq, v = part.partition("=")
+        # ', projection=180' and 'Projection=180' are the same field: read
+        # strictly they would be ignored and the picture shown as 360, with
+        # nothing to tell the sender why
+        if k.strip().lower() == "projection" and eq:
+            projection = v
+        elif bare and i == 0:
+            name = part
+        elif not bare and k == "r":
+            name = v
+    return name, projection
+
+
+# How the picture is laid out, as the sender declares it. Telemetry carries the
+# same list (telemetry/collect.py, PROJECTIONS) and so does the player page;
+# all three must agree.
+#   360     a full sphere, equirectangular, 2:1 (the default when nothing is said)
+#   180     the front half sphere, one picture, 1:1
+#   180-3d  the front half sphere for each eye, left and right side by side, 2:1
+PROJECTIONS = ("360", "180", "180-3d")
+PROJECTION_HINT = "use 360, 180 or 180-3d"
+
+
+def check_projection(raw):
+    """-> (value, error). value is one of PROJECTIONS, or None when the sender
+    declared nothing. error is a sentence for the sender when the declared text
+    is not one of them; an undeclared projection is never an error. The text is
+    quoted back through the allowlist a guest's name gets (no dot, so not a
+    host name) and cut to 16 characters, because the sentence is shown on the
+    public player page."""
+    if raw is None:
+        return None, None
+    v = raw.strip().lower()
+    if v in PROJECTIONS:
+        return v, None
+    if v == "360-3d":
+        return None, ("projection 360-3d (a 360 picture for each eye) is not "
+                      "supported; " + PROJECTION_HINT)
+    shown = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:16]
+    return None, f"unknown projection '{shown}'; {PROJECTION_HINT}"
+
+
+def check_frame_shape(projection, width, height):
+    """-> error sentence, or None. Refuses only what the frame's shape can
+    prove: a square picture declared as 360 or 180-3d, both of which are twice
+    as wide as they are high. A 2:1 frame cannot be told apart (a full sphere
+    and two half spheres side by side have the same shape), so there the
+    declaration is taken at its word, and an undeclared projection is never
+    checked."""
+    if projection not in ("360", "180-3d") or not width or not height:
+        return None
+    if abs(width / height - 1) < 0.05:
+        return (f"the picture is square ({width}x{height}), which fits "
+                f"projection=180, but the sender declared {projection}")
+    return None
 
 
 def build_join_map():
@@ -219,7 +277,7 @@ def build_join_map():
 JOIN_MAP = None  # built once at startup when enabled
 
 
-def child_command(name, ip, tracks, vcodec="h264"):
+def child_command(name, ip, tracks, vcodec="h264", projection=None):
     """One session = one ffmpeg: demux the caller's mpegts, put the audio into
     a NAMED layout the AAC encoder can write a PCE for, copy video, and publish
     FLV into rtmp-ingest. The gw secret + realip args are how telemetry
@@ -258,6 +316,11 @@ def child_command(name, ip, tracks, vcodec="h264"):
         target = f"{INGEST_URL}/{name}?realip={ip}&gw={GW_SECRET}"
     else:
         target = f"{INGEST_URL}/{name}?token={RTMP_OWNER_KEY}"
+    # The checked projection rides along as one more publish argument:
+    # nginx-rtmp hands the arguments to its on_publish callback, which is how
+    # telemetry learns it on this route (the direct route says it in the claim).
+    if projection:
+        target += f"&projection={projection}"
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
            "-analyzeduration", "10M", "-probesize", "20M",
            "-f", "mpegts", "-i", "pipe:0"]
@@ -277,10 +340,11 @@ def child_command(name, ip, tracks, vcodec="h264"):
     return cmd
 
 
-def probe_video_codec(head):
-    """Which video codec is in this mpegts head? An ffmpeg codec_name ('h264',
-    'hevc', ...), or '' when there is no video stream or it cannot be resolved
-    from these bytes.
+def probe_video(head):
+    """Which video codec is in this mpegts head, and how large is the frame?
+    -> (codec, width, height): an ffmpeg codec_name ('h264', 'hevc', ...), or
+    '' when there is no video stream or it cannot be resolved from these
+    bytes; width and height are 0 when the probe did not resolve them.
 
     A SEPARATE ffprobe pass rather than widening probe_audio_tracks: that one's
     stream counting carries the mid-stream-join semantics documented above, and
@@ -295,15 +359,24 @@ def probe_video_codec(head):
     try:
         r = subprocess.run(
             ["ffprobe", "-v", "error", "-f", "mpegts", "-select_streams", "v:0",
-             "-show_entries", "stream=codec_name", "-of", "json", "-i", "pipe:0"],
+             "-show_entries", "stream=codec_name,width,height", "-of", "json", "-i", "pipe:0"],
             input=head, capture_output=True, timeout=PROBE_TIMEOUT_S)
     except (subprocess.TimeoutExpired, OSError):
-        return ""
+        return "", 0, 0
     try:
         streams = json.loads(r.stdout.decode("utf-8", "ignore")).get("streams", [])
     except ValueError:
-        return ""
-    return streams[0].get("codec_name", "") if streams else ""
+        return "", 0, 0
+    if not streams:
+        return "", 0, 0
+    v = streams[0]
+
+    def dim(key):
+        try:
+            return max(0, int(v.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0
+    return v.get("codec_name", ""), dim("width"), dim("height")
 
 
 def probe_audio_tracks(head):
@@ -396,7 +469,7 @@ class Gateway:
         self.lock = threading.Lock()
         self.slot_busy = False       # the atomic admission gate
         self.session = None          # active session dict, or None
-        self.pending = None          # (ip, name, at) accepted, awaiting added
+        self.pending = None          # (ip, name, at, projection text) accepted, awaiting added
         self.memo = {}               # ip -> reject-memo expiry
         self.pipeline = None
         self.pipeline_error = None   # set by a bus ERROR (e.g. UDP bind fail)
@@ -438,9 +511,10 @@ class Gateway:
             else:
                 reason = ""     # owner: single-slot only, passphrase-gated
             if not reason:
-                name = sanitize(parse_streamid(streamid))
+                name, projection = parse_streamid(streamid)
+                name = sanitize(name)
                 self.slot_busy = True
-                self.pending = (ip, name, now)
+                self.pending = (ip, name, now, projection)
         if reason:
             self._memoize(ip)
             log(f"reject {ip} ({reason})")
@@ -486,7 +560,7 @@ class Gateway:
                 # leave any legitimate current slot untouched
                 self._drop_caller()
                 return
-            name = pend[1]
+            name, projection_raw = pend[1], pend[3]
         # confirmed starts True in owner mode: _confirm_published can only see
         # the GUEST endpoint via the arbiter, so an owner session could never
         # confirm - the watchdog would tear it down at PUBLISH_BUDGET_S and
@@ -500,7 +574,10 @@ class Gateway:
              "buf": collections.deque(), "bytes": 0,
              "cond": threading.Condition(), "closing": False,
              "overflowed": False, "confirmed": MODE == "owner",
-             "since": time.time()}
+             "since": time.time(),
+             # the sender's projection= text; _spawn_after_probe checks it and
+             # sets "projection" to the value telemetry is told
+             "projection_raw": projection_raw, "projection": None}
         with self.lock:
             self.pending = None
             self.session = s
@@ -609,7 +686,7 @@ class Gateway:
         # turning an unlucky probe into a refused session would be a worse bug
         # than the one being fixed; fall back to the historical H.264 assumption
         # and let the muxer be the judge, exactly as before.
-        probed_v = probe_video_codec(bytes(head))
+        probed_v, vwidth, vheight = probe_video(bytes(head))
         vcodec = probed_v or "h264"
         # H.265 needs the direct path: the legacy leg republishes over FLV,
         # which has no HEVC stream type at all.
@@ -626,6 +703,23 @@ class Gateway:
             self.events.put(("force_teardown",
                              f"unsupported video codec ({vcodec})"))
             return None
+
+        # The projection the sender declared in the streamid. An unknown value
+        # is refused, never guessed: played under the wrong projection the
+        # picture is a mess, and the sender, who sees their own preview, has no
+        # way to notice. Checked here, not in on_connecting, because this is
+        # where a refusal can be explained (on_connecting may do no I/O), and
+        # for both roles: the owner reads the same player page.
+        projection, why = check_projection(s.get("projection_raw"))
+        if not why:
+            why = check_frame_shape(projection, vwidth, vheight)
+        if why:
+            log(f"reject {s['ip']} ({why})")
+            self._memoize(s["ip"])
+            self._notify_reject(why, owner_too=True)
+            self.events.put(("force_teardown", "unusable projection"))
+            return None
+        s["projection"] = projection
 
         # The session can have been torn down while we were in ffprobe (the
         # caller dropping is the common way). Spawning then would leave an
@@ -649,7 +743,8 @@ class Gateway:
             if not self._session_claim(s, tracks):
                 return None
         try:
-            child = subprocess.Popen(child_command(s["name"], s["ip"], tracks, vcodec),
+            child = subprocess.Popen(child_command(s["name"], s["ip"], tracks, vcodec,
+                                                   s["projection"]),
                                      stdin=subprocess.PIPE,
                                      stderr=subprocess.PIPE, bufsize=0)
         except OSError as e:
@@ -676,7 +771,8 @@ class Gateway:
         if SRT_DIRECT:
             threading.Thread(target=self._direct_latch, args=(s,), daemon=True).start()
         log(f"session media: {s['name']} from {s['ip']} - {tracks} x {channels} ch "
-            f"({order} order, {vcodec} video, child pid {child.pid}"
+            f"({order} order, {vcodec} video, "
+            f"projection {s['projection'] or 'not declared'}, child pid {child.pid}"
             f"{', DIRECT to earshot:' + str(DIRECT_PORTS[(tracks, vcodec)]) if SRT_DIRECT else ''})")
         return bytes(head)
 
@@ -737,6 +833,7 @@ class Gateway:
                    f"&name={urllib.parse.quote(s['name'])}"
                    f"&ip={urllib.parse.quote(s['ip'])}"
                    f"&tracks={tracks}"
+                   f"&projection={urllib.parse.quote(s.get('projection') or '')}"
                    f"&gw={urllib.parse.quote(GW_SECRET)}")
             try:
                 with urllib.request.urlopen(url, timeout=CLAIM_TIMEOUT_S) as r:
@@ -822,7 +919,8 @@ class Gateway:
             """Returns 'ok', 'kill', 'reclaim' or 'transient'."""
             if legacy:
                 url = (f"{ARBITER_URL}/rtmp/owner/notify"
-                       f"?name={urllib.parse.quote(s['name'])}")
+                       f"?name={urllib.parse.quote(s['name'])}"
+                       f"&projection={urllib.parse.quote(s.get('projection') or '')}")
             else:
                 url = (f"{ARBITER_URL}/gw/session/beat"
                        f"?session={urllib.parse.quote(s['session'])}"
@@ -999,11 +1097,18 @@ class Gateway:
         except Exception:
             return False
 
-    def _notify_reject(self, why):
+    def _notify_reject(self, why, owner_too=False):
         """Best effort: a refusal the pusher should be told about. Never raises
         and never blocks the teardown - the connection is going away either way,
-        and a stalled arbiter must not hold the slot open."""
-        if MODE != "guest":
+        and a stalled arbiter must not hold the slot open.
+
+        Guest refusals always go; an owner's go only with owner_too, which the
+        projection refusals set. The owner can read this container's log for
+        the rest, but a wrong projection is the one mistake the page itself is
+        expected to name."""
+        if MODE != "guest" and not owner_too:
+            return
+        if not GW_SECRET:
             return
         try:
             url = (f"{ARBITER_URL}/gw/session/reject"

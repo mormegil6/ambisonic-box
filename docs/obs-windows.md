@@ -141,6 +141,8 @@ srt://127.0.0.1:8891?streamid=owner&passphrase=th1s-is-n0t-your-passphrase-check
 
 Everything except the passphrase is literal, including the word `owner` in `streamid=owner`. `127.0.0.1` is right when OBS runs on the box itself. Anywhere else, replace only that part with the address you reach the box on, and leave the rest exactly as it is.
 
+A 180° camera is the one case that adds to this link: `streamid=owner,projection=180` for a single square picture, `streamid=owner,projection=180-3d` for left and right eye side by side. A 360° picture needs nothing added. The details are in [A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360).
+
 **Then, in OBS: Settings > Output > Output Mode: `Advanced`**, then the **Recording** tab:
 
 | Setting | Value |

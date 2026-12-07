@@ -63,6 +63,20 @@ case "${RTMP_OWNER_KEY}" in
         ;;
 esac
 
+# A sender may add ,projection=<value> after the stream key, and /auth then
+# takes the part of the name (or of the token) before the first comma as the key
+# (nginx.conf.template). A key that itself contains a comma still works on its
+# own, but never with that field after it: the publish is answered 401, which
+# is also what a fail2ban jail on this log counts. Keys from scripts/setup.sh
+# are hexadecimal, so this can only be a key typed by hand.
+case "${RTMP_OWNER_KEY}" in
+    *,*)
+        echo "[rtmp-ingest] WARNING: RTMP_OWNER_KEY contains a comma. It works as a stream key on" >&2
+        echo "[rtmp-ingest] its own, but a link that adds ,projection=... after it will be refused." >&2
+        echo "[rtmp-ingest] Use a key of letters and digits to declare a projection over RTMP." >&2
+        ;;
+esac
+
 # Everything this script GENERATES goes under /run/nginx, never back into
 # /etc/nginx: the container runs with a read-only rootfs (docker-compose.yml),
 # so /etc is not writable and only /run is. The inputs (.template, .in) stay in

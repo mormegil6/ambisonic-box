@@ -55,6 +55,14 @@ jobs:
           python3 -m compileall -q telemetry services/srt-gateway
           echo "ok"
 
+      - name: the projection a sender declares (gateway and telemetry, no containers)
+        run: |
+          # The list of projections lives in the gateway, in telemetry and on
+          # the player page, and the first two must give the same answer for
+          # the same text. One test here needs ffmpeg and skips without it;
+          # the integration jobs cover a real push.
+          python3 tests/projection/test_projection.py
+
       - name: the guest grace timer against a stepped wall clock
         run: python3 tests/telemetry/test_guest_grace.py
 

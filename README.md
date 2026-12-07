@@ -150,7 +150,7 @@ Two ways in. **SRT is the recommended one**: stock OBS, no patched fork, the sam
 |---|---|---|
 | Sender | stock OBS, macOS or Windows | OBS Music Edition, Windows only |
 | Audio | one 4-channel track (1st order) or four (3rd order), detected from the stream | one AAC track, 4 or 16 channels, passed straight through (a single track, so there is nothing to detect) |
-| Endpoint | `srt://<box>:8891?streamid=owner&passphrase=…` | `rtmp://<box>:1935/owner?token=<RTMP_OWNER_KEY>`, any stream key |
+| Endpoint | `srt://<box>:8891?streamid=owner&passphrase=…` | Server `rtmp://<box>:1935/owner`, Stream Key `<any-name>?token=<RTMP_OWNER_KEY>` |
 
 Run [`./scripts/setup.sh`](scripts/setup.sh) first ([`.\setup.cmd`](setup.cmd) on Windows). It generates your own key and passphrase and **prints the full SRT URL with the passphrase already filled in** - paste that rather than retyping it. Lost it? `docker compose exec srt-gateway-owner printenv SRT_OWNER_PASSPHRASE`.
 
@@ -178,6 +178,22 @@ The guides are meant to be followed literally, and they also explain why: `4.0` 
 Channel counts: 4 and 16 pass through as they are, a 2nd-order source must be zero-padded to 16 by the sender, and stereo or mono produces no output at all. Why 16 is the ceiling today, and what would lift it, is in [docs/AMBISONIC-ORDER.md](docs/AMBISONIC-ORDER.md). Bitrate guidance is in [docs/BITRATE.md](docs/BITRATE.md), together with this project's own measurement of the AAC ladder ([aac-bitrate-test/RESULTS.md](aac-bitrate-test/RESULTS.md): [AMBIQUAL](https://github.com/QxLabIreland/Ambiqual), with [BAM-Q](https://doi.org/10.1109/TASLP.2019.2904850) as a second opinion).
 
 The stream appears at `http://<host>:8080/dash/<DASH_NAME>.mpd` (default `hoast_demo`), which is what the bundled player requests. `DASH_NAME` is independent of your keys, so rotating a credential never moves the manifest URL.
+
+### A picture that is not a full 360°
+
+The player shows a full sphere unless the sender says otherwise. A 180° camera says so in the link, with a `projection` field:
+
+| Picture | `projection` | SRT `streamid` | RTMP Stream Key |
+|---|---|---|---|
+| Full sphere, 2:1 | `360`, or leave the field out | `owner` | `<any-name>?token=<RTMP_OWNER_KEY>` |
+| Half sphere, one square picture | `180` | `owner,projection=180` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180` |
+| Half sphere in 3D, left and right eye side by side | `180-3d` | `owner,projection=180-3d` | `<any-name>?token=<RTMP_OWNER_KEY>,projection=180-3d` |
+
+The field is written the same way on both routes: behind a comma and without spaces, at the end of the SRT `streamid` (`srt://<box>:8891?streamid=owner,projection=180-3d&passphrase=…`) or at the end of the RTMP Stream Key. A guest adds it after their own name: `streamid=<any-name>,projection=180` on SRT, Stream Key `<any-name>,projection=180` on RTMP. Because a comma ends the key, `RTMP_OWNER_KEY` itself must not contain one (rtmp-ingest warns at start if it does).
+
+The player page states what it is showing and why, for example "half sphere, left and right eye side by side, as declared by the sender". A viewer can override it on their own page with `?projection=180` (or `360`, or `180-3d`) in the page address.
+
+A stream is refused when its `projection` is not one of the three values (`360-3d`, a full sphere for each eye, is not supported), and on SRT also when the picture is square but declared as `360` or `180-3d`. The sender sees only a dropped connection, so the reason is shown on the player page for ten minutes, the same way as for a wrong audio layout.
 
 ## Guest test endpoint (the `guest` application)
 

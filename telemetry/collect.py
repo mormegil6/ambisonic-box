@@ -681,7 +681,14 @@ def live_probe():
             mpd = "/dash/" + mpds[0].name
     except Exception:
         pass
+    projection, projection_notice = projection_public()
     return {"live": live,
+            # How the session on air says its picture is laid out (one of
+            # PROJECTIONS), or null when nothing was declared, which the page
+            # plays as 360. projection_notice is a sentence for the page after
+            # an owner's stream was refused over its projection.
+            "projection": projection,
+            "projection_notice": projection_notice,
             # Which build is answering. Cheap to include and it is the only way
             # a user who did not clone the repo can tell what they are running,
             # which is what the bug report form has to ask for.
@@ -892,7 +899,9 @@ _guest = {"state": "free", "name": None, "addr": None, "start": None,
           "terminating": None, "cooldown_until": None,
           "reports": 0, "last_report_alert": None,
           "last_end": None, "last_end_reason": None,
-          "direct": False, "session": None}
+          "direct": False, "session": None,
+          # what the session's sender declared with projection= (None: nothing)
+          "projection": None}
 _reporters = {}              # reporter ip -> [accepted-report epochs]
 _stall_timer = [None]
 # viewer attribution for the CURRENT guest session (guest sessions ARE the
@@ -916,8 +925,12 @@ _pub_cache = [None]        # last status.json dict, for out-of-cycle endpoint up
 # as an owner and stop itself in a start/stop flap). This also means the
 # key itself never needs to reach this container. An owner must simply not
 # publish UNDER the loop's name (earshot would refuse the same-name
-# duplicate anyway); the owner gateway's streamid and the documented
-# name-as-key RTMP form both satisfy that on their own.
+# duplicate anyway). The owner gateway's streamid and the name-as-key RTMP
+# form satisfy that on their own; the ?token= form leaves the name to the
+# sender, and one who picks exactly DASH_NAME is taken for the loop here
+# (no latch, so guests are not kept out). The comparison is on the WHOLE
+# publish name, so DASH_NAME with a ,projection= field after it is an owner:
+# rtmp-ingest admits the loop's token only under the loop's exact name.
 # An older nginx template forwards no name at all: every /rtmp/owner/notify
 # then falls back to the legacy preempt-at-takeover behavior and the latch
 # never engages - safe in either rollout order.
@@ -939,16 +952,162 @@ def _owner_label(name):
     a publish only when the two are equal. Printed as is, it put the key in
     this container's log on every owner publish, and the RTMP alert put it in
     the Telegram chat as well. A short hash still lets two lines about one
-    publisher be matched. The demo loop's name is not a secret."""
+    publisher be matched. The demo loop's name is not a secret.
+    A ,projection= field after the name is left out of the hash, so an owner
+    who pushes again with another field keeps their label."""
     if not name or name == LOOP_NAME:
+        return name
+    name = _split_pub_name(name)[0] or name
+    if name == LOOP_NAME:
         return name
     return "#" + hashlib.sha256(name.encode()).hexdigest()[:8]
 _owner_lock = threading.Lock()
-_owner = {"live": False, "name": None, "since": None, "session": None}
+_owner = {"live": False, "name": None, "since": None, "session": None,
+          # what the owner's sender declared with projection= (None: nothing);
+          # read only while live is set
+          "projection": None,
+          # the latched publisher is one rtmp-ingest lists (an RTMP push, or
+          # the SRT gateway's republish), so its stat page can say whether it
+          # is still there. False for a direct SRT session, which ingest
+          # never sees. Read only while live is set.
+          "via_ingest": False}
+# What an admitted owner publisher declared BESIDE its name while another
+# owner held the latch (whole publish name -> value). If the first one leaves
+# and this one is latched from ingest's list afterwards, the list cannot say
+# it and the saved file belongs to the other. Dropped at that name's done.
+_owner_seen = {}
 _owner_miss = [0]          # consecutive owner_tick probes with no publisher
 OWNER_END_REASON = "ended for an owner broadcast"   # NOT in _guest_end_locked's
                            # cooldown list on purpose: a guest preempted for an
                            # owner is innocent, so no 300 s cooldown afterwards
+
+# What the owner on air declared, on disk, so a telemetry restart in the middle
+# of an owner session does not turn a 180 picture into a 360 one. It is needed
+# for a value that arrived BESIDE the publish name: the publish argument the
+# SRT gateway sends when it republishes into rtmp-ingest (SRT_DIRECT=0), and
+# a field written after the token ('<name>?token=<key>,projection=180'). Both
+# arrive once, with the publish, and ingest's publisher list (all
+# _owner_relatch_check has afterwards) does not carry them. A ,projection=
+# field in the name itself is part of the listed name and needs no copy. The
+# name is stored as a hash, never as it is: on the RTMP route it can be
+# RTMP_OWNER_KEY.
+# Known limit: the file is removed when the latch clears, which telemetry has
+# to be running to do. If an owner session ends and the same name starts a
+# new one with a different value all while telemetry is down, the restart
+# reads the old value for the new session. A name with its own field is not
+# affected.
+OSTATE = DATA/"owner_projection.json"
+
+def _owner_file_key(name):
+    """The publisher a saved projection belongs to: a hash of the WHOLE publish
+    name. Not _owner_label, which leaves the field out: '<key>,projection=180'
+    and a later plain '<key>' are two sessions with two answers."""
+    return hashlib.sha256((name or "").encode()).hexdigest()[:16]
+
+def _owner_projection_save():
+    """Call under _owner_lock, after any change to the latch or its value."""
+    try:
+        if _owner["live"] and _owner["projection"]:
+            OSTATE.write_text(json.dumps({"owner": _owner_file_key(_owner["name"]),
+                                          "projection": _owner["projection"]}))
+        else:
+            OSTATE.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+def _owner_projection_saved(name):
+    """The value saved for this publisher, or None."""
+    try:
+        st = json.loads(OSTATE.read_text())
+        if st.get("owner") == _owner_file_key(name) and st.get("projection") in PROJECTIONS:
+            return st["projection"]
+    except Exception:
+        pass
+    return None
+
+
+# --- declared projection -----------------------------------------------
+# How the picture is laid out, as the SENDER declares it in the link they push
+# to: `,projection=180-3d` after the name, the same on both routes (the SRT
+# streamid, the RTMP stream key). The stream itself does not say, so nothing
+# here can work it out, and a wrong guess shows as a smeared or doubled picture. The SRT
+# gateway carries the same list and wording (services/srt-gateway/gateway.py)
+# and the player page maps the values to the player's own names; all three
+# must agree.
+#   360     a full sphere, equirectangular, 2:1 (the default when nothing is said)
+#   180     the front half sphere, one picture, 1:1
+#   180-3d  the front half sphere for each eye, left and right side by side, 2:1
+PROJECTIONS = ("360", "180", "180-3d")
+PROJECTION_HINT = "use 360, 180 or 180-3d"
+_KEEP = object()            # owner_notify: "this callback carries no projection"
+# A sentence for the player page about an OWNER push refused over its
+# projection, on either route, shown for PROJECTION_NOTICE_S after the refusal
+# ("at") while no owner is on air. An owner has no endpoint row to carry a
+# reason; guest refusals use the endpoint's last_end_reason instead. Replaced
+# whole, never mutated.
+_projection_notice = [None]
+PROJECTION_NOTICE_S = 600
+
+
+def _split_pub_name(raw):
+    """-> (name, projection text or None) from an RTMP publish name. A sender
+    adds the projection to the stream key the way an SRT sender adds it to the
+    streamid, as one more comma-separated field: '<key>,projection=180-3d'.
+    Same reading as the gateway's parse_streamid: the first field is the name,
+    a projection= field counts wherever it stands, other fields are ignored.
+    projection is the sender's text as sent, or None when the field is absent;
+    _projection_check() decides what it means."""
+    name, projection = "", None
+    for i, part in enumerate((raw or "").split(",")):
+        k, eq, v = part.partition("=")
+        # ', projection=180' and 'Projection=180' are the same field: read
+        # strictly they would be ignored and the picture shown as 360, with
+        # nothing to tell the sender why
+        if k.strip().lower() == "projection" and eq:
+            projection = v
+        elif i == 0:
+            name = part
+    return name, projection
+
+
+def _projection_check(raw, field=False):
+    """-> (value, error). value is one of PROJECTIONS, or None when the sender
+    declared nothing. error is a sentence for the sender when the text is not
+    one of them. The text is quoted back through the allowlist a guest's name
+    gets (no dot, so not a host name) and cut to 16 characters, because the
+    sentence is shown on the public player page.
+
+    An EMPTY text means "nothing declared" when it is the projection= publish
+    argument, which nginx forwards empty whenever there is none. With
+    field=True the text is the sender's own ,projection= field, where an
+    empty value was typed by somebody and is refused like any other unknown
+    one, as the gateway's check_projection does."""
+    if raw is None or (raw == "" and not field):
+        return None, None
+    v = raw.strip().lower()
+    if v in PROJECTIONS:
+        return v, None
+    if v == "360-3d":
+        return None, ("projection 360-3d (a 360 picture for each eye) is not "
+                      "supported; " + PROJECTION_HINT)
+    shown = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:16]
+    return None, f"unknown projection '{shown}'; {PROJECTION_HINT}"
+
+
+def projection_public():
+    """-> (projection, notice) for /api/live: what the session on air declared
+    (None for the demo loop and for a sender that said nothing, which the page
+    plays as 360), and the notice sentence if one is current."""
+    with _owner_lock:
+        owner_live, owner_proj = _owner["live"], _owner["projection"]
+    with _guest_lock:
+        guest_on = _guest["state"] in ("live", "handover", "grace")
+        guest_proj = _guest["projection"]
+    proj = owner_proj if owner_live else guest_proj if guest_on else None
+    n, text = _projection_notice[0], None
+    if n and not owner_live and time.time() - n["at"] < PROJECTION_NOTICE_S:
+        text = n["text"]
+    return proj, text
 
 
 def _guest_sanitize(name):
@@ -1424,6 +1583,7 @@ def _guest_end_locked(reason):
                   last_seen=None, grace_started=None, kill=False,
                   terminating=None, cooldown_until=cooldown,
                   reports=0, last_report_alert=None, direct=False, session=None,
+                  projection=None,
                   last_end=time.time(), last_end_reason=reason)
     _guest_save()
     _resume_flag[0] = True
@@ -1631,10 +1791,25 @@ def _handover_settled(deadline_s):
         time.sleep(0.2)
 
 
-def guest_publish(name, addr):
-    """on_publish for the guest app. 2xx accepts; anything else rejects."""
+def guest_publish(name, addr, projection=None):
+    """on_publish for the guest app. 2xx accepts; anything else rejects.
+
+    name is the publish name as nginx-rtmp sends it. A guest publishing over
+    RTMP declares the projection in it, '<name>,projection=180-3d', the way an
+    SRT guest does in the streamid; the session is known by the name alone.
+    projection is the projection= publish ARGUMENT, which is how the SRT
+    gateway hands its checked value over when it republishes here
+    (GUEST_SRT_DIRECT=0); the field in the name wins. None or empty: not
+    declared. An unknown value refuses the publish, and the reason goes where
+    every other refusal's does, the endpoint's last_end_reason on the player
+    page: the same answer on either route."""
     if not GUEST_ENABLED:
         return 403
+    name, name_proj = _split_pub_name(name)
+    if name_proj is not None:
+        projection, proj_err = _projection_check(name_proj, field=True)
+    else:
+        projection, proj_err = _projection_check(projection)
     # ban check first: blocks only rows that are active AND still carry an
     # IP AND are unexpired by the clock, all three explicit, so a stale
     # label after a missed sweep can never wrongly block anyone
@@ -1658,6 +1833,16 @@ def guest_publish(name, addr):
         if cd and time.time() < cd:
             print(f"guest publish rejected (cooldown {round(cd - time.time())}s left): "
                   f"{name} from {addr}", flush=True)
+            return 403
+        if proj_err:
+            # after the busy and cooldown checks on purpose: a refusal is only
+            # recorded while the slot is free, as gw_reject does, so a
+            # stranger's bad link never overwrites a real session's ending
+            if _guest["state"] == "free":
+                _guest.update(last_end=time.time(), last_end_reason=proj_err)
+                _guest_save()
+            print(f"guest publish rejected ({proj_err}): {name} from {addr}",
+                  flush=True)
             return 403
         resumed_session = _guest["state"] == "grace"
         # a grace window belongs to the caller who opened the session: a
@@ -1685,7 +1870,11 @@ def guest_publish(name, addr):
             _guest_timer[0].cancel(); _guest_timer[0] = None
         _guest.update(state="handover", name=name, addr=addr, start=start,
                       last_seen=time.time(), grace_started=None, kill=keep_kill,
-                      terminating=keep_term, cooldown_until=None)
+                      terminating=keep_term, cooldown_until=None,
+                      projection=projection)
+        # a refused owner push's sentence must not sit over this guest's
+        # stream; no owner is live here, so nothing else can be in the slot
+        _projection_notice[0] = None
         _guest_save()
     # Loop handover, serialised against source_start via _start_lock so a
     # visitor's start cannot interleave with the stop and connect the loop
@@ -1775,7 +1964,8 @@ def guest_done(name):
     session was being terminated (cap hit or operator kill)."""
     if not GUEST_ENABLED:
         return 200
-    name = _guest_sanitize(name)
+    # nginx-rtmp repeats the publish name here, ,projection= field included
+    name = _guest_sanitize(_split_pub_name(name)[0])
     ended = None
     with _guest_lock:
         if _guest["state"] not in ("live", "handover") \
@@ -1796,7 +1986,7 @@ def guest_done(name):
     return 200
 
 
-def gw_claim(role, name, addr, tracks):
+def gw_claim(role, name, addr, tracks, projection=None):
     """/gw/session/claim - the DIRECT path's on_publish. Called by the gateway
     after its probe succeeds and BEFORE it dials earshot, so a refusal here
     means no bytes ever reach the listener.
@@ -1819,7 +2009,7 @@ def gw_claim(role, name, addr, tracks):
         # The owner has no arbiter admission to pass - it authenticates by
         # SRT passphrase and preempts whatever is running. owner_notify arms
         # the guest kill, stops the loop and takes the latch.
-        latched = owner_notify(name)
+        latched = owner_notify(name, projection=projection or "")
         if not latched:
             # Either the name collided with LOOP_NAME (the demo loop's own
             # branch, which latches nothing) or another owner already holds
@@ -1848,7 +2038,7 @@ def gw_claim(role, name, addr, tracks):
         return 200, {"session": sid}
     if not GUEST_ENABLED:
         return 403, {"error": "guest endpoint disabled"}
-    code = guest_publish(name, addr)
+    code = guest_publish(name, addr, projection)
     if code == 201:
         with _guest_lock:
             # Mark AFTER guest_publish: it is the RTMP path's own function and
@@ -1952,7 +2142,9 @@ def gw_done(role, session):
             if session and _owner["session"] and session != _owner["session"]:
                 return 200, {}                  # a dead predecessor's done
             name = _owner["name"]
-            _owner.update(live=False, name=None, since=None, session=None)
+            _owner.update(live=False, name=None, since=None, session=None,
+                          via_ingest=False)
+            _owner_projection_save()
             _owner_miss[0] = 0
             resume = True
         if resume:
@@ -1990,9 +2182,21 @@ def gw_reject(role, reason):
     refusal is unambiguous without identifying anyone. Which is just as well,
     since the department's UDP forward presents every external guest as the same
     source address."""
-    if role != "guest" or not GUEST_ENABLED:
-        return 200, {}
     reason = (reason or "").strip()[:200]
+    if role == "owner":
+        # The owner gateway reports only what it refused over the projection
+        # (see _notify_reject there). There is no endpoint row to hang it on,
+        # so it becomes the page's projection notice, unless an owner is on
+        # air: a refused second caller must not write over a live broadcast.
+        with _owner_lock:
+            owner_live = _owner["live"]
+        if reason and not owner_live:
+            _projection_notice[0] = {"text": "The last owner stream was refused - "
+                                             + reason + ".", "at": time.time()}
+            print(f"owner push refused ({reason})", flush=True)
+        return 200, {}
+    if not GUEST_ENABLED:
+        return 200, {}
     if not reason:
         return 200, {}
     with _guest_lock:
@@ -2009,6 +2213,8 @@ def guest_update(name):
     publisher: the enforcement point for the cap and the kill button."""
     if not GUEST_ENABLED:
         return 200
+    # nginx-rtmp repeats the publish name here, ,projection= field included
+    name, name_proj = _split_pub_name(name)
     name = _guest_sanitize(name)
     with _guest_lock:
         if _guest["state"] == "live":
@@ -2048,8 +2254,11 @@ def guest_update(name):
             # delayed ping cannot conjure a phantom session that blocks the slot.
             if not _ingest_guest_publishing():
                 return 200
+            # the record of what this guest declared went with the state; a
+            # field in the publish name says it again (None: none, or unknown)
             _guest.update(state="live", name=name, start=time.time(),
-                          last_seen=time.time())
+                          last_seen=time.time(),
+                          projection=_projection_check(name_proj)[0])
             _guest_save()
             print(f"guest session adopted (no state): {name}", flush=True)
             return 200
@@ -2148,20 +2357,34 @@ def _ingest_owner_publishing(stream_name=None):
     much connected at ingest). The name-specific form exists for owner_tick:
     an any-publisher check would let the demo loop's own publisher pin a
     stale owner latch forever."""
+    if stream_name is not None:
+        return _ingest_owner_listed(stream_name) is True
     x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
     seg = x.split("<name>owner</name>", 1)
     if len(seg) != 2:
         return False
+    return "<publishing/>" in seg[1].split("</application>", 1)[0]
+
+
+def _ingest_owner_listed(stream_name):
+    """Is a publisher under exactly this name on ingest's OWNER application?
+    True or False when the stat page was read, None when it was not (ingest
+    busy or restarting, the request timed out). The callers that act on ONE
+    answer need the difference: owner_tick can take "no answer" for "no"
+    because it waits for two in a row."""
+    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
+    seg = x.split("<name>owner</name>", 1)
+    if len(seg) != 2:
+        return None
     app = seg[1].split("</application>", 1)[0]
-    if stream_name is None:
-        return "<publishing/>" in app
     s2 = app.split(f"<name>{stream_name}</name>", 1)
     return len(s2) == 2 and "<publishing/>" in s2[1].split("</stream>", 1)[0]
 
 
 def _ingest_owner_name():
-    """The name of whichever non-loop publisher is currently live on
-    ingest's /owner application, or None. _owner["live"] only ever gets SET
+    """The publish name, as ingest lists it (a ,projection= field included),
+    of whichever non-loop publisher is currently live on ingest's /owner
+    application, or None. _owner["live"] only ever gets SET
     by the one-shot on_publish notify, so a telemetry restart mid-owner-
     session loses it permanently even though the publish itself never
     stopped - measured 2026-08-07: the dashboard read "free" for the rest of
@@ -2213,8 +2436,14 @@ def _rtmp_key_left_the_box(addr):
     return not any(a in net for net in _DOCKER_NETS)
 
 
-def owner_notify(name_arg, addr=None):
+def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     """/rtmp/owner/notify: a publish just passed the key check at rtmp-ingest.
+
+    Returns True when this publisher holds the owner latch afterwards, False
+    when it latched nothing (the demo loop, a second owner under another
+    name, or a second encoder under the live owner's own name), and None when
+    the publish is REFUSED over its projection; only None turns the route's
+    answer into a refusal.
 
     addr is the publisher's address, forwarded by nginx only on the RTMP path
     (the SRT direct path reaches this through gw_claim and passes none). It
@@ -2239,7 +2468,115 @@ def owner_notify(name_arg, addr=None):
     if name_arg is None or name_arg == LOOP_NAME:
         guest_kill()
         return False                     # the demo loop is not an owner latch
+    # An RTMP owner declares the projection at the end of the stream key, the
+    # way an SRT owner does in the streamid: '<key>,projection=180-3d'. That
+    # field is part of the publish NAME, or, when the key travels as the
+    # token ('<name>?token=<key>,projection=180-3d'), it follows the token
+    # and nginx hands it over as `field`. The projection ARGUMENT is how the
+    # SRT gateway hands over a value it has already checked (the republish
+    # under SRT_DIRECT=0, and the direct route through gw_claim). The
+    # sender's own field wins over it.
+    # The latch keeps the publish name WHOLE, field included: that is the
+    # name nginx-rtmp knows the stream by, in its done callback and on its
+    # stat page, and owner_done and owner_tick compare against both.
+    name_proj = _split_pub_name(name_arg)[1]
+    if name_proj is None and field is not None:
+        name_proj = _split_pub_name("," + field)[1]
+    # What this owner's sender declared. An unknown value refuses the publish,
+    # like every other route: this returns None, the route answers 403 and
+    # nginx-rtmp drops the publisher. That is telemetry's answer to a publish
+    # that already passed the key check, not a 401 from /auth, so fail2ban's
+    # jail never sees it; and with telemetry down nginx still masks the
+    # callback to success, so the owner's publish stays fail-open against an
+    # outage. Nothing about the latch changes here: a refused publish is not a
+    # session, and nginx-rtmp sends no on_publish_done for one (measured: a
+    # second publisher refused under the live owner's own name left no done
+    # behind), so a live owner's latch is safe from it. A callback that carries
+    # no projection at all (_KEEP: an older nginx template or gateway) is never
+    # refused.
+    value, proj_err, declared = None, None, False
+    if name_proj is not None or projection is not _KEEP:
+        declared = True
+        value, proj_err = (_projection_check(name_proj, field=True)
+                           if name_proj is not None
+                           else _projection_check(projection))
+        projection = value          # no longer _KEEP: this callback declared it
+    # Three decisions below depend on whether the LATCHED publisher is still
+    # on air, which the latch alone cannot say: owner_done ignores a done that
+    # arrives within 5 s of the latch (an encoder's reconnect), so a push that
+    # lasted 3 s leaves the latch set with nobody publishing until owner_tick
+    # clears it minutes later. ingest's own list can say, for a publisher that
+    # went through ingest. One request, outside the lock, and only when one of
+    # the three needs it:
+    #   - a refusal: is there a broadcast its sentence would be written over?
+    #   - the same name with another value: the owner pushing again with a
+    #     corrected link, or a second encoder that nginx-rtmp is about to
+    #     turn away ("already publishing", decided after this callback)?
+    #   - another field after the same name: the owner back with a corrected
+    #     link, or a second device beside the first?
+    cand, listed, same, kin = None, None, False, False
     with _owner_lock:
+        if _owner["live"] and _owner["via_ingest"] and addr is not None:
+            cand = (_owner["name"], _owner["since"])
+            same = cand[0] == name_arg
+            kin = (not same and
+                   _split_pub_name(cand[0])[0] == _split_pub_name(name_arg)[0])
+            ask = bool(proj_err) or kin or \
+                (same and declared and value != _owner["projection"])
+        on_air = _owner["live"]
+    if cand and ask:
+        listed = _ingest_owner_listed(cand[0])
+    if proj_err:
+        # no sentence for the page while an owner is on air, as in gw_reject:
+        # it would surface after that owner's own broadcast ended, as if that
+        # one had been refused. A latch whose publisher ingest no longer
+        # lists is not a broadcast.
+        if cand and listed is False and time.time() - (cand[1] or 0) > 5:
+            # ingest's list was read and the latched name is not on it: the
+            # latch outlived its publisher (owner_tick would clear it in a
+            # few minutes). Clear it now, or the page keeps saying an owner
+            # is on air and hides the sentence written below. Not within 5 s
+            # of the latch: a publisher is latched a moment before ingest
+            # lists it.
+            with _owner_lock:
+                if (_owner["live"], _owner["name"], _owner["since"]) == (True,) + cand:
+                    _owner.update(live=False, name=None, since=None, via_ingest=False)
+                    _owner_projection_save()
+                    _owner_miss[0] = 0
+                    on_air = False
+        if not on_air:
+            _projection_notice[0] = {
+                "text": "The last owner stream was refused - " + proj_err + ".",
+                "at": time.time()}
+        print(f"owner publish refused ({proj_err}): {_owner_label(name_arg)}",
+              flush=True)
+        if cand and listed is False and not on_air:
+            print("owner latch cleared (its publisher is gone from ingest)", flush=True)
+            _resume_after_guest()
+        return None
+    took_over = False
+    with _owner_lock:
+        if cand and (_owner["live"], _owner["name"], _owner["since"]) == (True,) + cand:
+            if same and listed and declared and value != _owner["projection"]:
+                # The latched stream is still publishing under this very
+                # name, so this is a second encoder with the same stream key,
+                # and nginx-rtmp refuses it right after this callback. Its
+                # value must not replace the one on air.
+                print(f"second publish under the live owner's name "
+                      f"({_owner_label(name_arg)}) with another projection; "
+                      f"latch unchanged", flush=True)
+                return False
+            if kin and listed is False:
+                # The stream key is the same, only the field differs, and the
+                # latched stream is gone from ingest: the owner stopped,
+                # corrected the link and pushed again before the first
+                # connection's done could clear the latch. The latch follows.
+                # (Still listed, or no answer from ingest: a second device,
+                # and the rule below applies.)
+                print(f"owner {_owner_label(name_arg)} is back with another field; "
+                      f"the latch follows it", flush=True)
+                _owner["name"] = name_arg
+                took_over = True
         # first owner wins: a SECOND token-authed publisher under a different
         # name while an owner is latched must not re-point the latch - its
         # later publish_done would then pass owner_done's identity check and
@@ -2249,6 +2586,11 @@ def owner_notify(name_arg, addr=None):
         if _owner["live"] and _owner["name"] != name_arg:
             print(f"second owner publisher ({_owner_label(name_arg)}) while "
                   f"{_owner_label(_owner['name'])} is latched; latch unchanged", flush=True)
+            if value and addr is not None:
+                _owner_seen.pop(name_arg, None)
+                while len(_owner_seen) >= 8:        # dones can be lost
+                    _owner_seen.pop(next(iter(_owner_seen)))
+                _owner_seen[name_arg] = value
             return False
         # A same-name notify while already latched is the direct path's 30 s
         # keepalive (or an RTMP reconnect): refresh the latch and stop. The
@@ -2258,8 +2600,25 @@ def owner_notify(name_arg, addr=None):
         # thread and the log line alone was most of the output. Guests are
         # already locked out and the loop already stopped by the first one.
         rearm = _owner["live"] and _owner["name"] == name_arg
+        if not rearm:
+            # nginx forwards the publisher's address; the gateway's own
+            # calls for a direct session carry none
+            _owner["via_ingest"] = addr is not None
         _owner.update(live=True, name=name_arg, since=time.time())
         _owner_miss[0] = 0
+        # The value checked above. A callback that carries none (_KEEP) leaves
+        # a running session's value alone and starts a new one undeclared. A
+        # new session also ends the last refusal's sentence on the page.
+        if projection is not _KEEP:
+            changed = not rearm or value != _owner["projection"]
+            _owner["projection"] = value
+            if changed:             # not on every 30 s keepalive
+                _owner_projection_save()
+        elif not rearm or took_over:
+            _owner["projection"] = None
+            _owner_projection_save()
+        if not rearm:
+            _projection_notice[0] = None
     if rearm:
         return True
     # targeted kill rather than guest_kill(): the preempted guest is
@@ -2311,7 +2670,8 @@ def owner_done(name_arg):
     unpublish needs nothing here (telemetry drives the loop itself); the
     LATCHED owner leaving clears the latch and hands the slot back through
     the same resume rule a guest's end uses (loop only if somebody watches).
-    Two guards against clearing the wrong session:
+    Three guards against clearing the wrong session (the third is in the
+    body, where it is applied):
       - identity: only the latched owner's own name may clear (a second
         token-authed publisher under another name coming and going must not)
       - freshness: on an encoder reconnect nginx can deliver the OLD
@@ -2323,13 +2683,30 @@ def owner_done(name_arg):
         return
     resume = False
     with _owner_lock:
+        _owner_seen.pop(name_arg, None)
         if not _owner["live"] or name_arg != _owner["name"]:
             return
         if time.time() - (_owner["since"] or 0) < 5:
             print(f"owner done ignored (stale, latch re-armed): {_owner_label(name_arg)}",
                   flush=True)
             return
-        _owner.update(live=False, name=None, since=None)
+        cand = (_owner["name"], _owner["since"]) if _owner["via_ingest"] else None
+    # A third guard, for a done that is not the owner's at all: a second
+    # encoder pushing under the SAME name is admitted by on_publish (this
+    # callback's twin) and only then refused by nginx-rtmp as "already
+    # publishing", and when it gives up it sends a done under the owner's
+    # name. The owner is still listed at ingest then; after a real end the
+    # name is gone from the list before this request is even sent.
+    if cand and _ingest_owner_listed(cand[0]):
+        print(f"owner done ignored (the name is still publishing at ingest): "
+              f"{_owner_label(name_arg)}", flush=True)
+        return
+    with _owner_lock:
+        if not _owner["live"] or name_arg != _owner["name"] \
+                or (cand and _owner["since"] != cand[1]):
+            return
+        _owner.update(live=False, name=None, since=None, via_ingest=False)
+        _owner_projection_save()
         _owner_miss[0] = 0
         resume = True
     if resume:
@@ -2356,10 +2733,25 @@ def _owner_relatch_check():
     name = _ingest_owner_name()
     if not name:
         return
+    name_proj = _split_pub_name(name)[1]
     with _owner_lock:
         if _owner["live"]:
             return              # set by a real notify while we were probing
-        _owner.update(live=True, name=name, since=time.time())
+        # What this owner declared. A ,projection= field is part of the name
+        # ingest lists, so it is read straight from there. A value handed over
+        # beside the name (the SRT gateway's publish argument, a field after
+        # the token) is not: it comes back from what this process heard at
+        # the publish, if another owner held the latch then, or else from the
+        # copy saved on disk (None if it declared nothing, or another
+        # publisher saved it).
+        _owner.update(live=True, name=name, since=time.time(), via_ingest=True,
+                      projection=_projection_check(name_proj)[0]
+                      if name_proj is not None
+                      else (_owner_seen.pop(name, None)
+                            or _owner_projection_saved(name)))
+        # the file now says what the latch says: a copy left by an earlier
+        # publisher must not wait for a later restart
+        _owner_projection_save()
         _owner_miss[0] = 0
     print(f"owner latch re-derived from ingest (name={_owner_label(name)}); a telemetry "
           f"restart most likely dropped the original notify", flush=True)
@@ -2399,7 +2791,8 @@ def owner_tick():
         _owner_miss[0] += 1
         if _owner_miss[0] < 2:
             return
-        _owner.update(live=False, name=None, since=None)
+        _owner.update(live=False, name=None, since=None, via_ingest=False)
+        _owner_projection_save()
         _owner_miss[0] = 0
     print("owner latch cleared by backstop (no owner-app publisher at ingest)",
           flush=True)
@@ -3445,7 +3838,8 @@ def serve():
                 if realip and _gw_realip_ok(addr, gwtok, realip):
                     addr = realip
                 if act == "publish":
-                    return self._json(guest_publish(name, addr), {})
+                    return self._json(guest_publish(
+                        name, addr, (args.get("projection") or [None])[0]), {})
                 if act == "done":
                     return self._json(guest_done(name), {})
                 if act == "update":
@@ -3458,8 +3852,9 @@ def serve():
             # A /owner publish just passed the key check at rtmp-ingest: an
             # external owner's RTMP_OWNER_KEY (as the stream name or ?token=)
             # or the demo loop's LOOP_SOURCE_KEY token - owner_notify tells
-            # them apart by the forwarded name. nginx already fails these
-            # open, so the responses here don't gate anything.
+            # them apart by the forwarded name. nginx masks a failure here
+            # (a 5xx, or no answer at all) to success, so the one response
+            # that gates anything is the 403 for a projection nobody knows.
             # The DIRECT path's session protocol (guest-direct-dash design).
             # Authenticated by the HTTP PEER ADDRESS plus a mandatory shared
             # secret - never by a request field, which is the whole point:
@@ -3499,7 +3894,8 @@ def serve():
                         role,
                         _guest_sanitize((args.get("name") or [""])[0]),
                         (args.get("ip") or [""])[0],
-                        (args.get("tracks") or [""])[0])
+                        (args.get("tracks") or [""])[0],
+                        (args.get("projection") or [None])[0])
                     return self._json(code, body)
                 if act == "beat":
                     code, body = gw_beat(role, (args.get("session") or [""])[0])
@@ -3512,10 +3908,19 @@ def serve():
                     return self._json(code, body)
                 return self._json(404, {"error": "not found"})
             if p == "/rtmp/owner/notify":
-                args = urllib.parse.parse_qs(q)
-                owner_notify((args.get("name") or [None])[0],
-                             (args.get("addr") or [None])[0])
-                return self._json(200, {})
+                # keep_blank_values: nginx forwards projection= empty when the
+                # publish carried no such argument, which must read as "none
+                # declared" and not as "this callback carries no projection"
+                args = urllib.parse.parse_qs(q, keep_blank_values=True)
+                latched = owner_notify(
+                    (args.get("name") or [None])[0] or None,
+                    (args.get("addr") or [None])[0] or None,
+                    args["projection"][0] if "projection" in args else _KEEP,
+                    # what followed the key in ?token=<key>,projection=...
+                    (args.get("field") or [None])[0] or None)
+                # None: refused over its projection. nginx passes the 403 on
+                # and nginx-rtmp drops the publisher.
+                return self._json(403 if latched is None else 200, {})
             if p == "/rtmp/owner/done":
                 args = urllib.parse.parse_qs(q)
                 owner_done((args.get("name") or [None])[0])

@@ -84,6 +84,16 @@ The `.vtt` files are not tracked here - like the clip masters they ship as [rele
 
 The player side-loads these as native `<track>` elements rather than reading a DASH `text` AdaptationSet, which renders unreliably through videojs-contrib-dash (measured during the VOD build-out; the packaging path that replaced it is the combined-MPD one described above). [`services/hoast-player/vod-locations.conf`](../services/hoast-player/vod-locations.conf) must therefore type `.vtt` as `text/vtt` in the `/vod-dash/` location. Current browsers key on the `WEBVTT` file signature rather than the header, so nothing observably depends on it; it is the registered, spec-correct type and there is no reason to serve it as anything else.
 
+## A clip that is not a full 360°
+
+Both shipped clips are full spheres, which is what the player assumes. A clip made with a 180° camera says so in the same `CLIPS` table, with one more field beside `captions`:
+
+```js
+projection: '180-3d'   // or '180' for a single square picture
+```
+
+The values are the ones a live sender uses ([A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.
+
 ## Playing it on a standalone headset
 
 The clips play in a Meta Quest 3's own browser, with no app to install and nothing to configure. The headset's browser decodes the multichannel Opus directly and the page renders the sound field binaurally, the same as on desktop. There are two ways to watch, and the difference matters:
