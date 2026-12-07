@@ -432,9 +432,14 @@
          workflow fails when the key is not the hash of the committed bundle.
          The WASM Opus decoder beside the bundle needs no key of its own: its
          file name carries a hash of its content. -->
-    <script src="/dist/hoast360.bundle.js?v=90b7d588"></script>
+    <script src="/dist/hoast360.bundle.js?v=ab3c174c"></script>
     <script>
         var hoast360 = new HOAST360();
+        // The player is a window onto the sphere, not onto the frame, so its
+        // box keeps one shape, 2:1, whatever the frame's shape. Left to
+        // vjs-fluid it follows the frame, and a square frame (180-2d, 360-3d)
+        // made the player as tall as it is wide.
+        hoast360.videoPlayer.aspectRatio('2:1');
 
         // The player is initialised only once the manifest advertises enough
         // media. dash.js is pinned to a 30 s live delay and throws
@@ -990,6 +995,7 @@
         // thing.
         var PROJECTIONS = {
             '360-2d': { player: '360',    label: '360\u00b0',    shape: 'equirectangular' },
+            '360-3d': { player: '360_TB', label: '360\u00b0 3D', shape: 'equirectangular, left eye on top and right eye below' },
             '180-2d': { player: '180',    label: '180\u00b0',    shape: 'half sphere' },
             '180-3d': { player: '180_LR', label: '180\u00b0 3D', shape: 'half sphere, left and right eye side by side' }
         };
@@ -1063,25 +1069,31 @@
                     reload = true;
                 }
             }
-            if (!text && pr && shape && pr.value !== '180-2d'
-                    && Math.abs(shape.w / shape.h - 1) < 0.05) {
-                text = 'The picture is square (' + shape.w + '\u00d7' + shape.h + '), which fits 180\u00b0, '
-                     + 'but it is being shown as ' + PROJECTIONS[pr.value].label + (
+            // The same rule as the SRT gateway's check_frame_shape: 360-2d and
+            // 180-3d make a 2:1 frame, 360-3d and 180-2d a square one, and a
+            // frame of any other shape is not judged.
+            var fits = null;
+            if (!text && pr && shape) {
+                var ratio = shape.w / shape.h, square = pr.value === '360-3d' || pr.value === '180-2d';
+                if (!square && Math.abs(ratio - 1) < 0.05) fits = ['square', '360-3d', '180-2d'];
+                else if (square && Math.abs(ratio - 2) < 0.1) fits = ['twice as wide as it is high', '360-2d', '180-3d'];
+            }
+            if (fits) {
+                text = 'The picture is ' + fits[0] + ' (' + shape.w + '\u00d7' + shape.h + '), which fits '
+                     + PROJECTIONS[fits[1]].label + ' or ' + PROJECTIONS[fits[2]].label
+                     + ', but it is being shown as ' + PROJECTIONS[pr.value].label + (
                         pr.by === 'default' ? ' because nothing else was declared' :
                         pr.by === 'viewer'  ? ' because this page\u2019s address says so' :
                         pr.by === 'clip'    ? ' because the clip is set that way' :
                                               ' because the sender declared that')
-                     + '. To view it as 180\u00b0, add ?projection=180-2d to this page\u2019s address.';
+                     + '. To view it as one of those, add ?projection=' + fits[1] + ' or ?projection='
+                     + fits[2] + ' to this page\u2019s address.';
             }
             if (!text && !vod && live && live.projection_notice)
                 text = String(live.projection_notice);
-            if (!text && pr && pr.ignored !== null && pr.ignored.toLowerCase() === '360-3d')
-                text = '\u201c?projection=' + pr.ignored + '\u201d in this page\u2019s address asks for a stereo 360 '
-                     + 'picture, which is not supported: the player has no stereo 360 view, so it was ignored. '
-                     + 'Use 360-2d for a flat 360 picture.';
             if (!text && pr && pr.ignored !== null)
                 text = '\u201c?projection=' + pr.ignored + '\u201d in this page\u2019s address is not a known '
-                     + 'projection, so it was ignored. Known values: 360-2d, 180-2d, 180-3d.';
+                     + 'projection, so it was ignored. Known values: 360-2d, 360-3d, 180-2d, 180-3d.';
             if (!text) { box.hidden = true; return; }
             document.getElementById('projNoticeText').textContent = text;
             document.getElementById('projNoticeReloadRow').hidden = !reload;
@@ -1226,7 +1238,7 @@
         return base + path;
       }
 
-      // A clip that is not a full 360 sphere says so with a projection field,
+      // A clip that is not a flat 360 sphere says so with a projection field,
       // one of the keys of PROJECTIONS above: projection: '180-3d'. Without
       // the field a clip plays as 360-2d.
       var CLIPS = {

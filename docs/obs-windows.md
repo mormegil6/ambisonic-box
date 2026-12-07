@@ -141,7 +141,7 @@ srt://127.0.0.1:8891?streamid=owner,projection=360-2d&passphrase=th1s-is-n0t-you
 
 Everything except the passphrase is literal, including the word `owner` and the `,projection=360-2d` after it. `127.0.0.1` is right when OBS runs on the box itself. Anywhere else, replace only that part with the address you reach the box on, and leave the rest exactly as it is.
 
-`projection=360-2d` says the picture is a full sphere. With a 180° camera, write `streamid=owner,projection=180-2d` for a single square picture or `streamid=owner,projection=180-3d` for left and right eye side by side. The details are in [A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360).
+`projection=360-2d` says the picture is a full sphere. For a full sphere in 3D, left eye on top, write `streamid=owner,projection=360-3d`. With a 180° camera, write `streamid=owner,projection=180-2d` for a single square picture or `streamid=owner,projection=180-3d` for left and right eye side by side. The details are in [A picture that is not a flat 360°](../README.md#a-picture-that-is-not-a-flat-360).
 
 **Then, in OBS: Settings > Output > Output Mode: `Advanced`**, then the **Recording** tab:
 

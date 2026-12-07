@@ -1051,15 +1051,16 @@ def _owner_projection_saved(name):
 # and the player page maps the values to the player's own names; all three
 # must agree, aliases included.
 #   360-2d  a full sphere, equirectangular, 2:1 (the default when nothing is said)
+#   360-3d  a full sphere for each eye, left eye on top and right eye below, 1:1
 #   180-2d  the front half sphere, one picture, 1:1
 #   180-3d  the front half sphere for each eye, left and right side by side, 2:1
-PROJECTIONS = ("360-2d", "180-2d", "180-3d")
+PROJECTIONS = ("360-2d", "360-3d", "180-2d", "180-3d")
 # Plain 360 and 180 are accepted for good and read as 360-2d and 180-2d: they
 # were the names of the flat pictures up to v1.4.0, and senders have links
 # saved that way. Applied wherever a value comes in (_projection_check, the
 # saved owner_projection.json), so everything past that sees one spelling.
 PROJECTION_ALIASES = {"360": "360-2d", "180": "180-2d"}
-PROJECTION_HINT = "use 360-2d, 180-2d or 180-3d"
+PROJECTION_HINT = "use 360-2d, 360-3d, 180-2d or 180-3d"
 _KEEP = object()            # owner_notify: "this callback carries no projection"
 # A sentence for the player page about an OWNER push refused over its
 # projection, on either route, shown for PROJECTION_NOTICE_S after the refusal
@@ -1110,10 +1111,6 @@ def _projection_check(raw, field=False):
     v = PROJECTION_ALIASES.get(v, v)
     if v in PROJECTIONS:
         return v, None
-    if v == "360-3d":
-        return None, ("a stereo 360 picture (projection 360-3d) is not "
-                      "supported: the player has no stereo 360 view; use "
-                      "360-2d for a flat 360 picture")
     shown = re.sub(r"[^A-Za-z0-9_-]", "", raw)[:16]
     return None, f"unknown projection '{shown}'; {PROJECTION_HINT}"
 

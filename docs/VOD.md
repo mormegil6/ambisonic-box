@@ -84,15 +84,15 @@ The `.vtt` files are not tracked here - like the clip masters they ship as [rele
 
 The player side-loads these as native `<track>` elements rather than reading a DASH `text` AdaptationSet, which renders unreliably through videojs-contrib-dash (measured during the VOD build-out; the packaging path that replaced it is the combined-MPD one described above). [`services/hoast-player/vod-locations.conf`](../services/hoast-player/vod-locations.conf) must therefore type `.vtt` as `text/vtt` in the `/vod-dash/` location. Current browsers key on the `WEBVTT` file signature rather than the header, so nothing observably depends on it; it is the registered, spec-correct type and there is no reason to serve it as anything else.
 
-## A clip that is not a full 360°
+## A clip that is not a flat 360°
 
-Both shipped clips are full spheres, which is what the player assumes. For a clip made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`:
+Both shipped clips are flat full spheres, which is what the player assumes. For a 3D clip or one made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`:
 
 ```js
-projection: '180-3d'   // or '180-2d' for a single square picture
+projection: '180-3d'   // or '180-2d' for a single square picture, '360-3d' for a 3D full sphere
 ```
 
-The values are the ones a live sender uses ([A picture that is not a full 360°](../README.md#a-picture-that-is-not-a-full-360)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.
+The values are the ones a live sender uses ([A picture that is not a flat 360°](../README.md#a-picture-that-is-not-a-flat-360)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.
 
 ## Playing it on a standalone headset
 

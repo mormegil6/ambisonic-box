@@ -124,9 +124,10 @@ class GatewayParsing(unittest.TestCase):
         for mod in (gw, tel):
             check = getattr(mod, "check_projection", None) or mod._projection_check
             self.assertEqual(check(None), (None, None))
-            for v in ("360-2d", "180-2d", "180-3d"):
+            for v in ("360-2d", "360-3d", "180-2d", "180-3d"):
                 self.assertEqual(check(v), (v, None))
             self.assertEqual(check("180-3D"), ("180-3d", None))
+            self.assertEqual(check(" 360-3D "), ("360-3d", None))
             # read tolerantly, as ever: case and spaces around the value
             self.assertEqual(check("180-2D"), ("180-2d", None))
             self.assertEqual(check(" 180-2d "), ("180-2d", None))
@@ -139,15 +140,12 @@ class GatewayParsing(unittest.TestCase):
             # an alias is only a whole value, never part of one
             for text in ("360-3", "180-", "1800", "360d"):
                 self.assertIsNone(check(text)[0], text)
-            value, err = check("360-3d")
-            self.assertIsNone(value)
-            self.assertEqual(err, "a stereo 360 picture (projection 360-3d) is not "
-                                  "supported: the player has no stereo 360 view; "
-                                  "use 360-2d for a flat 360 picture")
-            self.assertEqual(check(" 360-3D "), (None, err))
             value, err = check("vr180")
             self.assertIsNone(value)
-            self.assertEqual(err, "unknown projection 'vr180'; use 360-2d, 180-2d or 180-3d")
+            self.assertEqual(err, "unknown projection 'vr180'; use 360-2d, 360-3d, 180-2d or 180-3d")
+            # the player's own names are not the box's values
+            for text in ("360_TB", "180_LR", "360-3"):
+                self.assertIsNone(check(text)[0], text)
             # the quoted text goes on a public page: markup is stripped, length capped
             value, err = check("<script>alert(1)</script>" + "x" * 80)
             self.assertNotIn("<", err)
@@ -185,21 +183,44 @@ class GatewayParsing(unittest.TestCase):
 
     def test_frame_shape(self):
         f = gw.check_frame_shape
+        # each value on its own shape passes
         self.assertIsNone(f("360-2d", 3840, 1920))
         self.assertIsNone(f("180-3d", 5760, 2880))
         self.assertIsNone(f("180-2d", 2880, 2880))
-        self.assertIsNone(f("180-2d", 3840, 1920))     # not provable: taken at its word
+        self.assertIsNone(f("360-3d", 3840, 3840))
         self.assertIsNone(f(None, 2880, 2880))         # nothing declared: never checked
+        self.assertIsNone(f(None, 3840, 1920))
         self.assertIsNone(f("360-2d", 0, 0))           # probe did not resolve the size
-        self.assertIn("square (2880x2880)", f("360-2d", 2880, 2880))
+        self.assertIsNone(f("360-3d", 0, 0))
+        # a square picture declared as a 2:1 value
+        self.assertEqual(f("360-2d", 2880, 2880),
+                         "the picture is square (2880x2880), which fits "
+                         "projection=360-3d or projection=180-2d, but the sender "
+                         "declared 360-2d")
         self.assertIn("declared 180-3d", f("180-3d", 1920, 1920))
-        self.assertIsNone(f("360-2d", 1920, 1080))     # 16:9 is not square
+        # a 2:1 picture declared as a square value
+        self.assertEqual(f("360-3d", 3840, 1920),
+                         "the picture is twice as wide as it is high (3840x1920), "
+                         "which fits projection=360-2d or projection=180-3d, but "
+                         "the sender declared 360-3d")
+        self.assertIn("declared 180-2d", f("180-2d", 3840, 1920))
+        # a frame of any other shape is not judged
+        for v in ("360-2d", "360-3d", "180-2d", "180-3d"):
+            self.assertIsNone(f(v, 1920, 1080), v)     # 16:9
+            self.assertIsNone(f(v, 2880, 1920), v)     # 3:2
+        # within the tolerance either side
+        self.assertIsNotNone(f("360-2d", 2000, 1950))
+        self.assertIsNotNone(f("360-3d", 3900, 2000))
         # the gateway checks the value check_projection returned, so a square
         # picture sent as plain 360 is refused like one sent as 360-2d
         for raw in ("360", "360-2d"):
             value, _ = gw.check_projection(raw)
             self.assertIn("declared 360-2d", f(value, 2880, 2880), raw)
-            self.assertIn("fits projection=180-2d", f(value, 2880, 2880), raw)
+            self.assertIn("projection=180-2d", f(value, 2880, 2880), raw)
+        # and a 2:1 picture sent as plain 180 like one sent as 180-2d
+        for raw in ("180", "180-2d"):
+            value, _ = gw.check_projection(raw)
+            self.assertIn("declared 180-2d", f(value, 3840, 1920), raw)
 
     def test_rtmp_republish_carries_projection(self):
         gw.SRT_DIRECT = False
@@ -318,7 +339,7 @@ class TelemetryState(unittest.TestCase):
         proj, notice = self.live()
         self.assertIsNone(proj)
         self.assertEqual(notice, "The last owner stream was refused - unknown "
-                                 "projection 'vr180'; use 360-2d, 180-2d or 180-3d.")
+                                 "projection 'vr180'; use 360-2d, 360-3d, 180-2d or 180-3d.")
         self.assertFalse(tel._owner["live"])            # a refusal is not a session
         tel.owner_done("the-key")                       # nginx's done for it: nothing to end
         self.assertEqual(self.live()[1], notice)
@@ -415,17 +436,17 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual((code, self.live()), (200, (None, None)))
 
     def test_owner_refusal_from_the_gateway_becomes_a_notice(self):
-        tel.gw_reject("owner", "unknown projection 'vr180'; use 360-2d, 180-2d or 180-3d")
+        tel.gw_reject("owner", "unknown projection 'vr180'; use 360-2d, 360-3d, 180-2d or 180-3d")
         proj, notice = self.live()
         self.assertIsNone(proj)
         self.assertEqual(notice, "The last owner stream was refused - unknown "
-                                 "projection 'vr180'; use 360-2d, 180-2d or 180-3d.")
+                                 "projection 'vr180'; use 360-2d, 360-3d, 180-2d or 180-3d.")
         # it does not outlive its window
         tel._projection_notice[0]["at"] -= tel.PROJECTION_NOTICE_S + 1
         self.assertEqual(self.live(), (None, None))
 
     def test_owner_refusal_notice_ends_when_a_guest_goes_on_air(self):
-        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 180-2d or 180-3d")
+        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 360-3d, 180-2d or 180-3d")
         self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "180-2d"), 201)
         self.assertEqual(self.live(), ("180-2d", None))
         with tel._guest_lock:
@@ -434,7 +455,7 @@ class TelemetryState(unittest.TestCase):
 
     def test_owner_refusal_does_not_write_over_a_live_owner(self):
         tel.owner_notify("owner", projection="180-2d")
-        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 180-2d or 180-3d")
+        tel.gw_reject("owner", "unknown projection 'x'; use 360-2d, 360-3d, 180-2d or 180-3d")
         self.assertEqual(self.live(), ("180-2d", None))
         self.assertIsNone(tel._projection_notice[0])
 
@@ -447,11 +468,11 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(self.live(), (None, None))
 
     def test_guest_unknown_value_is_refused_with_a_reason(self):
-        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "360-3d"), 403)
+        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "360-4d"), 403)
         ep = tel.guest_public()
         self.assertEqual(ep["state"], "free")
-        self.assertIn("360-3d", ep["last_end_reason"])
-        self.assertIn("use 360-2d for a flat 360 picture", ep["last_end_reason"])
+        self.assertIn("unknown projection '360-4d'", ep["last_end_reason"])
+        self.assertIn("use 360-2d, 360-3d, 180-2d or 180-3d", ep["last_end_reason"])
         self.assertEqual(self.live(), (None, None))
 
     def test_guest_refusal_does_not_touch_a_live_session(self):
@@ -522,11 +543,11 @@ class TelemetryState(unittest.TestCase):
         self.assertIsNone(tel.owner_notify("the-key,projection=bogus", "203.0.113.9"))
 
     def test_rtmp_owner_unknown_field_value_is_refused_with_a_reason(self):
-        self.assertIsNone(tel.owner_notify("the-key,projection=360-3d", "203.0.113.5", ""))
+        self.assertIsNone(tel.owner_notify("the-key,projection=360-4d", "203.0.113.5", ""))
         proj, notice = self.live()
         self.assertIsNone(proj)
-        self.assertIn("360-3d", notice)
-        self.assertIn("use 360-2d for a flat 360 picture", notice)
+        self.assertIn("unknown projection '360-4d'", notice)
+        self.assertIn("use 360-2d, 360-3d, 180-2d or 180-3d", notice)
         self.assertNotIn("the-key", notice)
         self.assertFalse(tel._owner["live"])
 
@@ -954,13 +975,12 @@ class PlainSpellings(unittest.TestCase):
         self.assertEqual(tel._guest["state"], "live")
         self.assertEqual(self.live(), ("180-2d", None))
 
-    def test_360_3d_is_still_refused(self):
-        self.assertIsNone(tel.owner_notify("the-key,projection=360-3d", "203.0.113.5", ""))
-        self.assertEqual(self.live()[1], "The last owner stream was refused - a stereo "
-                         "360 picture (projection 360-3d) is not supported: the player "
-                         "has no stereo 360 view; use 360-2d for a flat 360 picture.")
-        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", "360-3d"), 403)
-        self.assertIn("no stereo 360 view", tel.guest_public()["last_end_reason"])
+    def test_360_3d_is_accepted_on_both_routes(self):
+        self.assertTrue(tel.owner_notify("the-key,projection=360-3d", "203.0.113.5", ""))
+        self.assertEqual(self.live(), ("360-3d", None))
+        reset()
+        self.assertEqual(tel.guest_publish("kevin", "198.51.100.7", " 360-3D "), 201)
+        self.assertEqual(self.live(), ("360-3d", None))
 
 
 class Routes(unittest.TestCase):
