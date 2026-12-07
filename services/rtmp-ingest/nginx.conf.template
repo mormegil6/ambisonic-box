@@ -91,7 +91,31 @@ http {
     # land here too, so none of them are recorded.
     log_format rtmpauth 'rtmp-auth-denied client=$arg_addr app=$arg_app';
 
-    access_log /dev/stdout;
+    # Every other request on this port (the health check, telemetry's reads of
+    # /stat) and, which is the reason for the format, a request nginx refuses
+    # before it has chosen a location: no location's own access_log setting
+    # applies to that one, so it is written in THIS format. nginx-rtmp pastes
+    # whatever follows a '?' in the stream key into the callback's request
+    # line as it is, and a space in it makes the line invalid: a stream key
+    # typed as '<name>?token=<key>, projection=180' (one space after the comma)
+    # was answered 400 and logged whole by the default `combined` format,
+    # which prints $request, key included (measured 2026-12-07 on nginx 1.30).
+    # This format prints the method and the path without the query string;
+    # for a request that could not be parsed both are '-'.
+    log_format noargs '$remote_addr "$request_method $uri" $status';
+    access_log /dev/stdout noargs;
+
+    # A callback telemetry did not answer (stopped, restarting, unreachable),
+    # written by the locations that proxy to it. Their error log is off, see
+    # @owner_authed, because nginx writes an upstream error together with the
+    # request line; this says the same thing without it: which callback, for
+    # which publisher, and what the upstream answered ('-' when it could not
+    # be reached at all).
+    log_format cbfail 'rtmp-callback-unanswered uri=$uri client=$arg_addr upstream=$upstream_status';
+    map $status $cb_failed {
+        ~^5     1;
+        default 0;
+    }
 
     # Temp paths must be stated, not defaulted: the container runs a read-only
     # rootfs, so nginx's compile-time default under /var/lib/nginx is not
@@ -110,6 +134,20 @@ http {
 
     server {
         listen 8080;
+
+        # One request per connection. nginx-rtmp builds each callback request
+        # by pasting the publisher's own text into the request line: the name
+        # is escaped, but whatever follows a '?' in the stream key is copied
+        # as it is, line breaks included. With keep-alive on, a stream key
+        # ending in a blank line and a second request line made this server
+        # answer a second request of the publisher's own writing, on a port
+        # that is otherwise reachable from the compose network only: a
+        # stranger with no key started a guest session in telemetry's books
+        # that way (measured 2026-12-07). With keep-alive off the server
+        # answers the first request and closes; the rest is never read as a
+        # request. nginx-rtmp opens a new connection for every callback
+        # anyway, so nothing legitimate reuses one.
+        keepalive_timeout 0;
 
         # Two separate secrets gate this app, because the two publishers have
         # different threat models. RTMP_OWNER_KEY authenticates a publish that
@@ -237,6 +275,28 @@ http {
             # simply absent in a cut-down deployment), so any failure here is
             # masked back to success.
             access_log off;
+            # The error log too. An error raised while proxying is written
+            # with the request line that caused it, and this request line is
+            # /auth's, key included: with telemetry stopped every owner
+            # publish wrote the key to docker logs that way ("telemetry could
+            # not be resolved ... request: GET /auth?...token=<key>", measured
+            # 2026-12-07). The fallback below writes a line of its own for an
+            # unanswered callback, without the request line.
+            error_log /dev/null crit;
+            # Telemetry gets the request line and nothing else. The callback
+            # is a GET whose whole content is its query string, but the
+            # publisher can add header lines and a body to it (the arguments
+            # in the stream key are pasted in raw, line breaks included), and
+            # nginx would pass both on over an HTTP/1.1 connection: bytes of
+            # the publisher's choosing on telemetry's socket, arriving from
+            # this container's address, which telemetry trusts. Only Python's
+            # one-request-per-connection default kept them from being read as
+            # a second request. So: no client headers, no body, HTTP/1.0, close.
+            proxy_pass_request_headers off;
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_http_version 1.0;
+            proxy_set_header Connection close;
             resolver 127.0.0.11 valid=5s;
             set $arbiter http://telemetry:8090;
             # the name rides along so telemetry can tell the demo loop's own
@@ -267,6 +327,10 @@ http {
             error_page 500 502 503 504 = @owner_authed_fallback;
         }
         location @owner_authed_fallback {
+            # Reached only when telemetry did not answer. The request line
+            # here is /auth's (or /owner_done's), key included, so the line
+            # written is cbfail's, which has no query string.
+            access_log /dev/stdout cbfail;
             return 201;
         }
 
@@ -274,6 +338,12 @@ http {
         # as @owner_authed (nginx-rtmp ignores done-callback status anyway)
         location = /owner_done {
             access_log off;
+            error_log /dev/null crit;    # the name in this request line can be the key
+            proxy_pass_request_headers off;     # as in @owner_authed
+            proxy_pass_request_body off;
+            proxy_set_header Content-Length "";
+            proxy_http_version 1.0;
+            proxy_set_header Connection close;
             resolver 127.0.0.11 valid=5s;
             set $arbiter http://telemetry:8090;
             proxy_pass $arbiter/rtmp/owner/done?name=$arg_name;
