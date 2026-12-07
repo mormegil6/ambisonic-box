@@ -283,6 +283,24 @@ class TelemetryState(unittest.TestCase):
         self.assertFalse(tel._owner["live"])
         self.assertEqual(self.live(), (None, None))
 
+    def test_probe_names_the_owner_with_guests_disabled(self):
+        # the player's badge reads p.owner: endpoint.state is 'off' on a box
+        # with guests disabled and cannot tell an owner from the demo there
+        tel.GUEST_ENABLED = False
+        try:
+            self.assertFalse(tel.live_probe()["owner"])
+            tel.owner_notify(tel.LOOP_NAME)             # the demo loop is no owner
+            self.assertFalse(tel.live_probe()["owner"])
+            tel.owner_notify("the-key", "203.0.113.5", "180")
+            p = tel.live_probe()
+            self.assertEqual((p["owner"], p["endpoint"]), (True, {"state": "off"}))
+            with tel._owner_lock:
+                tel._owner["since"] = 0
+            tel.owner_done("the-key")
+            self.assertFalse(tel.live_probe()["owner"])
+        finally:
+            tel.GUEST_ENABLED = True
+
     def test_an_older_callback_without_projection_is_never_refused(self):
         self.assertTrue(tel.owner_notify("the-key", "203.0.113.5"))
         self.assertEqual(self.live(), (None, None))

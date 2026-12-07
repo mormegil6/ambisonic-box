@@ -682,7 +682,17 @@ def live_probe():
     except Exception:
         pass
     projection, projection_notice = projection_public()
+    with _owner_lock:
+        owner_live = bool(_owner["live"])
     return {"live": live,
+            # An external owner holds the stream (the owner latch; the demo
+            # loop never sets it). Reported apart from endpoint.state, which
+            # says 'owner' only when the guest endpoint is enabled and is
+            # 'off' otherwise, so the page could not tell an owner from the
+            # demo on a box with guests disabled. Not news to the public:
+            # status.json's publishing with source_running false, and
+            # /api/start's owner_active answer, already say an owner is on.
+            "owner": owner_live,
             # How the session on air says its picture is laid out (one of
             # PROJECTIONS), or null when nothing was declared, which the page
             # plays as 360. projection_notice is a sentence for the page after
@@ -704,10 +714,11 @@ def live_probe():
             "on_demand": IDLE_STOP_MIN > 0,
             "starting": now - _last_start[0] < 120,
             "mpd": mpd,
-            # off is a state, not an absence. This endpoint is served on :8090
-            # only (private), so unlike the public status.json it can say so;
-            # the dashboard overlays this over stats.json and would otherwise
-            # drop the row again.
+            # off is a state, not an absence: the dashboard overlays this over
+            # stats.json and would otherwise drop the row again. Unlike
+            # status.json, which omits the key when guests are disabled, this
+            # probe is also public: the player's nginx proxies /api/live, so
+            # 'off' is visible to anyone who asks the player for it.
             "endpoint": guest_public() or {"state": "off"}}
 
 
@@ -3730,9 +3741,9 @@ def collect_once():
         s["bans"] = _bans_lists()                            # private page only
     else:
         # Disabled is a STATE the operator needs to see, not an absence. The
-        # public status.json still omits the key entirely (below) so a
-        # deployment with the feature off leaves no trace of it to the world -
-        # that stays deliberate. But on the private dashboard, hiding the row
+        # public status.json still omits the key entirely (below), though
+        # that does not hide the setting: /api/live, public through the
+        # player's nginx, reports 'off'. On the private dashboard, hiding the row
         # meant an all-green page while every SRT push was being refused, which
         # is exactly how a first-time setup burns an afternoon: OBS reports a
         # bare I/O error, and the one page that could explain it says nothing.

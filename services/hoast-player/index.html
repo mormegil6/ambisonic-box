@@ -201,7 +201,7 @@
         <div id="headers">
           <span class="kicker" id="kicker">Live <span id="kickerProj">360&deg;</span> &middot; <span id="stKicker">3rd-order Ambisonics</span></span>
           <h1><span id="h1">Ambisonic Box</span></h1>
-          <p id="hoast-text">A spatial-audio 360&deg; video stream: third-order Ambisonic sound (16 channels)
+          <p id="hoast-text">A spatial-audio <span id="heroProj">360&deg;</span> video stream: <span id="heroAudio">3rd-order Ambisonic sound (16 channels)</span>
              rotated to follow your view and binauralized in real time, delivered live over MPEG-DASH.</p>
         </div>
       </div>
@@ -459,8 +459,14 @@
         // The badge and dot are driven from this probe rather than the 60 s
         // status file: on-demand makes the stream's state change in seconds, and
         // a minute of lag would show LIVE over an idle player.
-        // Which stream is on air. 'owner' and 'live'/'handover' come straight
-        // from the arbiter; anything else with a running source is the demo.
+        // Which stream is on air, from what the arbiter knows: p.owner is its
+        // owner latch, reported whether or not the guest endpoint is enabled,
+        // and endpoint.state 'live'/'handover' is a guest. The demo is named
+        // only while the loop is actually running or being started. Reading
+        // endpoint.state alone called every owner stream 'demo' on a box with
+        // guests disabled, where that state is always 'off'. A stream nobody
+        // can name (the last seconds of an ended session, still fresh on
+        // disk) gets no name rather than a guess.
         // English only, like the rest of the page chrome: gnLang() exists for
         // the two guest-facing panels, which address the person pushing a
         // stream, and it is reachable only from flags inside those panels. A
@@ -468,9 +474,10 @@
         // 'demo' rather than 'demo loop' so the badge stays on one line.
         function sourceLabel(p) {
             var st = p.endpoint && p.endpoint.state;
-            if (st === 'owner') return 'owner';
+            if (p.owner || st === 'owner') return 'owner';
             if (st === 'live' || st === 'handover') return 'guest';
-            return 'demo';
+            if (p.source_running || p.starting) return 'demo';
+            return '';
         }
 
         function setBadge(p) {
@@ -483,10 +490,11 @@
                 // LIVE for the demo loop, a guest and an owner alike, so when the
                 // loop resumed after a guest session the picture changed while the
                 // page said the same thing, and a viewer could not tell whether
-                // they were still watching the guest. endpoint.state already
-                // distinguishes them; nothing new is needed from telemetry.
+                // they were still watching the guest. sourceLabel() above says
+                // how the three are told apart.
+                var who = (starting || p.ready) ? sourceLabel(p) : '';
                 badge.textContent = (p.ready ? 'LIVE' : (starting ? 'starting' : 'idle'))
-                                  + (starting || p.ready ? ' \u00b7 ' + sourceLabel(p) : '');
+                                  + (who ? ' \u00b7 ' + who : '');
                 badge.className = 'stat-badge ' + (p.ready ? 'sb-live' : 'sb-off');
             }
             if (dot) {
@@ -1005,10 +1013,11 @@
         }
 
         // Say what is being shown, where the page already describes the video:
-        // the kicker above the title and the Video tile.
+        // the kicker above the title, the line under it and the Video tile.
         function showProjection(pr) {
             var P = PROJECTIONS[pr.value];
             var kp = document.getElementById('kickerProj'); if (kp) kp.textContent = P.label;
+            var hp = document.getElementById('heroProj'); if (hp) hp.textContent = P.label;
             var vc = document.getElementById('stCodec');
             if (vc) vc.textContent = vc.textContent.replace(/^(360|180)\u00b0( 3D)?/, P.label);
             var sm = document.getElementById('stProj');
@@ -1566,6 +1575,11 @@
               setSpecSpatial('stSpatial', s.spatial_audio || "Channel-based");
               set('stConv', s.spatial_audio ? " · ACN/SN3D" : "");
               set('stKicker', s.spatial_audio || (s.audio_channels+"-channel audio"));
+              // and the line under the title, which used to claim 3rd order and
+              // 16 channels whatever the stream carried
+              set('heroAudio', s.spatial_audio
+                  ? s.spatial_audio.replace(/ Ambisonics$/, " Ambisonic sound")+" ("+s.audio_channels+" channels)"
+                  : s.audio_channels+"-channel sound");
               // Same facts under the Broadcast badge, so the open Server status
               // panel says what the stream currently is without a scroll.
               set('stOrder', (s.spatial_audio ? s.spatial_audio.replace(/ Ambisonics$/, "") + " · " : "") + s.audio_channels + " ch");
