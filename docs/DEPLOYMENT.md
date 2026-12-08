@@ -1,16 +1,16 @@
 # Deployment
 
-Where this stack has actually run, what was measured on each host, and the per-host settings that do not belong in the repo. The [README's Deployment section](../README.md#deployment) is the short version.
+Where this stack has actually run and what was measured on each host, how to set it up without `scripts/setup.sh`, the variables worth knowing before you edit `.env`, and the per-host settings that do not belong in the repo. The README's [quick start](../README.md#quick-start) is the short path.
 
 ## Local / lab (AMD64)
 
-The [quick start](../README.md#quick-start). Validated on WSL2 Ubuntu 24.04 LTS, on Ubuntu Server 26.04 LTS (the reference deployment host, a 2012 Mac Mini with a quad-core i7) and on Ubuntu Server 22.04 LTS (the 2-vCPU cloud virtual machine that serves the public demo).
+The [quick start](../README.md#quick-start). Validated on WSL2 Ubuntu 24.04 LTS, and on Ubuntu Server 26.04 LTS on both the reference deployment host (a 2012 Mac Mini with a quad-core i7) and the 2-vCPU cloud virtual machine that serves the public demo.
 
 ## Raspberry Pi 4 (ARM64): validated end to end
 
 Raspberry Pi OS 13 (trixie), 64-bit, kernel `6.18.34+rpt-rpi-v8`.
 
-`docker buildx build --platform linux/arm64` compiles and `docker compose up` brings up all six services, but the interesting part is what was confirmed **on the device** rather than inferred from a successful build: a real RTMP publish produced a real 16-channel Opus DASH manifest, and the manifest, the live-edge behaviour and the channel count were each checked directly.
+`docker buildx build --platform linux/arm64` compiles and `docker compose up` brings up all six services, but the interesting part is what was confirmed **on the device** rather than inferred from a successful build: a real RTMP publish produced a real 16-channel Opus DASH manifest, and the manifest, the live-edge behaviour and the channel count were each checked directly. The full pipeline check ([`scripts/test-pipeline.sh`](../scripts/test-pipeline.sh)) also passes on a stack running entirely from the published arm64 images.
 
 **Sustained load.** Twenty continuous minutes of real transcoding (H.264 passthrough plus the 16-channel Opus encode):
 
@@ -20,6 +20,12 @@ Raspberry Pi OS 13 (trixie), 64-bit, kernel `6.18.34+rpt-rpi-v8`.
 | Temperature | 54.5-65.7 C |
 | Official case fan | cycled at 70 % duty, held that ceiling |
 | `vcgencmd get_throttled` | clean throughout |
+
+**Build and compile thermals** (2026-08-10, Debian 13): a cold native build takes 19m38s, of which `earshot` alone is 14m56s. A four-core compile peaks at 71.0 C, with `throttled=0x0` across all 198 samples and the clock held at 1500 MHz. That run was taken under the `gpio-fan` overlay, which drives the official case fan fully on or fully off against a single 70 C trip. The board now runs the `pwm-gpio-fan` overlay, with four speed steps from 68 C to 78 C, so these figures describe the on/off configuration and are due a re-run.
+
+**Guest handover** on the same board is 0.5 s median and 1.0 s worst, against a 4 s budget.
+
+**Not measured on arm64:** sustained 4K transcode load as opposed to compile load, and concurrent-viewer capacity.
 
 **UDP source-address preservation** (2026-08-03), which the SRT guest attribution depends on, was confirmed separately on the same board. Without it every guest would key to one container address and per-IP bans could not work.
 
@@ -49,6 +55,35 @@ A single cache rule fixes it. On Cloudflare, a Cache Rule matching the segment p
 **Two things the rule must never grow to cover.** The manifest (`*.mpd`) MUST stay dynamic and uncached: this stack counts viewers by manifest polls reaching the origin, and the same polls are the heartbeat that keeps the on-demand loop awake, so an edge-cached manifest blinds the dashboard and can let the demo idle out under a live audience. And there is nothing to gain from caching `/vod-dash/` this way - the on-demand path has its own object-storage answer in [docs/VOD.md](VOD.md#optional-serving-vod-from-object-storage).
 
 **Check your CDN's terms first, same as for VOD.** Serving the segments from your box origin through a CDN edge is closer to "delivering large non-Cloudflare-hosted video through the proxy" than uncached passthrough was - the pattern [Cloudflare's terms](https://blog.cloudflare.com/updated-tos) restrict. A research demo with a handful of viewers is not what that enforcement is for, but the profile scales with your audience, and unlike VOD there is no free Cloudflare-hosted origin for a live stream the way R2 is for VOD. Worth knowing before an announcement, not a reason to avoid the rule at demo scale.
+
+## Setting up without `scripts/setup.sh`
+
+Copy [.env.example](../.env.example) to `.env` and set `RTMP_OWNER_KEY` and `LOOP_SOURCE_KEY` to any random strings of about 30 letters and digits. A hand-made `.env` has no `COMPOSE_FILE` line, so plain `docker compose up -d` builds from source: run `git submodule update --init` first (the player bakes into its image). To pull the published images instead, create an empty `docker-compose.override.yml` first (setup writes one, the list below names it, and every compose command stops if it is missing), then add the three lines `scripts/setup.sh` writes into a fresh `.env`:
+
+```
+COMPOSE_PATH_SEPARATOR=:
+COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.pull.yml
+AMBI_BOX_TAG=<release>
+```
+
+`<release>` is a published version tag, as listed on the [releases page](https://github.com/mormegil6/ambisonic-box/releases). `COMPOSE_FILE` tells every compose command to use [docker-compose.pull.yml](../docker-compose.pull.yml) without `-f` flags, `AMBI_BOX_TAG` pins the release the images come from, and the separator line makes the colon-separated list work on Windows too, which otherwise splits it on semicolons. There is no separate pull step: `docker compose up -d` fetches whatever images it is missing before starting the containers. Without those lines, the same thing is one `-f` pair per command: `docker compose -f docker-compose.yml -f docker-compose.pull.yml up -d`, which follows `latest` unless `AMBI_BOX_TAG` says otherwise.
+
+A hand-made `.env` also skips the owner SRT route on UDP 8891; to get that too, copy the commented-out `srt-gateway-owner` block from [docker-compose.override.yml.example](../docker-compose.override.yml.example) into `docker-compose.override.yml`, uncomment it, replace its example bind address as its comments say, and set `SRT_OWNER_PASSPHRASE` in `.env`. Copy that block only: the rest of the example binds a Tailscale address your host probably does not hold. Running setup is still the easier path, because it prints the SRT URL with your passphrase already in it.
+
+## Configuration
+
+[`scripts/setup.sh`](../scripts/setup.sh) creates `.env` from [`.env.example`](../.env.example), which documents each variable at the point it is set; the per-service ones are in [docker-compose.override.yml.example](../docker-compose.override.yml.example). The handful worth knowing before you edit anything:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `RTMP_OWNER_KEY` | none; **`scripts/setup.sh` generates one** | The security-relevant publish secret at rtmp-ingest. The stack refuses to start on the placeholder unless `ALLOW_DEFAULT_OWNER_KEY=1`. |
+| `FFMPEG_FLAGS` | the `docker-compose.yml` fallback | Video policy of the `earshot` transcode. Its `-dash_segment_type` also picks the codec of the silent stereo keep-alive track: AAC when it is `mp4`, which is the default, and Opus when it is `webm`, which is the commented-out VP9 line in [`.env.example`](../.env.example). Check the effective value with `docker compose config \| grep FFMPEG_FLAGS`. |
+| `DASH_NAME` | `hoast_demo` | Public manifest filename, served at `/dash/<DASH_NAME>.mpd`. |
+| `SRT_ENABLED` | `1` | Binds the guest SRT listener on UDP 8890, which still admits nobody until `GUEST_ENABLED=1`; `0` leaves the port unbound. The owner route on 8891 does not depend on it. |
+| `GUEST_ENABLED` | `0` | The keyless guest test endpoint. Off means the `guest` application does not exist. |
+| `VOD_ENABLED` | `0` | On-demand clips. Off by default: the stack's purpose is live. |
+
+Two things are deliberately not env-tunable. The programme audio is Opus at 96 kb/s per channel, carrying the channel count that arrives; the rate is set in the Earshot fork's transcode scripts ([services/earshot/README.md](../services/earshot/README.md)). And the live-edge distance: the `earshot` image build patches ffmpeg's DASH muxer to floor `suggestedPresentationDelay` at 30 s (`DASH_SPD_FLOOR` build arg), so players join about 30 s behind the live edge by design. That is the price of gap-free playback of a 16-channel live stream.
 
 ## Per-host overrides
 

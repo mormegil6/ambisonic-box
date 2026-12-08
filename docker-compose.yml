@@ -240,7 +240,7 @@ services:
       # took anyway.
       - ALLOW_DEFAULT_OWNER_KEY=${ALLOW_DEFAULT_OWNER_KEY:-0}
       # keyless guest test endpoint (rtmp://<host>:1935/guest); OFF by default,
-      # see the README's guest section before enabling
+      # see docs/GUEST-ENDPOINT.md before enabling
       - GUEST_ENABLED=${GUEST_ENABLED:-0}
     ports:
       - "1935:1935"   # the public RTMP ingest; OBS ME pushes here (SRT contribution binds 8890/udp below)
@@ -325,7 +325,7 @@ services:
       dockerfile: services/hoast-player/Dockerfile
     environment:
       # On-demand VOD page + packaged clips; OFF by default. The stack's
-      # purpose is live streaming; VOD is opt-in (see README). Independent of
+      # purpose is live streaming; VOD is opt-in (see docs/VOD.md). Independent of
       # DEMO_CONTENT, and VOD_ENABLED=0 also suppresses loop-source's
       # reference-master fetch.
       - VOD_ENABLED=${VOD_ENABLED:-0}

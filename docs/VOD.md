@@ -1,6 +1,6 @@
 # On-demand VOD clips
 
-Opt-in. The stack's purpose is live streaming; this page is everything about the on-demand side, summarised in five lines in the [main README](../README.md#on-demand-vod-clips).
+Opt-in. The stack's purpose is live streaming; this page is everything about the on-demand side. The two published clips are linked from the README's [See it working](../README.md#see-it-working).
 
 ## Enabling it
 
@@ -8,7 +8,7 @@ Opt-in. The stack's purpose is live streaming; this page is everything about the
 
 When enabled, the player serves on-demand reference clips at `/vod/` (`/vod/?clip=<name>`). Delivery location is a `brand.json` choice: `vodBase` empty or absent serves the clips from this host's `/vod-dash/` route; setting it to a URL serves them from an external host that mirrors the `vod-dash/` tree (see [Serving VOD from object storage](#optional-serving-vod-from-object-storage) below for the CORS requirements). The player reads the key at clip start, so switching needs no rebuild.
 
-**Enabling it is not sufficient on a fresh clone.** `VOD_ENABLED=1` makes `loop-source` fetch the two masters from the pinned `vod-clips` release, but the release carries the masters, the 8K test card and the caption sidecars, not the packaged DASH tree, and `content/vod/dash/` is gitignored. Nothing serves a clip until that tree exists. Produce it with `scripts/encode-vod-ladder.sh` followed by `scripts/package-vod-dash.sh`, or set `vodBase` in `brand.json` to a host that already mirrors it. Skip both and `/vod/` still loads, because the page and the player initialise fine; every segment request then 404s against an empty directory, which reads as a broken player rather than as missing input.
+**Enabling it is not sufficient on a fresh clone.** `VOD_ENABLED=1` makes `loop-source` fetch the two masters from the pinned `vod-clips` release (once, about 185 MB, in the background, SHA-256 verified against pinned hashes, and fail-soft: network trouble costs only the on-demand masters, never the demo loop), but the release carries the masters, the 8K test card and the caption sidecars, not the packaged DASH tree, and `content/vod/dash/` is gitignored. Nothing serves a clip until that tree exists. Produce it with `scripts/encode-vod-ladder.sh` followed by `scripts/package-vod-dash.sh`, or set `vodBase` in `brand.json` to a host that already mirrors it. Skip both and `/vod/` still loads, because the page and the player initialise fine; every segment request then 404s against an empty directory, which reads as a broken player rather than as missing input.
 
 ## The two clips
 
@@ -92,7 +92,7 @@ Both shipped clips are flat full spheres, which is what the player assumes. For 
 projection: '180-3d'   // or '180-2d' for a single square picture, '360-3d' for a 3D full sphere
 ```
 
-The values are the ones a live sender uses ([A picture that is not a flat 360°](../README.md#a-picture-that-is-not-a-flat-360)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.
+The values are the ones a live sender uses ([docs/PROJECTION.md](PROJECTION.md)), and a viewer's `?projection=` in the page address outranks the clip's field the same way.
 
 ## Playing it on a standalone headset
 

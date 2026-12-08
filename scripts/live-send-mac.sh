@@ -13,7 +13,8 @@
 # and do not exhibit this.
 #
 # Also: video segment duration MUST stay locked to the stack's 2s grid
-# (README: keyframe interval divides segment duration, equality preferred).
+# (docs/DEMO-CONTENT.md, "The GOP constraint": keyframe interval divides
+# segment duration, equality preferred).
 # earshot runs -c:v copy by default, so THIS sender's GOP is what actually
 # determines live segment cut points. Get it wrong (the first version of
 # this experiment used an undisciplined frame rate and produced 6s video

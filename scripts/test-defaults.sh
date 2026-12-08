@@ -5,8 +5,8 @@
 # does every CI job, because they are all there to exercise the guest endpoint.
 # The reference deployment also runs it enabled. So the DEFAULT - guests off,
 # which is the security posture every clone inherits - had never been executed
-# by anything, anywhere, while README.md states as fact that "off means the
-# guest application does not exist".
+# by anything, anywhere, while docs/GUEST-ENDPOINT.md and docs/DEPLOYMENT.md state as fact
+# that "off means the guest application does not exist".
 #
 # That is the structural consequence of having one long-running deployment: the
 # configuration a stranger downloads is the least exercised path in the project.
@@ -50,7 +50,8 @@ if [ "${eff:-0}" = "1" ]; then
 fi
 echo "[1/5] stack is running the default (GUEST_ENABLED=${eff:-unset})"
 
-# 1. The claim in README.md's configuration table, in the rendered config that
+# 1. The claim in docs/GUEST-ENDPOINT.md and docs/DEPLOYMENT.md's
+#    configuration table, in the rendered config that
 #    nginx actually loads - not the template, and not the file on disk.
 echo "[2/5] the guest application does not exist in the ingest config"
 if docker compose exec -T rtmp-ingest sh -c 'cat /run/nginx/nginx.conf 2>/dev/null' 2>/dev/null \

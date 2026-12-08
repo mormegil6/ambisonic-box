@@ -1,6 +1,6 @@
 # Ambisonic order: why 16 channels, and what it would take to go higher
 
-Where the ceiling actually sits, what is already verified above it, and the two routes past it. Summarised in three sentences in the [main README](../README.md#architecture); this is the whole argument.
+Where the ceiling actually sits, what is already verified above it, and the two routes past it. Summarised in the [main README](../README.md#limits); this is the whole argument.
 
 ## Why 16 channels
 
@@ -54,7 +54,7 @@ FFmpeg added AAC PCE configurations for the height layouts (`ed923a7a89`) and fo
 
 Measured on a stock 9.1 build, 2026-11-25 (encode to AAC in FLV and in MP4, decode back, per-channel tone check): input tagged ambisonic order 1, 2 or 3 (4, 9 or 16 channels) encodes and every channel comes back in its original position; the decoder labels the 9- and 16-channel results `9 channels (FL+FR+FC+BL+BR+FLC+FRC+SL+SR)` and `9.1.6`, which is a label only, since this stack maps by channel count. `hexadecagonal` is still refused (`Unsupported channel layout`), as is ambisonic order 4. So 9.1 would take a sender that tags its stream as ambisonic, which a 16-channel PCE from OBS Music Edition does not do.
 
-Why `earshot` stays on 7.1: nothing on the default route needs more. SRT carries four 4-channel AAC tracks that earshot decodes once and encodes to Opus, so there is no 16-channel AAC encode on it. What the pin protects is the legacy and fallback side: `services/loop-source/demo-graph.sh` synthesises the demo with the image's ffmpeg, and the tester scripts and README example write `channelmap=channel_layout=hexadecagonal`, which 9.1 refuses. The Dockerfile's DASH patch would also stop the build on 9.1, whose `dashenc.c` has two `suggestedPresentationDelay=` lines and a native `-suggested_presentation_delay` option. `srt-gateway` has its own ffmpeg 7.1 from Debian.
+Why `earshot` stays on 7.1: nothing on the default route needs more. SRT carries four 4-channel AAC tracks that earshot decodes once and encodes to Opus, so there is no 16-channel AAC encode on it. What the pin protects is the legacy and fallback side: `services/loop-source/demo-graph.sh` synthesises the demo with the image's ffmpeg, and the tester scripts and the example in [DEMO-CONTENT.md](DEMO-CONTENT.md) write `channelmap=channel_layout=hexadecagonal`, which 9.1 refuses. The Dockerfile's DASH patch would also stop the build on 9.1, whose `dashenc.c` has two `suggestedPresentationDelay=` lines and a native `-suggested_presentation_delay` option. `srt-gateway` has its own ffmpeg 7.1 from Debian.
 
 The 9-channel entry carries this project's own contribution: the reorder map `{2,5,6,0,1,7,8,3,4}` was measured here and adopted verbatim ([docs/UPSTREAM.md](UPSTREAM.md)). On a build that carries it (9.1 and later), 2nd order gains a native 9-channel AAC path and the zero-padding above becomes a compatibility measure rather than the only option. Nothing in that work reaches 4th order.
 

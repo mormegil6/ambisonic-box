@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Test clips for the four picture projections a sender can declare.
 
-One clip per value of the link's projection field (README, "A picture that is
-not a flat 360°"), all from the same scene, plus the 16-channel sound that goes
+One clip per value of the link's projection field (docs/PROJECTION.md), all
+from the same scene, plus the 16-channel sound that goes
 with them:
 
   360-2d  4096x2048   one full sphere

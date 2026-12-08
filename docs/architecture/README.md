@@ -1,6 +1,26 @@
-# Architecture diagram
+# Architecture
 
-The data-flow diagram embedded in the top-level [`README.md`](../../README.md#architecture).
+The data-flow diagram embedded in the top-level [`README.md`](../../README.md#architecture), the services it draws, and what it simplifies.
+
+## Services
+
+`dash-output` in the diagram is a Docker volume: the shared filesystem `earshot` segments into and nginx serves from.
+
+| Service | Role | Host port |
+|---|---|---|
+| [`srt-gateway`](../../services/srt-gateway/) | SRT contribution ingest for guests (native OBS multitrack), privilege-separated. The operator's own route runs a second instance, `srt-gateway-owner` on 8891/udp, written by `scripts/setup.sh`. Both hand the stream straight to `earshot` by default (`SRT_DIRECT`, `GUEST_SRT_DIRECT`); with a flag at 0 that gateway joins the tracks itself (4x4 to 16 channels) and republishes over RTMP; see `SRT_ENABLED` / `GUEST_ENABLED` | 8890/udp |
+| [`rtmp-ingest`](../../services/rtmp-ingest/) | RTMP contribution ingest (legacy route); stream-key auth, relay to `earshot` | 1935 |
+| [`earshot`](../../services/earshot/) | transcode to Opus (16 channels for 3rd order, 4 for 1st) + video per `FFMPEG_FLAGS` (H.264 passthrough default, VP9 opt-in), live DASH segmenting ([Envelop Earshot](../../services/earshot/README.md), submodule of a fork) | 8081 (dev monitor) |
+| [`loop-source`](../../services/loop-source/) | demo contribution encoder: loops `content/demo.mp4` | - |
+| [`hoast-player`](../../services/hoast-player/) | viewer origin: patched HOAST360 player + `/dash/` | 8080 |
+| [`telemetry`](../../telemetry/) | ops dashboard + breakage-only alerts + curated public status.json ([telemetry/](../../telemetry/README.md)) | 8090 (bind private) |
+| `shaka` | Shaka Packager, offline only, never in the live path. Main job: [`scripts/package-vod-dash.sh`](../../scripts/package-vod-dash.sh) runs the image standalone to package the on-demand clips into `content/vod/dash/` (the compose `tools` profile additionally drives the optional A/V-sync variant packaging, [`scripts/package-dash-variants.sh`](../../scripts/package-dash-variants.sh)) | - |
+
+## Audio and video
+
+Whichever route a stream uses, it arrives as AAC audio and H.264 video; H.265 is accepted too on the SRT routes while they take the direct path to `earshot` (the default), and refused by a gateway that falls back to the RTMP republish (`SRT_DIRECT=0` for the owner, `GUEST_SRT_DIRECT=0` for guests), because FLV has no HEVC stream type. From `earshot` onward the programme audio is Opus and is never downmixed.
+
+Beside it the manifest carries one more audio set, a silent stereo keep-alive at 8 kb/s - not a downmix of anything, and not what the player renders. It is there because WebKit suspends a backgrounded video element that has no decodable audio track, and Safari drops the 16-channel Opus set as undecodable. The measurements behind it are in [Keeping the audio alive when the window is not visible](../IOS-SAFARI.md#keeping-the-audio-alive-when-the-window-is-not-visible).
 
 ## What the diagram simplifies
 
@@ -17,7 +37,7 @@ The diagram draws the data path and compresses everything else, so the picture s
 - **`srt-gateway` is drawn first because it is the recommended contribution path** (stock OBS, same recipe on macOS and Windows) and it is on by default. Binding the port admits nobody on its own, which the drawing cannot show: the guest arbiter refuses every caller unless [`GUEST_ENABLED=1`](../../.env.example), itself off by default.
 - **contribution is a 2x2, and the drawing folds one cell away.** Both roles can arrive over both transports: an OWNER pushes SRT to `:8891` (the owner gateway) or RTMP to `:1935/owner` (key-authed), and a GUEST pushes SRT to `:8890` (the guest gateway) or RTMP to `:1935/guest` (keyless, arbiter-gated) - stock OBS over SRT or OBS Music Edition over RTMP, per [`docs/GUEST-ENDPOINT.md`](../GUEST-ENDPOINT.md). Three are drawn explicitly: both SRT ports on the gateway's input side, both applications on its output side. The fourth is OBS Music Edition's single `RTMP :1935` edge, which addresses either application from one port - the role comes from the path typed, not from a second port to draw.
 - **the "MPEG-TS, direct (default)" edge is drawn once but is two flags.** Both roles take it by default: the owner under [`SRT_DIRECT`](../../.env.example), a guest under [`GUEST_SRT_DIRECT`](../../.env.example). Both are authenticated the same way once a session takes this edge (`telemetry`'s `/gw/session/claim|beat|done`, peer-address + secret). Setting either flag to 0 returns that role to its `RTMP` edge above.
-- **the guest arbitration behind that gateway is invisible here.** Neither outgoing edge shows the session lifecycle `telemetry` runs on every guest: single-slot admission, session cap, cooldown, reconnect grace, IP bans and the dashboard kill. The direct route reimplements none of it: its claim calls `guest_publish`, the same handler nginx-rtmp's [`on_publish`](../../services/rtmp-ingest/guest-rtmp.conf) reaches on the republish. The two differ only in how liveness arrives, as gateway beats or as [`on_update`](../../services/rtmp-ingest/guest-rtmp.conf) pings. See the guest section of the top-level [`README.md`](../../README.md#guest-test-endpoint-the-guest-application).
+- **the guest arbitration behind that gateway is invisible here.** Neither outgoing edge shows the session lifecycle `telemetry` runs on every guest: single-slot admission, session cap, cooldown, reconnect grace, IP bans and the dashboard kill. The direct route reimplements none of it: its claim calls `guest_publish`, the same handler nginx-rtmp's [`on_publish`](../../services/rtmp-ingest/guest-rtmp.conf) reaches on the republish. The two differ only in how liveness arrives, as gateway beats or as [`on_update`](../../services/rtmp-ingest/guest-rtmp.conf) pings. The full rule set is in [`docs/GUEST-ENDPOINT.md`](../GUEST-ENDPOINT.md).
 - **only the `dash-output` volume is drawn**; `telemetry-data` (private dashboard history) and `status-public` (public status JSON) exist but carry no arrows here.
 - **the `dash-output` cylinder has exactly one live writer** (`earshot`); `hoast-player` and `telemetry` mount it read-only, so the internet-facing player can serve the live segments but cannot alter them. The SRT contribution paths never put a second writer on the tree.
 

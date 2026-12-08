@@ -1,6 +1,6 @@
 # Test clips for the picture projections
 
-One test clip for each value of the `projection` field ([A picture that is not a flat 360°](../README.md#a-picture-that-is-not-a-flat-360)), all showing the same scene, and a 16-channel sound that comes from a ring moving through it. They are on the [vod-clips release](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips), and [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) makes them again (it needs numpy, Pillow, matplotlib and ffmpeg).
+One test clip for each value of the `projection` field ([docs/PROJECTION.md](PROJECTION.md)), all showing the same scene, and a 16-channel sound that comes from a ring moving through it. They are on the [vod-clips release](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips), and [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) makes them again (it needs numpy, Pillow, matplotlib and ffmpeg).
 
 | File | What it is | Use |
 |---|---|---|
@@ -31,6 +31,8 @@ The sound comes in two halves. From 0 to 12 s, a source sweeps 60° left and rig
 4. Put the clip's value at the end of the `streamid`: `srt://<box>:8891?streamid=owner,projection=360-3d&passphrase=…&latency=2000000&pkt_size=1128`.
 
 The 360-3d clip is 4096x4096, which needs H.264 level 6. Apple's hardware H.264 encoder takes that size.
+
+Each eye of a `360-3d` picture is a 2:1 sphere of half the frame's height, so a 3840x3840 frame carries two 3840x1920 spheres. Measured on an Apple M3 Max on 2026-12-07 with 10-second video-only clips at 30 fps, packaged as DASH in 2 s segments and played on a plain test page with dash.js 4.7.4, the version the player uses, but without the player's 360 rendering (Chrome, Edge and Firefox headless, Safari in a normal window), counting the frames each browser reports as dropped: H.264 frames up to 4096x4096 played in all four with at most 4 of about 290 frames dropped, and 5760x5760 dropped frames in all four (from 28 of 297 in Chrome to 274 of 287 in Firefox).
 
 The picture and the sound come from two programs, so they line up only as well as you start them together. Half a second off puts the sound about 15° from the yellow ring in the middle of its sweep. For a strict check, push one of the `push_` files, which carry both.
 

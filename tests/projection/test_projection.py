@@ -269,7 +269,7 @@ class ShippedLinks(unittest.TestCase):
              "docs/fixtures/obs-windows-profile/basic.ini": 1,
              "scripts/setup.sh": 2}
     DOCS = ("README.md", ".env.example", "docker-compose.override.yml.example",
-            "docs/ENDPOINTS.md", "docs/GUEST-ENDPOINT.md",
+            "docs/ENDPOINTS.md", "docs/GUEST-ENDPOINT.md", "docs/PROJECTION.md",
             "docs/obs-macos.md", "docs/obs-windows.md", "docs/fixtures/README.md")
 
     def sids(self, rel):

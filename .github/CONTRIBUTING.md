@@ -39,6 +39,14 @@ GUEST_ENABLED=1 ./scripts/test-guest-endpoint.sh      # ~14 min, ten full cycles
 
 These scripts run on the maintainer's macOS machine as well as in CI, and macOS ships **bash 3.2**. Avoid `mapfile`/`readarray`, associative arrays and `${var,,}`: they are bash 4+, and `bash -n` will not catch them because a missing builtin fails at runtime.
 
+## Working directories: `output/` and `scratch/`
+
+Two gitignored directories at the repo root, with opposite guarantees.
+
+`output/` is **`earshot`'s** working directory: the DASH volume is bind-backed by it, and `earshot`'s entrypoint clears that directory on every container start so each run begins a fresh timeline. Anything you leave in `output/` is deleted by the next `docker compose up`. That is intended for segments, and a trap for everything else.
+
+`scratch/` is mounted alongside at `/opt/data/scratch` and is never touched by `earshot`, which only ever clears `.../dash`. Put anything that has to survive a restart here: test harnesses, probe captures written from inside the container, one-off files. Because it sits inside the repo, Node also resolves the root `node_modules` from it, so browser-based harnesses run without extra path setup.
+
 ## What CI will check
 
 Five workflows, described in [docs/CI.md](../docs/CI.md). The ones most likely to surprise a first contribution:

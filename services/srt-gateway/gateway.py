@@ -1336,8 +1336,8 @@ def main():
     if not ENABLED:
         # Reached only when SRT_ENABLED=0 is set explicitly: the shipped
         # default is ENABLED (docker-compose.yml injects ${SRT_ENABLED:-1} for
-        # this service and for telemetry; see .env.example and the README
-        # variable table). Disabled means never bind the SRT port while
+        # this service and for telemetry; see .env.example and the variable
+        # table in docs/DEPLOYMENT.md). Disabled means never bind the SRT port while
         # keeping the health endpoint up, so compose healthchecks stay green.
         # The port alone admits nobody anyway: guest mode still needs
         # GUEST_ENABLED=1.

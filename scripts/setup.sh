@@ -461,7 +461,7 @@ fi
 say ""
 say "projection=360-2d in that link says the picture is a full sphere. With a"
 say "180 camera or a 3D picture write projection=360-3d, projection=180-2d or"
-say "projection=180-3d there instead (README, 'A picture that is not a flat 360')."
+say "projection=180-3d there instead (docs/PROJECTION.md)."
 say ""
 say "The owner route listens on all interfaces, like the stack's other two"
 say "contribution ports. Testing on this machine: use 127.0.0.1. Streaming in"

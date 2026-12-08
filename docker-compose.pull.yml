@@ -1,7 +1,7 @@
 # Run the stack from the pre-built multi-arch images on ghcr.io instead of
 # building locally. This skips the expensive part of a first run - earshot's
 # from-source build, 15 of the 20 minutes a cold build takes on a Raspberry
-# Pi 4 (README, measured 2026-08-10).
+# Pi 4 (docs/DEPLOYMENT.md, measured 2026-08-10).
 #
 # This is the DEFAULT: scripts/setup.sh writes COMPOSE_FILE and AMBI_BOX_TAG
 # into a fresh .env, so plain `docker compose up -d` uses this file with the

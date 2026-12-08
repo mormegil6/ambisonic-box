@@ -6,6 +6,10 @@ Operations monitoring for the HOA 360° stack, shipped as a compose service so a
 2. **Breakage-only push alerts** (Telegram out of the box; see [Alerting](#alerting) to swap it) - fire on the *rising edge* of a sustained problem (debounced: must persist `DEBOUNCE` consecutive checks) and again on recovery, so transient blips stay quiet. Disabled unless `BOT_TOKEN`/`CHAT_ID` are set.
 3. **Curated public `status.json`** - written to the shared `status-public` volume and served by `hoast-player` at `/status/status.json` for the player's collapsible status panel. Deliberately excludes host internals (temp, disk, load stay on the private dashboard).
 
+<div align="center"> <img src="../docs/images/telemetry-dashboard.png" width="85%" alt="The telemetry dashboard: a services row showing srt-gateway, rtmp-ingest, earshot, hoast-player and telemetry all healthy; reachability chips for the tunnel, the VOD origin and the backup; stream detail (resolution, bitrate, egress, RTMP links, segment age); host load, memory, disk and uptime; and three-hour history sparklines for viewers, CPU temperature and stream liveness."> </div>
+
+<p align="center"><em>The dashboard on <code>:8090</code>: service health, reachability, stream detail, host load and three-hour history.</em></p>
+
 ## Alerting
 
 Telegram ships as the default because it needs the least: create a bot, set `BOT_TOKEN`/`CHAT_ID`, done - no account approval, no daemon, one HTTPS POST. Unset either variable and nothing is sent or contacted.
@@ -38,8 +42,8 @@ If you would rather not use it, swapping is deliberately small: `telegram()` in 
 |-----|---------|---------|
 | `TEL_HOST` | `ambisonic-box` | name shown on the dashboard + in alerts |
 | `COMPOSE_PROJECT_NAME` | `ambi-box` | compose project label used to find containers |
-| `FFMPEG_FLAGS` | – | parsed for reported resolution/bitrate (pass the same value `earshot` gets) |
-| `BOT_TOKEN` / `CHAT_ID` | – | Telegram; unset ⇒ alerting disabled |
+| `FFMPEG_FLAGS` | none | parsed for reported resolution/bitrate (pass the same value `earshot` gets) |
+| `BOT_TOKEN` / `CHAT_ID` | none | Telegram; unset ⇒ alerting disabled |
 | `TEL_INTERVAL` | `60` | seconds between collections |
 | `TEL_PORT` | `8090` | dashboard port |
 | `TEL_THERMAL` | `/sys/class/thermal/thermal_zone0/temp` | CPU temp source (container sees host sysfs; no mount needed) |

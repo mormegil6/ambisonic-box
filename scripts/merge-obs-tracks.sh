@@ -9,7 +9,7 @@
 # erase ambisonic ACN 3) - but it cannot merge its own tracks, and it tags
 # each one with surround semantics. So a 16-channel ambisonic capture arrives
 # as four 4-channel AAC tracks (FFmpeg AAC encoder, not CoreAudio - see the
-# README recipe) whose channel ORDER is right and whose layout TAG is wrong.
+# recipe in docs/obs-macos.md) whose channel ORDER is right and whose layout TAG is wrong.
 # This script concatenates the tracks in container order (OBS track order is
 # preserved in the file) and replaces the surround tag:
 #   - default: a PCM master (.mov, video stream copied). It carries the same
