@@ -53,6 +53,13 @@ export const SCENARIOS = [
         holes: (fx) => [span(fx, 5)],
     },
     {
+        name: 'lost-then-late',
+        what: 'segment 5 never answers and segment 6 arrives 2 s before it plays: only segment 5 may be lost',
+        runS: 20,
+        plan: (fx) => only({ 5: () => ({ hang: true }), 6: () => ({ ms: (fx.segs[5].t + 0.5 - 2) * 1000 }) })(),
+        holes: (fx) => [span(fx, 5)],
+    },
+    {
         name: 'damaged-segment',
         what: 'segment 5 arrives as garbage every time: its 2 s are lost, and nothing else may be',
         runS: 20,
