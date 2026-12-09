@@ -61,8 +61,8 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
     const limitFor = (reason) => reason === 'loop' ? (sc.wrapLimitS != null ? sc.wrapLimitS : 0.5)
         : reason === 'seek' ? (sc.seekLimitS != null ? sc.seekLimitS : 1.5)
         : (sc.startLimitS != null ? sc.startLimitS : 1.5);
-    const holes = (sc.holes ? sc.holes(fx) : []).map(h => [h[0] - 0.05, h[1] + SETTLE_S]);
-    const inHole = (mS) => holes.some(h => mS >= h[0] && mS < h[1]);
+    const holes = (sc.holes ? sc.holes(fx) : []).map(h => [h[0] - 0.05, h[1] + SETTLE_S, h[2] != null ? h[2] : Infinity]);
+    const inHole = (mS, ctxS) => holes.some(h => mS >= h[0] && mS < h[1] && ctxS < h[2]);
 
     const problems = [];
     const firstSound = new Map();   // span index -> seconds after it began
@@ -127,7 +127,7 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
             const fs0 = firstSound.has(si) ? firstSound.get(si) : null;
             if (label === 'silent' && fs0 === null && since <= lim) { flush(); continue; }
             if (fs0 !== null && since <= fs0 + SETTLE_S && fs0 <= lim) { flush(); continue; }
-            if (inHole(mS)) { flush(); continue; }
+            if (inHole(mS, a)) { flush(); continue; }
         }
         note(label, a, b, mS, detail);
     }

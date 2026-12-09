@@ -229,6 +229,7 @@ async function runScenario(sc, fx, Feed, Backend, lib, opts) {
     console.warn = (...a) => feedLog.push(stamp() + 'WARN ' + a.join(' '));
     console.debug = () => { };
     let feed = null;
+    let degradedAt = null;
     try {
         const ctx = new SimAudioContext(clock, SR);
         if (opts.log) ctx.trace = (line) => feedLog.push(stamp() + 'sim: ' + line);
@@ -287,7 +288,7 @@ async function runScenario(sc, fx, Feed, Backend, lib, opts) {
             selfFetchAudio: !sc.native,
             renderReady: true,
             onReady: () => feed.connectTo(ctx.destination),
-            onDegrade: (reason) => feedLog.push('DEGRADED ' + reason),
+            onDegrade: (reason) => { degradedAt = clock.now / 1000; feedLog.push(stamp() + 'DEGRADED ' + reason); },
         });
         if (opts.log) {
             // name the caller of every flush, so a cut in the sound can be traced
@@ -331,7 +332,15 @@ async function runScenario(sc, fx, Feed, Backend, lib, opts) {
         await clock.runUntil(endMs);
         const counters = feed.stats().counters;
         const out = ctx.render(sc.runS, CHS);
-        const verdict = judge({ sc, fx, el, out, sr: SR, playAtMs: playAt, endMs });
+        let verdict;
+        if (sc.degradeWithinS != null) {
+            // nothing can be decoded: the test is the hand-over, not the sound
+            const since = degradedAt === null ? null : degradedAt - playAt / 1000;
+            const ok = since !== null && since <= sc.degradeWithinS;
+            verdict = { pass: ok, problems: ok ? [] : [since === null ? 'the feed never handed over to the element audio'
+                : 'the feed handed over ' + since.toFixed(2) + ' s after the play, later than ' + sc.degradeWithinS + ' s'],
+                expected: out, summary: since === null ? 'never handed over' : 'handed over ' + since.toFixed(2) + ' s after the play' };
+        } else verdict = judge({ sc, fx, el, out, sr: SR, playAtMs: playAt, endMs });
         if (opts.wav) writeWav(path.join(opts.wav, sc.name + '.wav'), [out[0], verdict.expected[0]], SR);
         return { verdict, counters, feedLog, fetchLog };
     } finally {
@@ -356,7 +365,7 @@ async function main() {
     const fixtures = {};
     const chosen = SCENARIOS.filter(s => !o.filter || o.filter.test(s.name));
     if (!chosen.length) { console.error('no scenario matches'); process.exit(2); }
-    let failed = 0;
+    let failed = 0, open = 0;
     console.log('feed: ' + (o.rev ? 'hoast360@' + o.rev : 'working tree') + ', ' + chosen.length + ' scenarios\n');
     for (const sc of chosen) {
         const mode = sc.addressing || 'timeline';
@@ -364,11 +373,13 @@ async function main() {
         const t0 = Date.now();
         const r = await runScenario(sc, fixtures[mode], Feed, Backend, lib, o);
         const v = r.verdict;
-        if (!v.pass) failed++;
-        console.log((v.pass ? 'PASS ' : 'FAIL ') + sc.name.padEnd(28) + ' ' + v.summary
+        if (!v.pass && sc.open) open++;
+        else if (!v.pass) failed++;
+        console.log((v.pass ? 'PASS ' : sc.open ? 'OPEN ' : 'FAIL ') + sc.name.padEnd(28) + ' ' + v.summary
             + '  [' + ((Date.now() - t0) / 1000).toFixed(1) + ' s]');
         if (!v.pass || o.verbose) {
             console.log('     ' + sc.what);
+            if (sc.open) console.log('     open: ' + sc.open);
             for (const p of v.problems.slice(0, 8)) console.log('     - ' + p);
             if (v.problems.length > 8) console.log('     - ... ' + (v.problems.length - 8) + ' more');
             const c = r.counters;
@@ -379,7 +390,8 @@ async function main() {
             for (const l of (o.log ? r.feedLog : notable.slice(0, 4))) console.log('     log: ' + (o.log ? l : l.slice(0, 160)));
         }
     }
-    console.log('\n' + (chosen.length - failed) + ' of ' + chosen.length + ' passed');
+    console.log('\n' + (chosen.length - failed - open) + ' of ' + chosen.length + ' passed'
+        + (open ? ', ' + open + ' open (not decided, not counted as failed)' : ''));
     if (o.rev) fs.rmSync(dir, { recursive: true, force: true });
     process.exit(failed ? 1 : 0);
 }

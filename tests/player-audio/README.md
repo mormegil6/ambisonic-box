@@ -35,13 +35,17 @@ The output is cut into 10 ms windows. A window passes when every sample in it is
 Some silence is allowed, and nothing else is:
 
 - after the picture starts (1.5 s unless a scenario says otherwise), after a seek (1.5 s) and after a loop comes round (0.5 s), and then 0.3 s for the fade-in once sound starts;
-- inside a span a scenario declares lost, such as a segment that never arrives, plus 0.3 s after it. Even there, **loud** is a failure.
+- inside a span a scenario declares lost, such as a segment that never arrives, plus 0.3 s after it. A span can be limited to the first pass, for a segment that is damaged only the first time it is fetched. Even there, **loud** is a failure.
 
 When the picture stops, the sound must stop within 0.12 s. Every start, seek and loop must produce sound within its limit.
 
+Where nothing can be decoded at all, the sound is not judged. The run checks instead that the feed hands the sound over to the media element within the scenario's limit, as it must when the decoder is broken.
+
+A scenario can be marked open: a question about how the player should behave that is not decided yet. It runs and its verdict is printed as OPEN, but it does not make the suite fail.
+
 ## The scenarios
 
-Listed with what each one does in [scenarios.mjs](scenarios.mjs). They cover late segments that still arrive in time, a failed request retried, a segment that never arrives, a damaged segment, a slow device, seeks forwards and back, pause and resume, a looping clip, joining mid-stream, an unreliable network, both addressing modes, and the Chromium route (dash.js loads the audio, the platform decodes it) beside the Safari route (the feed fetches the audio itself and decodes it in WASM). A new failure seen in the field should become a scenario here before it is fixed.
+Listed with what each one does in [scenarios.mjs](scenarios.mjs). They cover late segments that still arrive in time, a failed request retried, segments that never arrive or arrive too late, damaged segments (always, or only on the first fetch), a decoder that cannot decode anything, a slow device, seeks forwards and back, pause and resume, a looping clip, joining mid-stream, an unreliable network, both addressing modes, and the Chromium route (dash.js loads the audio, the platform decodes it) beside the Safari route (the feed fetches the audio itself and decodes it in WASM). A new failure seen in the field should become a scenario here before it is fixed.
 
 ## What it cannot see
 

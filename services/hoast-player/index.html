@@ -436,7 +436,7 @@
          workflow fails when the key is not the hash of the committed bundle.
          The WASM Opus decoder beside the bundle needs no key of its own: its
          file name carries a hash of its content. -->
-    <script src="/dist/hoast360.bundle.js?v=a362f583"></script>
+    <script src="/dist/hoast360.bundle.js?v=f300708f"></script>
     <script>
         var hoast360 = new HOAST360();
         // The player is a window onto the sphere, not onto the frame, so its
@@ -1208,9 +1208,14 @@
       // covers both). brand.json's vodDownloads overrides this wholesale.
       var VOD_RELEASE = 'https://github.com/mormegil6/ambisonic-box/releases/download/vod-clips';
       var VOD_RELEASE_PAGE = 'https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips';
+      // The download attribute marks a link that downloads instead of
+      // leaving, which the player reads to keep the sound playing (it fades
+      // the sound for a link that leaves). Browsers ignore it for its own
+      // purpose on a link to another site; GitHub's attachment header makes
+      // these download anyway.
       var VOD_DL_DEFAULT = '<strong>Download the masters:</strong> '
-        + '<a href="' + VOD_RELEASE + '/directions_8k360_16ch.webm">Directions (WebM)</a> &middot; '
-        + '<a href="' + VOD_RELEASE + '/colortones_8k360_16ch.webm">Colortones (WebM)</a> &middot; '
+        + '<a href="' + VOD_RELEASE + '/directions_8k360_16ch.webm" download>Directions (WebM)</a> &middot; '
+        + '<a href="' + VOD_RELEASE + '/colortones_8k360_16ch.webm" download>Colortones (WebM)</a> &middot; '
         + '<a href="' + VOD_RELEASE_PAGE + '" target="_blank" rel="noopener">all files, captions &amp; test card</a>';
 
       function showVodDownloads() {
