@@ -1,6 +1,6 @@
 # Test clips for the picture projections
 
-One test clip for each value of the `projection` field ([docs/PROJECTION.md](PROJECTION.md)), all showing the same scene, and a 16-channel sound that comes from a ring moving through it. They are on the [vod-clips release](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips), and [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) makes them again (it needs numpy, Pillow, matplotlib and ffmpeg).
+One test clip for each value of the `projection` field ([docs/PROJECTION.md](PROJECTION.md)), all showing the same scene, and a 16-channel sound that comes from a ring moving through it. They are on the [vod-clips release](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips), and [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) makes them again (it needs numpy, Pillow, matplotlib and ffmpeg). The on-demand page plays each picture with this sound, as the four projection clips in [docs/VOD.md](VOD.md#the-projection-clips).
 
 | File | What it is | Use |
 |---|---|---|

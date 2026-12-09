@@ -2,7 +2,10 @@
 # Encode a VOD master (video + 16-ch audio) into an 8-rung AV1 ABR ladder plus a
 # single 16-channel Opus audio rendition, ready for scripts/package-vod-dash.sh.
 #
-# All rungs are 2:1 equirectangular. GOP = 2 s so the DASH packager
+# The rungs keep the master's shape, which is 2:1 (a flat 360 sphere, or a
+# 180 3D picture with the two eyes side by side) or square (a 360 3D picture
+# with the eyes one above the other, or a flat 180 picture); any other shape is
+# refused. No rung is larger than the master. GOP = 2 s so the DASH packager
 # cuts segments on keyframes. Audio is 16-ch Opus (mapping_family 255), NEVER
 # downmixed.
 #
@@ -111,7 +114,36 @@ encode_rung () {   # W H preset outfile errfile
     "${LOOP_OUT[@]}" "$4" 2>"$5"
 }
 
-rungs=("7680 3840" "5760 2880" "3840 1920" "2880 1440" "1920 960" "1440 720" "1080 540" "720 360")
+# THE RUNGS FOLLOW THE MASTER'S SHAPE. A 2:1 master gets the 2:1 widths below,
+# a square one the square widths, each list capped by codec: H.264 stops at
+# 3840x1920 and at 2880x2880, which have the same number of macroblocks as the
+# 3840x2160 that phone decoders take. The top rung is the master's own width
+# when that is below the cap, and the next rungs are the listed ones more than
+# 10 % smaller, so a 4096-wide master does not also get a near-copy at 3840.
+# The 8K masters of directions and colortones get exactly the ladder they
+# always had.
+IFS=x read -r SRC_W SRC_H <<EOF
+$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0:s=x "$SRC")
+EOF
+if [ "$SRC_W" -eq $(( SRC_H * 2 )) ]; then
+  SHAPE=2; av1_widths="7680 5760 3840 2880 1920 1440 1080 720"; h264_widths="3840 2880 1920 1440 1080 720"
+elif [ "$SRC_W" -eq "$SRC_H" ]; then
+  SHAPE=1; av1_widths="4096 2880 2048 1440 1024 720 512 360"; h264_widths="2880 2048 1440 1024 720 512"
+else
+  echo "master is ${SRC_W}x${SRC_H}: only 2:1 and square pictures are supported" >&2; exit 1
+fi
+echo "master ${SRC_W}x${SRC_H}"
+ladder () {   # the widths for one codec -> "W H" lines, largest first
+  top=$1; [ "$SRC_W" -lt "$top" ] && top=$SRC_W
+  echo "$top $(( top / SHAPE ))"
+  for w in $2; do
+    [ $(( w * 10 )) -lt $(( top * 9 )) ] && echo "$w $(( w / SHAPE ))"
+  done
+  return 0
+}
+rungs=(); while read -r r; do rungs+=("$r"); done <<EOF
+$(ladder "${av1_widths%% *}" "$av1_widths")
+EOF
 err=$(mktemp); trap 'rm -f "$err"' EXIT
 
 if [ "$CODEC" = "h264" ]; then
@@ -119,7 +151,9 @@ if [ "$CODEC" = "h264" ]; then
   # one directory and one package run: the packager keys AdaptationSets off the
   # codec it finds, and the manifest post-step keys selectionPriority off these
   # names.
-  h_rungs=("3840 1920" "2880 1440" "1920 960" "1440 720" "1080 540" "720 360")
+  h_rungs=(); while read -r r; do h_rungs+=("$r"); done <<EOF
+$(ladder "${h264_widths%% *}" "$h264_widths")
+EOF
   n=${#h_rungs[@]}
   fc="[0:v]split=${n}"; i=0
   for r in "${h_rungs[@]}"; do fc="${fc}[s$i]"; i=$((i+1)); done

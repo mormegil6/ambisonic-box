@@ -1,6 +1,6 @@
 # On-demand VOD clips
 
-Opt-in. The stack's purpose is live streaming; this page is everything about the on-demand side. The two published clips are linked from the README's [See it working](../README.md#see-it-working).
+Opt-in. The stack's purpose is live streaming; this page is everything about the on-demand side. The published clips are linked from the README's [See it working](../README.md#see-it-working).
 
 ## Enabling it
 
@@ -8,9 +8,9 @@ Opt-in. The stack's purpose is live streaming; this page is everything about the
 
 When enabled, the player serves on-demand reference clips at `/vod/` (`/vod/?clip=<name>`). Delivery location is a `brand.json` choice: `vodBase` empty or absent serves the clips from this host's `/vod-dash/` route; setting it to a URL serves them from an external host that mirrors the `vod-dash/` tree (see [Serving VOD from object storage](#optional-serving-vod-from-object-storage) below for the CORS requirements). The player reads the key at clip start, so switching needs no rebuild.
 
-**Enabling it is not sufficient on a fresh clone.** `VOD_ENABLED=1` makes `loop-source` fetch the two masters from the pinned `vod-clips` release (once, about 185 MB, in the background, SHA-256 verified against pinned hashes, and fail-soft: network trouble costs only the on-demand masters, never the demo loop), but the release carries the masters, the 8K test card and the caption sidecars, not the packaged DASH tree, and `content/vod/dash/` is gitignored. Nothing serves a clip until that tree exists. Produce it with `scripts/encode-vod-ladder.sh` followed by `scripts/package-vod-dash.sh`, or set `vodBase` in `brand.json` to a host that already mirrors it. Skip both and `/vod/` still loads, because the page and the player initialise fine; every segment request then 404s against an empty directory, which reads as a broken player rather than as missing input.
+**Enabling it is not sufficient on a fresh clone.** `VOD_ENABLED=1` makes `loop-source` fetch the two masters from the pinned `vod-clips` release (once, about 185 MB, in the background, SHA-256 verified against pinned hashes, and fail-soft: network trouble costs only the on-demand masters, never the demo loop), but the release carries the masters, the 8K test card and the caption sidecars, not the packaged DASH tree, and `content/vod/dash/` is gitignored. Nothing serves a clip until that tree exists. Produce it with `scripts/encode-vod-ladder.sh` followed by `scripts/package-vod-dash.sh`, or set `vodBase` in `brand.json` to a host that already mirrors it. The fetch does not take the projection clips' sources; [The projection clips](#the-projection-clips) below says how to build those. Skip both and `/vod/` still loads, because the page and the player initialise fine; every segment request then 404s against an empty directory, which reads as a broken player rather than as missing input.
 
-## The two clips
+## Directions and colortones
 
 Two are published as [release assets](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips) - no media is committed here, only the generators and the player wiring: **`directions`**, a 360 orientation test, and **`colortones`**, a colour-and-tone A/V-sync pattern generated in full by [`scripts/make-colortones.sh`](../scripts/make-colortones.sh).
 
@@ -18,9 +18,15 @@ Two are published as [release assets](https://github.com/mormegil6/ambisonic-box
 
 Put the masters in `content/vod/masters/` (gitignored); [`scripts/encode-vod-ladder.sh`](../scripts/encode-vod-ladder.sh) builds the resolution ladder and [`scripts/package-vod-dash.sh`](../scripts/package-vod-dash.sh) packages it into combined-MPD DASH under `content/vod/dash/<clip>/`, served at `/vod-dash/`.
 
+## The projection clips
+
+Four more clips show one scene in each of the four picture projections a sender can declare ([docs/PROJECTION.md](PROJECTION.md)): `projection-360-2d`, `projection-360-3d`, `projection-180-2d` and `projection-180-3d`. The scene is the one in the projection test clips ([docs/PROJECTION-TEST-CLIPS.md](PROJECTION-TEST-CLIPS.md)): a grid every 15°, spheres at 1, 2 and 4 m that only 3D tells apart in depth, and a 16-channel sound that follows a yellow ring and then a cyan one. Each clip declares its projection in the player's `CLIPS` table, so the page plays it as that picture with no `?projection=` in the address.
+
+[`scripts/make-projection-vod.sh`](../scripts/make-projection-vod.sh) builds all four from the test clips, which are on the same release (the four `*_video-only.mp4` files and `projection-audio_16ch_follows-the-ring.wav`): it puts each picture and the sound in one master, loops it to 2 min, encodes both ladders and packages the clip under `content/vod/dash/projection-<value>/`. Download those five files into `content/vod/masters/` first, or point it at another folder with `--in`.
+
 ## Two codecs, one manifest
 
-Each clip carries two video ladders: AV1 up to 7680x3840, and H.264 up to 3840x1920. Run the encoder twice, once with its default and once with `CODEC=h264`, then package the directory as a whole; the packager finds both and Shaka puts them in separate AdaptationSets because their codecs differ.
+Each clip carries two video ladders: AV1 up to 7680x3840, and H.264 up to 3840x1920. The rungs keep the master's shape and are never larger than the master, so a square master (360° 3D, flat 180°) gets square rungs, H.264 stopping at 2880x2880, which has as many macroblocks as the 3840x2160 a phone decodes. Run the encoder twice, once with its default and once with `CODEC=h264`, then package the directory as a whole; the packager finds both and Shaka puts them in separate AdaptationSets because their codecs differ.
 
 The second ladder exists because no iPhone before the A17 Pro decodes AV1, and dash.js removes an AdaptationSet whose codec the device cannot handle. With AV1 alone those devices get a manifest with no video track at all: a player that loads, reports nothing wrong, and shows nothing. H.264 stops at 3840x1920 because phone decoders do.
 
@@ -86,7 +92,7 @@ The player side-loads these as native `<track>` elements rather than reading a D
 
 ## A clip that is not a flat 360°
 
-Both shipped clips are flat full spheres, which is what the player assumes. For a 3D clip or one made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`:
+Directions and colortones are flat full spheres, which is what the player assumes. For a 3D clip or one made with a 180° camera, say so in the same `CLIPS` table, with one more field beside `captions`, as the four projection clips do:
 
 ```js
 projection: '180-3d'   // or '180-2d' for a single square picture, '360-3d' for a 3D full sphere
@@ -113,6 +119,6 @@ To do the same: upload `content/vod/dash/` to a bucket under a `vod-dash/` prefi
 
 ## Licence
 
-The clips and everything shipped beside them are released under **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**: the 8K 360 test card, the caption sidecars, `colortones` (fully generated, no external material), and the parts of `directions` that are the author's own work - the spoken direction reads (his own voice, recorded for this project) and the energy-visualisation overlay. Use them, alter them, redistribute them, commercially or not, as long as you credit the source. That is deliberately more permissive than the repository's own Apache 2.0 code licence, because a reference clip is only useful if people can actually put it in front of a decoder without reading a lawyer first.
+The clips and everything shipped beside them are released under **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)**: the 8K 360 test card, the caption sidecars, `colortones` and the projection clips (fully generated, no external material), and the parts of `directions` that are the author's own work - the spoken direction reads (his own voice, recorded for this project) and the energy-visualisation overlay. Use them, alter them, redistribute them, commercially or not, as long as you credit the source. That is deliberately more permissive than the repository's own Apache 2.0 code licence, because a reference clip is only useful if people can actually put it in front of a decoder without reading a lawyer first.
 
 One exception, which the CC BY 4.0 grant above does **not** cover: the music bed inside the `directions` clip derives, byte for byte at source, from Earshot's GPL-2.0 test asset [`tester/resources/16chambixloop.wav`](https://github.com/EnvelopSound/Earshot/blob/master/tester/resources/16chambixloop.wav). This project does not redistribute the raw bed: `scripts/make-directions-clip.sh SOURCE.mov fetch` pulls it from Earshot directly, pinned by commit and verified by sha256 - the same hash Earshot's own LFS pointer records for it. The finished clip embeds it in the mix, so that one component remains under Earshot's terms rather than ours.

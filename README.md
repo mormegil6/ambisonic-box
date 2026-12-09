@@ -16,7 +16,7 @@ Containerised toolchain for live streaming 360 video with Higher-Order Ambisonic
 
 ## See it working
 
-The [live demo](https://stream.bmroz.eu/) plays whatever is on air, and two on-demand reference clips are published beside it: [`directions`](https://stream.bmroz.eu/vod/?clip=directions), a 360 orientation test with spoken direction reads panned in third-order Ambisonics, and [`colortones`](https://stream.bmroz.eu/vod/?clip=colortones), a colour-and-tone A/V-sync pattern. On your own box the on-demand page is off by default; [docs/VOD.md](docs/VOD.md) says how to turn it on and package the clips.
+The [live demo](https://stream.bmroz.eu/) plays whatever is on air, and two on-demand reference clips are published beside it: [`directions`](https://stream.bmroz.eu/vod/?clip=directions), a 360 orientation test with spoken direction reads panned in third-order Ambisonics, and [`colortones`](https://stream.bmroz.eu/vod/?clip=colortones), a colour-and-tone A/V-sync pattern. Four more show one scene in each picture projection a sender can declare: [360°](https://stream.bmroz.eu/vod/?clip=projection-360-2d), [360° 3D](https://stream.bmroz.eu/vod/?clip=projection-360-3d), [180°](https://stream.bmroz.eu/vod/?clip=projection-180-2d) and [180° 3D](https://stream.bmroz.eu/vod/?clip=projection-180-3d). On your own box the on-demand page is off by default; [docs/VOD.md](docs/VOD.md) says how to turn it on and package the clips.
 
 <div align="center"> <img src="docs/images/directions-energy-frame.png" width="70%" alt="A frame of the directions reference clip: the equirectangular 360 test card with a bright energy-visualisation glow sitting over the wall labelled RIGHT, at the moment the word right is spoken"> </div>
 
@@ -207,7 +207,7 @@ Compose files, service configs and scripts in this repository: **Apache 2.0**. T
 
 | Component | License |
 |---|---|
-| **Reference clips and media** shipped as [release assets](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips): the `directions` and `colortones` clips, the 8K 360 test card, and the caption sidecars | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** - reuse, remix and redistribute freely, including commercially, with attribution (one disclosed exception in [docs/VOD.md](docs/VOD.md#licence)) |
+| **Reference clips and media** shipped as [release assets](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips): the `directions` and `colortones` clips, the projection test clips, the 8K 360 test card, and the caption sidecars | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** - reuse, remix and redistribute freely, including commercially, with attribution (one disclosed exception in [docs/VOD.md](docs/VOD.md#licence)) |
 | [HOAST360](https://github.com/mormegil6/hoast360) (patched fork, git submodule) | GPL-3.0-or-later |
 | [Envelop Earshot](https://github.com/EnvelopSound/Earshot) (submodule at `services/earshot/src`, tracking [a fork](https://github.com/mormegil6/Earshot)) | GPL-2.0 |
 | FFmpeg 7.1 (the release source with a one-line DASH muxer patch, built inside the `earshot` image) | GPL v3 (built with `--enable-gpl --enable-version3`). The default build (`ENABLE_NONFREE=0`) is redistributable; only an explicit `ENABLE_NONFREE=1` build carries the non-redistributable `--enable-nonfree` stamp (the switch is in [`.env.example`](.env.example)) |

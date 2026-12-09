@@ -285,6 +285,10 @@
       <div class="tabs" id="clipTabs" hidden>
         <a data-clip="directions" href="/vod/?clip=directions">Directions</a>
         <a data-clip="colortones" href="/vod/?clip=colortones">Colortones (A/V sync)</a>
+        <a data-clip="projection-360-2d" href="/vod/?clip=projection-360-2d">360&deg;</a>
+        <a data-clip="projection-360-3d" href="/vod/?clip=projection-360-3d">360&deg; 3D</a>
+        <a data-clip="projection-180-2d" href="/vod/?clip=projection-180-2d">180&deg;</a>
+        <a data-clip="projection-180-3d" href="/vod/?clip=projection-180-3d">180&deg; 3D</a>
       </div>
       <p class="clip-detail" id="clipDetail" hidden></p>
       <p class="clip-meta" id="clipMeta" hidden></p>
@@ -1261,6 +1265,34 @@
             { src: '/vod-dash/colortones/captions_en.vtt', lang: 'en', label: 'English' },
             { src: '/vod-dash/colortones/captions_pl.vtt', lang: 'pl', label: 'Polski' }
           ]
+        },
+        'projection-360-2d': {
+          title: "Projection test: 360°",
+          desc: "One scene in all four projections, here as a flat 360° picture, with a sound that follows a ring.",
+          detail: "A grid every 15° with direction labels, and spheres at 1, 2 and 4 m that look the same size to one eye, so only 3D shows which is nearest. Noise bursts follow the yellow ring along the horizon for 12 s, then come from the cyan ring 60° above the front.",
+          meta: "4096×2048 · AV1 · 16-channel Opus (3rd-order Ambisonics, ACN/SN3D) · 2 min loop",
+          projection: '360-2d'
+        },
+        'projection-360-3d': {
+          title: "Projection test: 360° 3D",
+          desc: "One scene in all four projections, here as a 360° picture in 3D, left eye on top, with a sound that follows a ring.",
+          detail: "A grid every 15° with direction labels, and spheres at 1, 2 and 4 m that look the same size to one eye, so only 3D shows which is nearest. Noise bursts follow the yellow ring along the horizon for 12 s, then come from the cyan ring 60° above the front. On a flat screen you see the left eye's picture; in a headset each eye gets its own.",
+          meta: "4096×4096 · AV1 · 16-channel Opus (3rd-order Ambisonics, ACN/SN3D) · 2 min loop",
+          projection: '360-3d'
+        },
+        'projection-180-2d': {
+          title: "Projection test: 180°",
+          desc: "One scene in all four projections, here as a flat 180° picture of the front half sphere, with a sound that follows a ring.",
+          detail: "A grid every 15° with direction labels, and spheres at 1, 2 and 4 m that look the same size to one eye, so only 3D shows which is nearest. Noise bursts follow the yellow ring along the horizon for 12 s, then come from the cyan ring 60° above the front.",
+          meta: "2048×2048 · AV1 · 16-channel Opus (3rd-order Ambisonics, ACN/SN3D) · 2 min loop",
+          projection: '180-2d'
+        },
+        'projection-180-3d': {
+          title: "Projection test: 180° 3D",
+          desc: "One scene in all four projections, here as a 180° picture in 3D, left and right eye side by side, with a sound that follows a ring.",
+          detail: "A grid every 15° with direction labels, and spheres at 1, 2 and 4 m that look the same size to one eye, so only 3D shows which is nearest. Noise bursts follow the yellow ring along the horizon for 12 s, then come from the cyan ring 60° above the front. On a flat screen you see the left eye's picture; in a headset each eye gets its own.",
+          meta: "4096×2048 · AV1 · 16-channel Opus (3rd-order Ambisonics, ACN/SN3D) · 2 min loop",
+          projection: '180-3d'
         }
       };
       var vodLoopOn = true;
