@@ -298,6 +298,12 @@ async function runScenario(sc, fx, Feed, Backend, lib, opts) {
                 return flush.call(this, fadeS);
             };
             console.debug = (...a) => feedLog.push(stamp() + a.join(' '));
+            const decodeChunk = feed._decodeChunk;
+            feed._decodeChunk = function (entry, prev) {
+                feedLog.push(stamp() + 'sim: decode ' + entry.t.toFixed(4) + (prev ? ' after ' + prev.t.toFixed(4) : ' cold')
+                    + ' at media ' + el.currentTime.toFixed(3));
+                return decodeChunk.apply(this, arguments);
+            };
             const pump = feed._pump;
             feed._pump = function () {
                 const who = (new Error().stack.split('\n')[2] || '').trim().replace(/\(.*\//, '(');

@@ -69,11 +69,16 @@ export const SCENARIOS = [
         holes: (fx) => [span(fx, 6)],
     },
     {
+        // The feed starts the sound only with 3.5 s decoded in a row (or
+        // nothing more on its way), because a start that runs dry at once and
+        // re-anchors is audible as a drop, measured in real browsers. So a
+        // late second segment delays the start until it arrives, and then
+        // nothing may be missing.
         name: 'late-second-segment',
-        what: 'segment 2 arrives after it was due: sound must still start on time with segment 1',
+        what: 'segment 2 arrives 5 s after it was asked for: the sound starts when it is in, and nothing after that is lost',
         runS: 14,
+        startLimitS: 4.5,
         plan: only({ 2: () => ({ ms: 5000 }) }),
-        holes: (fx) => [span(fx, 2)],
     },
     {
         name: 'seek-away-and-back',
