@@ -1,6 +1,6 @@
 # Safari and iOS: playing 16-channel Ambisonics without a native decoder
 
-**It works.** Third-order Ambisonics, 16 channels, plays on an iPhone and on macOS Safari from the same DASH stream every other client receives: video, spatial audio, head tracking, fullscreen. No iOS-specific variant, no server-side downmix, no extra lossy generation.
+**It works.** Third-order Ambisonics, 16 channels, plays on an iPhone and on macOS Safari from the same DASH stream every other client receives: video, spatial audio, head tracking, fullscreen. No iOS-specific variant, no server-side downmix, no extra lossy generation. A screen recording from an iPhone Xs is [on YouTube](https://youtu.be/i3sEmUE9XoM).
 
 <table>
   <tr>
