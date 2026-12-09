@@ -364,6 +364,18 @@ jobs:
           fi
           echo "cache key $key matches the bundle"
 
+      - name: the committed player bundle is a production build
+        run: |
+          # npm run build is webpack --mode development: an eval-devtool bundle
+          # about three times the size of the minified one, on the file every
+          # viewer downloads. One went out unnoticed from August to December
+          # 2026, so the mode is a gate now. Build with npm run production-build.
+          if grep -q 'The "eval" devtool has been used' hoast360/dist/hoast360.bundle.js; then
+            echo "::error file=hoast360/dist/hoast360.bundle.js::the committed bundle is a development build; rebuild it with npm run production-build in hoast360/"
+            exit 1
+          fi
+          echo "the bundle is a production build ($(wc -c < hoast360/dist/hoast360.bundle.js) bytes)"
+
   version-agrees:
     name: version metadata agrees
     runs-on: ubuntu-latest
