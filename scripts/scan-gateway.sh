@@ -25,7 +25,7 @@ RUN="${*:-}"          # optional prefix, e.g. "ssh box"
 # Tags are not safe here: in March 2026 Docker Hub's aquasec/trivy `latest`
 # served the malicious 0.69.4, and 0.69.5 and 0.69.6 were pushed there for
 # about ten hours, while images referenced by digest were unaffected (advisory
-# GHSA-69fq-xp46-6x23, which names 0.69.2 and 0.69.3 as the safe releases).
+# GHSA-69fq-xp46-6x23).
 # The vulnerability database is downloaded separately at run time, so an older
 # scanner still reports current CVEs for as long as the database schema it
 # reads (version 2) is published.
@@ -35,9 +35,15 @@ RUN="${*:-}"          # optional prefix, e.g. "ssh box"
 # ghcr.io/aquasecurity/trivy:<version> gives the same digest, verify that image
 # with `cosign verify` as the advisory's "How to Verify" section shows, and
 # change both lines together. TRIVY_VERSION is only printed; the digest alone
-# selects the image.
-TRIVY_VERSION=0.69.3
-TRIVY_DIGEST=sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+# selects the image. Keep it on the release TRIVY_VERSION names in
+# .github/workflows/security.yml, so CI and this script report alike.
+# 0.77.0 was checked on 2026-12-10: the same digest on Docker Hub and GHCR,
+# and on both registries `cosign verify` accepted signatures whose certificate
+# names aquasecurity/trivy's own release workflow at refs/tags/v0.77.0
+#   --certificate-identity-regexp '^https://github\.com/aquasecurity/trivy/\.github/workflows/[^@]+@refs/tags/v0\.77\.0$'
+#   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+TRIVY_VERSION=0.77.0
+TRIVY_DIGEST=sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
 TRIVY_IMAGE="aquasec/trivy@$TRIVY_DIGEST"
 
 d() { if [ -n "$RUN" ]; then $RUN "$@"; else sh -c "$*"; fi; }
@@ -61,11 +67,16 @@ d() { if [ -n "$RUN" ]; then $RUN "$@"; else sh -c "$*"; fi; }
 # disk is finite. Keep it comfortably ABOVE one DB: set it to 800 and the guard
 # fires on every single run, wiping the cache it exists to protect.
 d "mkdir -p $CACHE"
-# Run as the invoking UID but with docker's GID, not the user's. --user alone
-# drops the supplementary groups, so the container loses access to a socket that
-# is root:docker 0660 and every scan dies on "permission denied ... docker.sock".
-# Falls back to the user's own gid where there is no docker group (Docker Desktop).
-DGID=$(d "getent group docker 2>/dev/null | cut -d: -f3" || true)
+# Run as the invoking UID but with the socket's GID, not the user's. --user
+# alone drops the supplementary groups, so the container loses access to a
+# socket that is root:docker 0660 and every scan dies on "permission denied ...
+# docker.sock". The GID is read from the socket as a container sees it, because
+# that is the file the scanner opens: on a Linux host it is the docker group
+# (983 on the box), while Docker Desktop's socket shows up inside a container as
+# root:root, so neither the host's docker group nor the user's own gid (the old
+# fallback here, which failed every scan on macOS) would open it.
+DGID=$(d "docker run --rm --entrypoint stat -v /var/run/docker.sock:/s $TRIVY_IMAGE -c %g /s" 2>/dev/null || true)
+case "$DGID" in ''|*[!0-9]*) DGID=$(d "getent group docker 2>/dev/null | cut -d: -f3" || true) ;; esac
 [ -n "$DGID" ] || DGID=$(d "id -g")
 CACHE_MB=$(d "du -sm $CACHE 2>/dev/null | cut -f1" || echo 0)
 case "$CACHE_MB" in ''|*[!0-9]*) CACHE_MB=0 ;; esac
