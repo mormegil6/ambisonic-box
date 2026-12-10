@@ -529,14 +529,17 @@ def probe_audio_tracks(head):
     resolved. ffprobe reads the same bytes the child would, from a pipe, so a
     partial final packet is harmless.
 
-    rows > 0 with tracks == 0 is the signature of a MID-STREAM join: quad and
-    hexadecagonal AAC have no standard ADTS channel_configuration, so the
-    channel count lives only in the PCE at the very head of the stream. A
-    caller that reconnects without restarting its encoder never resends it,
-    and its audio is genuinely undecodable from that point on - not merely
-    unprobeable (verified offline 2026-08-09: mid-stream slices of the same
-    mux probe as 4 rows x 0 ch at 1 MB and at 4 MB alike, while slices from
-    byte 0 probe as 4x4)."""
+    rows > 0 with tracks == 0 is the signature of a MID-STREAM join on a
+    layout that needs a PCE: quad and hexadecagonal AAC have no standard ADTS
+    channel_configuration, so the channel count lives only in the PCE at the
+    very head of the stream. A caller that reconnects without restarting its
+    encoder never resends it, and its audio is genuinely undecodable from that
+    point on - not merely unprobeable (verified offline 2026-08-09: mid-stream
+    slices of the same mux probe as 4 rows x 0 ch at 1 MB and at 4 MB alike,
+    while slices from byte 0 probe as 4x4). OBS tags its tracks 4.0, a
+    standard configuration stated in every ADTS header, so a mid-stream join
+    on OBS's own tracks probes and decodes normally (measured with FFmpeg 7.1,
+    2026-12-10: a 4.0 slice from mid-file probes as 4 ch, a quad one as 0)."""
     try:
         r = subprocess.run(
             ["ffprobe", "-v", "error", "-f", "mpegts", "-select_streams", "a",
@@ -767,10 +770,10 @@ class Gateway:
             # The retry exists for a FRESH head cut short: at contribution
             # bitrates 1 MB is only ~0.4 s and video-dominant muxing can leave
             # the first audio frames (and with them the PCE) still in flight.
-            # It cannot rescue a true MID-STREAM join - a bridge reconnecting
-            # without restarting its encoder - because the PCE the channel
-            # count lives in is only ever at the stream head (see
-            # probe_audio_tracks); there the second probe fails identically
+            # It cannot rescue a true MID-STREAM join on a PCE layout - a
+            # bridge reconnecting without restarting its encoder - because the
+            # PCE the channel count lives in is only ever at the stream head
+            # (see probe_audio_tracks); there the second probe fails identically
             # and the reject below says why. Real encoders (OBS) restart on
             # reconnect and always present a fresh head.
             what = (f"{rows} audio track(s) declared but no channel info"
