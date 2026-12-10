@@ -3,7 +3,7 @@
 // against the stream decoded in one continuous pass. See README.md.
 //
 //   node tests/player-audio/run.mjs                   every scenario
-//   node tests/player-audio/run.mjs late              scenarios whose name matches
+//   node tests/player-audio/run.mjs late              scenarios whose name contains "late"
 //   node tests/player-audio/run.mjs --rev 8f9a085     the feed as of a hoast360 commit
 //   node tests/player-audio/run.mjs --wav DIR         also write what was heard
 //   node tests/player-audio/run.mjs NAME --log        print everything the feed logged, with context time
@@ -37,7 +37,10 @@ function args() {
         else if (a[i] === '-v' || a[i] === '--verbose') o.verbose = true;
         else if (a[i] === '--log') o.log = true;
         else if (a[i].startsWith('-')) { console.error('unknown option ' + a[i]); process.exit(2); }
-        else o.filter = new RegExp(a[i]);
+        // A plain substring, not a RegExp: a pattern built from an argument
+        // is what CodeQL's js/regex-injection rule flags, and no scenario
+        // name needs more than a substring to pick it.
+        else o.filter = a[i];
     }
     return o;
 }
@@ -363,7 +366,7 @@ async function main() {
     const lib = loadDecoderLib();
     if (o.wav) fs.mkdirSync(o.wav, { recursive: true });
     const fixtures = {};
-    const chosen = SCENARIOS.filter(s => !o.filter || o.filter.test(s.name));
+    const chosen = SCENARIOS.filter(s => !o.filter || s.name.includes(o.filter));
     if (!chosen.length) { console.error('no scenario matches'); process.exit(2); }
     let failed = 0, open = 0;
     console.log('feed: ' + (o.rev ? 'hoast360@' + o.rev : 'working tree') + ', ' + chosen.length + ' scenarios\n');

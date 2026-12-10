@@ -4,7 +4,7 @@ Plays the player's audio feed ([SegmentAudioFeed.js](https://github.com/mormegil
 
 ```
 node tests/player-audio/run.mjs                    # every scenario
-node tests/player-audio/run.mjs late               # scenarios whose name matches
+node tests/player-audio/run.mjs late               # scenarios whose name contains "late"
 node tests/player-audio/run.mjs --rev 8f9a085      # the feed as of a hoast360 commit
 node tests/player-audio/run.mjs seek --log         # everything the feed did, with times
 node tests/player-audio/run.mjs --wav /some/dir    # write what was heard and what was expected
