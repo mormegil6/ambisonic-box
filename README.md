@@ -55,7 +55,7 @@ docker compose up -d
 
 On Windows, run `.\setup.cmd` (or double-click it in Explorer) in place of `./scripts/setup.sh`; the other three lines are the same.
 
-Setup writes `.env` with your own publish key and SRT passphrase. They stay in `.env` on your host and reach the containers when they start; they never enter an image. Setup also pins the stack to the pre-built linux/amd64 and linux/arm64 images of a published release, so `docker compose up -d` downloads them instead of compiling anything. To upgrade, set `AMBI_BOX_TAG` in `.env` to the newer release and run `docker compose pull`, then `docker compose up -d`. Setting up without the script is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#setting-up-without-scriptssetupsh).
+Setup writes `.env` with your own publish key and SRT passphrase. They stay in `.env` on your host and reach the containers when they start; they never enter an image. Setup also pins the stack to the pre-built linux/amd64 and linux/arm64 images of a published release, so `docker compose up -d` downloads them instead of compiling anything. To upgrade, move this folder to the newer release as well, because the compose files and the settings they pass to the containers come from here, not from the images: `git fetch --tags --force` and `git checkout <release>` (for example `v1.5.3`; `--force` lets a clone older than July 2026 replace two tags that were rewritten then). Then set `AMBI_BOX_TAG` in `.env` to the same release and run `docker compose pull`, then `docker compose up -d`. Setting up without the script is in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#setting-up-without-scriptssetupsh).
 
 Open <http://localhost:8090>, the dashboard. It links to the other two addresses in its top-right corner:
 

@@ -10,15 +10,15 @@ The fork tracks `EnvelopSound/Earshot`'s `master` directly (real GitHub fork rel
 
 ## What's still genuinely local to the fork
 
-Everything that has no upstream analogue lives directly in the fork's own commit history, with the rationale in the code itself (each patch carries a comment explaining the WHY, often with real measurements) rather than repeated here. As of the fork's `f0923d6`:
+Everything that has no upstream analogue lives directly in the fork's own commit history, with the rationale in the code itself (each patch carries a comment explaining the WHY, often with real measurements) rather than repeated here. As of the fork's `7da3d28`:
 
 | file | what, briefly |
 |---|---|
 | `Dockerfile` | `socat` and the `direct-dash-gate.sh` `COPY` for the SRT direct-DASH listeners, the `rtmp-transcode.sh` `COPY` for the RTMP ingress, the web tools stage built once on the build platform (`FROM --platform=$BUILDPLATFORM`) and copied into every architecture's image, so a cross-build never runs Node under emulation |
-| `nginx-transcoder/nginx.conf` / `nginx-no-ssl.conf` | the RTMP exec line, which hands each published stream to `rtmp-transcode.sh`, and above it the rationale for the silent stereo keep-alive output. The `dashName` field on `/nginxInfo` was also local until it went upstream in [#84](https://github.com/EnvelopSound/Earshot/pull/84) |
-| `nginx-transcoder/rtmp-transcode.sh` | new file: the RTMP ingress's ffmpeg command. It probes the stream's channel count, refuses fewer than four channels (which the guest stall guard turns into "no playable output"), encodes the programme at 96 kb/s per channel (1536k for 16, 384k for 4), and it carries the keep-alive output that gives the live manifest its third AdaptationSet: the `anullsrc` input, the explicit `-map`s, the per-stream `:a:0`/`:a:1` options, `-shortest` and `-c:a:1 ${KEEPALIVE_CODEC} -b:a:1 8k -ac:a:1 2` |
-| `nginx-transcoder/entrypoint.sh` | the SRT direct-DASH listener block (~150 lines: `socat` gate on `:9100` to `:9103`, `JOIN_MAP` derivation, the log-permission workaround) - this deployment's owner-SRT route bypasses RTMP entirely, which stock Earshot has no model for at all - and the `KEEPALIVE_CODEC` derivation from `FFMPEG_FLAGS`, exported once so the three exec sites cannot disagree about the keep-alive track's codec |
-| `nginx-transcoder/direct-dash-gate.sh` | new file: the peer-IP admission gate for the two direct-DASH listeners |
+| `nginx-transcoder/nginx.conf` / `nginx-no-ssl.conf` | the RTMP exec line, which hands each published stream to `rtmp-transcode.sh` as `name=$name`, so a publisher's stream name that starts with `<` or `>` can no longer be read as a file redirection, and above it the rationale for the silent stereo keep-alive output. The `dashName` field on `/nginxInfo` was also local until it went upstream in [#84](https://github.com/EnvelopSound/Earshot/pull/84) |
+| `nginx-transcoder/rtmp-transcode.sh` | new file: the RTMP ingress's ffmpeg command. It strips the `name=` prefix, probes the stream's channel count, refuses fewer than four channels (which the guest stall guard turns into "no playable output"), encodes the programme at 96 kb/s per channel (1536k for 16, 384k for 4), and it carries the keep-alive output that gives the live manifest its third AdaptationSet: the `anullsrc` input, the explicit `-map`s, the per-stream `:a:0`/`:a:1` options, `-shortest` and `-c:a:1 ${KEEPALIVE_CODEC} -b:a:1 8k -ac:a:1 2`; and `-utc_timing_url /time`, which names the live manifest's clock (DASH UTCTiming, `http-xsdate`) that the player's nginx answers |
+| `nginx-transcoder/entrypoint.sh` | the SRT direct-DASH listener block (~150 lines: `socat` gate on `:9100` to `:9103`, `JOIN_MAP` derivation, the log-permission workaround) - this deployment's owner-SRT route bypasses RTMP entirely, which stock Earshot has no model for at all - and the `KEEPALIVE_CODEC` derivation from `FFMPEG_FLAGS`, exported once so the three exec sites cannot disagree about the keep-alive track's codec; and the transcoder log's rotation, at start and daily, keeping one previous file, because the log holds publishers' stream names |
+| `nginx-transcoder/direct-dash-gate.sh` | new file: the peer-IP admission gate for the direct-DASH listeners, and their ffmpeg commands, which carry the same `-utc_timing_url /time` |
 | `webtools/src/Webtools.jsx` | `probeDirectStream()` and the `dashName`/`directStream` state pair - the client half of the same direct-DASH detection |
 | `.dockerignore` | new file: an explicit allowlist, because a submodule checkout is the whole repo tree rather than the curated subset a vendored copy had, so the build context has to be narrowed deliberately. It also keeps out a local `webtools/node_modules`, which the allowlist would otherwise copy in ahead of the image's own `yarn` |
 
@@ -36,7 +36,8 @@ The SRT direct-DASH work is not upstreamable on its own terms: it is architectur
 ffmpeg -analyzeduration 10M -i rtmp://127.0.0.1/live/$name \
   -f lavfi -i anullsrc=r=48000:cl=stereo \
   -map 0:v:0 -map 0:a:0 -map 1:a:0 -strict -2 \
-  -c:a:0 libopus -mapping_family:a:0 255 -b:a:0 <rate> -shortest ${FFMPEG_FLAGS} \
+  -c:a:0 libopus -mapping_family:a:0 255 -b:a:0 <rate> -shortest \
+  -utc_timing_url /time ${FFMPEG_FLAGS} \
   -c:a:1 ${KEEPALIVE_CODEC} -b:a:1 8k -ac:a:1 2 \
   -f dash /opt/data/dash/${DASH_NAME}.mpd
 ```

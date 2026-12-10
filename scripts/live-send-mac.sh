@@ -53,7 +53,8 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-set -- "${POSITIONAL[@]}"
+# ${a[@]+"${a[@]}"}: bash 3.2 (macOS) treats an empty array as unset under set -u.
+set -- ${POSITIONAL[@]+"${POSITIONAL[@]}"}
 [ $# -eq 3 ] || { echo "usage: $0 <video-device> <audio-device> rtmp://<host>:1935/owner/<key> [--channels N] [--fps N]" >&2; exit 2; }
 VIDEO_DEV="$1" AUDIO_DEV="$2" PUSH_URL="$3"
 

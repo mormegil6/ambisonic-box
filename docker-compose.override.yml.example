@@ -125,6 +125,15 @@ services:
   #   security_opt:
   #     - no-new-privileges:true
   #   init: true
+  #   # The same bound as every service in docker-compose.yml, whose x-logging
+  #   # anchor cannot be referenced from this file. Leave it out and Docker
+  #   # keeps this container's log, which holds each sender's address, with
+  #   # no limit at all.
+  #   logging:
+  #     driver: json-file
+  #     options:
+  #       max-size: "20m"
+  #       max-file: "5"
   #   depends_on:
   #     rtmp-ingest:
   #       condition: service_healthy

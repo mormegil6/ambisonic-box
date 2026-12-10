@@ -82,6 +82,7 @@ A hand-made `.env` also skips the owner SRT route on UDP 8891; to get that too, 
 | `SRT_ENABLED` | `1` | Binds the guest SRT listener on UDP 8890, which still admits nobody until `GUEST_ENABLED=1`; `0` leaves the port unbound. The owner route on 8891 does not depend on it. |
 | `GUEST_ENABLED` | `0` | The keyless guest test endpoint. Off means the `guest` application does not exist. |
 | `VOD_ENABLED` | `0` | On-demand clips. Off by default: the stack's purpose is live. |
+| `LOG_RETENTION_DAYS` | empty | How many days the host keeps the container logs, which hold viewers' and senders' addresses. Only declares it: the bound itself is the host's (journald with `MaxRetentionSec`, see [`.env.example`](../.env.example)). The Privacy section at the bottom of every player page states the number when it is set, and otherwise says the log is kept until newer entries replace it. |
 
 Two things are deliberately not env-tunable. The programme audio is Opus at 96 kb/s per channel, carrying the channel count that arrives; the rate is set in the Earshot fork's transcode scripts ([services/earshot/README.md](../services/earshot/README.md)). And the live-edge distance: the `earshot` image build patches ffmpeg's DASH muxer to floor `suggestedPresentationDelay` at 30 s (`DASH_SPD_FLOOR` build arg), so players join about 30 s behind the live edge by design. That is the price of gap-free playback of a 16-channel live stream.
 
@@ -95,6 +96,7 @@ Typical contents:
 - mount host CPU-temp and disk paths for the `telemetry` service
 - Telegram tokens (better in `.env`, which is also gitignored)
 - a branded landing page
+- for a public deployment, who runs it, who else its traffic passes through and the supervisory authority, in the `privacy` fields of `brand.json` (see [brand.example.json](../services/hoast-player/brand.example.json)); the Privacy section on every player page shows them beside its built-in text about what the stack records
 - the `srt-gateway-owner` block, if you narrow the owner route's bind or want it on a VPN address only
 
 `scripts/setup.sh` writes a minimal override containing just the owner route, and never overwrites one that already exists.
