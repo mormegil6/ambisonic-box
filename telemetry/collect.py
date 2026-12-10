@@ -3996,8 +3996,10 @@ def serve():
     # shutdown. The 2026-08-09 flood proved the other half matters more - this
     # server forks one thread per connection with no ceiling, and the
     # container's pids_limit is 256, so a fast enough caller turns "slow" into
-    # "telemetry is dead and the alerter with it". request_queue_size lets the
-    # kernel hold a burst as backlog instead of spawning threads for it, and
+    # "telemetry is dead and the alerter with it". request_queue_size bounds
+    # only the listen backlog (64 rather than 5), the connections the accept
+    # loop has not reached yet; it does not bound threads, since the server
+    # accepts and spawns a thread per connection as fast as it can.
     # _gw_rate_ok refuses the repeat offenders before they take a lock.
     class BoundedServer(socketserver.ThreadingTCPServer):
         daemon_threads = True

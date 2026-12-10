@@ -154,10 +154,11 @@ http {
         # arrives over the PUBLIC :1935 port (a real OBS/SRT-relay owner push)
         # and is checked by NAME (OBS's plain Stream Key field) or by ?token=
         # (the srt-gateway owner relay, internal but sharing the same secret
-        # as its RTMP counterpart on purpose). LOOP_SOURCE_KEY only ever arrives
-        # as ?token= from loop-source over the docker-internal network - it
-        # never faces the public internet, so it stays a low-stakes internal
-        # handshake rather than a second public-facing credential:
+        # as its RTMP counterpart on purpose). LOOP_SOURCE_KEY is sent only by
+        # loop-source, as ?token= over the docker-internal network, but it is
+        # checked in this same owner application on the public :1935 port, so
+        # it is a real secret as well, accepted only with the loop's own stream
+        # name, DASH_NAME (see the token check in /auth and entrypoint.sh):
         #   rtmp://<host>:1935/owner/${RTMP_OWNER_KEY}
         #   rtmp://<host>:1935/owner/<anything>?token=${RTMP_OWNER_KEY}
         #   rtmp://<host>:1935/owner/<anything>?token=${LOOP_SOURCE_KEY}   (loop-source only)

@@ -4,7 +4,7 @@
 #
 # Why this exists: stock OBS (macOS verified 2026-07-31, 32.2.1) records
 # discrete multichannel audio PER TRACK from a multichannel Core Audio device
-# with the global layout set to 4.0 (quad; four full-band channels per track,
+# with the global layout set to 4.0 (four full-band channels per track,
 # NEVER an LFE-bearing layout - 7.1 mutes the LFE slot outright, which would
 # erase ambisonic ACN 3) - but it cannot merge its own tracks, and it tags
 # each one with surround semantics. So a 16-channel ambisonic capture arrives
@@ -14,15 +14,15 @@
 # preserved in the file) and replaces the surround tag:
 #   - default: a PCM master (.mov, video stream copied). It carries the same
 #     named layout when one exists (16 -> hexadecagonal, 4 -> quad), because
-#     that is what any later AAC encode of the master needs anyway; other
+#     a later AAC encode of a 16-channel master needs it anyway; other
 #     counts stay as an untagged N-channel layout
 #   - --push:  live-shaped FLV to the ingest, H.264 copied, audio re-encoded
-#     to AAC with the NAMED layout the channel count requires (hexadecagonal
-#     for 16, quad for 4), because a named layout is what makes ffmpeg's AAC
-#     encoder emit the PCE that the RTMP contribution leg needs. Counts with
-#     no AAC-named layout (9, 25) are refused for --push, same rule as the
-#     rest of the stack; 2nd-order sources must be zero-padded to 16 by the
-#     sender.
+#     to AAC with a NAMED layout (hexadecagonal for 16, quad for 4). At 16 it
+#     makes ffmpeg's AAC encoder emit the PCE the RTMP contribution leg needs;
+#     quad gets a PCE too, though 4.0, a standard AAC channel configuration,
+#     would need none. Counts with no AAC-named layout (9, 25) are refused for
+#     --push, same rule as the rest of the stack; 2nd-order sources must be
+#     zero-padded to 16 by the sender.
 #
 # The merge is 1:1 channel mapping only - never a downmix.
 #

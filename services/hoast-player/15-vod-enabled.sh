@@ -8,9 +8,10 @@
 # Enabled:  the real VOD locations (page + packaged DASH) are included.
 # Disabled: explicit 404 stubs. Stubs rather than an empty include: without
 # them /vod-dash/ would fall through to `location /` and serve the mounted
-# files with default MIME types, no Expose-Headers and no Cache-Control. The
-# Live|VOD nav pill is also removed
-# from the served page, so the feature leaves no visible trace.
+# files with no Expose-Headers, no Cache-Control and the stock MIME types for
+# .mpd, .vtt and .webm instead of the ones the real location maps (its .m4s
+# segments get the default type there as well). The Live|VOD nav pill is also
+# removed from the served page, so the feature leaves no visible trace.
 if [ "${VOD_ENABLED:-0}" = "1" ]; then
     cp /etc/nginx/vod-locations.conf.on /etc/nginx/vod-locations.conf
     echo "[hoast-player] VOD enabled (/vod/, /vod-dash/)"

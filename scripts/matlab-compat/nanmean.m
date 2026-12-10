@@ -1,10 +1,12 @@
 function y = nanmean(varargin)
-%NANMEAN Compatibility shim for MATLAB releases that removed nanmean.
+%NANMEAN Compatibility shim for MATLAB without the Statistics and Machine
+%Learning Toolbox.
 %
-%   nanmean was a Statistics and Machine Learning Toolbox function,
-%   deprecated in favour of mean(...,'omitnan') and since removed. The
-%   BAM-Q / GPSMq model (Flessner et al. 2019) predates the removal and
-%   calls it in GPSMq/mreGPSMq/BE/frommat2single_STint_mreGPSMq_binaural_v2.m
+%   nanmean is a Statistics and Machine Learning Toolbox function, marked
+%   not recommended in favour of mean(...,'omitnan') but still shipped with
+%   that toolbox, which the MATLAB installation used here does not have. The
+%   BAM-Q / GPSMq model (Flessner et al. 2019) calls it in
+%   GPSMq/mreGPSMq/BE/frommat2single_STint_mreGPSMq_binaural_v2.m
 %   as nanmean(X,1).
 %
 %   Shimmed rather than installing the toolbox, and rather than editing the

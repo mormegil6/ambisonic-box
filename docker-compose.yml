@@ -71,16 +71,19 @@ services:
       # SRT_DIRECT=0 in .env to fall back to the RTMP republish. Idle
       # listeners cost nothing, hence default 1 here. Design: the deployment repo's docs/srt-direct-dash-design.md.
       - SRT_DIRECT_LISTENERS=${SRT_DIRECT_LISTENERS:-1}
-      # Video codec policy (audio is always 16-ch Opus, hardcoded upstream).
+      # Video codec policy. The programme audio is always Opus at 96 kb/s per
+      # channel (1536k for 16 channels, 384k for 4), chosen per stream upstream
+      # by earshot's rtmp-transcode.sh and direct-dash-gate.sh.
       # Default: video passthrough. This is the configuration the deployment
       # actually runs and the one the thermal numbers were measured on (39 %
       # CPU / 57.7 C on a 2012 quad-core test host). -dash_segment_type mp4
       # is part of that default: the segment container follows the video
       # codec's native container and audio follows video, so a manifest is
-      # never mixed. Under passthrough BOTH tracks are fMP4 .m4s (video/mp4
-      # avc1 plus audio/mp4 opus, i.e. Opus in fMP4, not WebM); the VP9 line
-      # in .env.example pairs with -dash_segment_type webm and both tracks are
-      # WebM there. hoast-player serves either
+      # never mixed. Under passthrough all three tracks are fMP4 .m4s (video/mp4
+      # avc1, the audio/mp4 Opus programme, i.e. Opus in fMP4, not WebM, and
+      # the audio/mp4 AAC silent stereo keep-alive); the VP9 line in
+      # .env.example pairs with -dash_segment_type webm and all three tracks
+      # are WebM there (the keep-alive then Opus). hoast-player serves either
       # (services/hoast-player/nginx.conf) and telemetry globs either.
       # With no -g at this stage the GOP is whatever the contribution encoder
       # sends. -seg_duration 2 is LOAD-BEARING, not tuning: an earlier version

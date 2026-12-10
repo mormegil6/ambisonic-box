@@ -858,7 +858,9 @@
                         startWaiting();
                         if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
                             waitLeft = p.ready_in_s;
-                        // Genuinely stuck: segments should appear within ~15 s of a start.
+                        // Genuinely stuck: segments appear within ~15 s of a start and the
+                        // readiness gate (telemetry's READY_S) waits for ~35 s of timeline,
+                        // so 150 s is far past both.
                         if (Date.now() - waitStartedAt > 150000) {
                             stopWaiting();
                             var msg = document.getElementById('gateErrMsg');
@@ -1167,10 +1169,12 @@
         }
 
         function init() {
-            // Probed in the HOAST360 constructor, before anything is fetched. Acting
-            // on it here rather than inside initialize() is the point: /api/start sits
-            // behind the gate, so a visitor who can never decode the stream would
-            // otherwise ask the server for a real encode and wait 45 s to find out.
+            // The HOAST360 constructor starts the probe but sets opusSupport = true;
+            // the probe's result is assigned only in initialize(), so before that
+            // this check never fires. Acting on it here rather than inside
+            // initialize() is the intent: /api/start sits behind the gate, so a
+            // visitor who can never decode the stream would otherwise ask the
+            // server for a real encode and wait 45 s to find out.
             if (!hoast360.opusSupport) {
                 var msg = document.getElementById('gateErrMsg');
                 if (msg) msg.textContent = 'This browser cannot play the stream. It needs 16-channel Opus over Media Source Extensions, which no browser on iOS or iPadOS provides; they all share WebKit, so switching browsers there will not help. Use Firefox or a Chromium-based browser on desktop or Android.';
@@ -1441,19 +1445,15 @@
       function wireVodLoop() {
         var v = document.querySelector('#hoast360-player video') || document.querySelector('video');
         if (!v) return setTimeout(wireVodLoop, 400);
-        // LOOP THROUGH THE PLAYER, ONCE. This used to set the element's own
-        // loop attribute AND handle 'ended' by seeking to zero, so two
-        // mechanisms raced at the wrap. On a MediaSource-backed element the
-        // element's loop rewinds behind dash.js's back, into a range whose
-        // buffer was evicted long ago (only 6 s is kept behind), while the
-        // handler seeks as well. An iPhone Xs died at the wrap every single
-        // time, at the same second, with everything healthy right up to it:
-        // beacon run zn9ool reported readyState 4, the feed running and 59
-        // segments fetched at 108 s, and the page never sent another report.
+        // The element loops, and the 'ended' handler below rewinds through
+        // video.js (through the element when there is no player) if it ends
+        // anyway; the rewind's seeking/seeked pair is what the audio feed
+        // rebuilds from. An iPhone Xs died at the wrap every single time, with
+        // everything healthy right up to it: beacon run zn9ool reported
+        // readyState 4, the feed running and 59 segments fetched at 108 s, and
+        // the page never sent another report. The cause is in the next
+        // paragraph.
         //
-        // Seek through video.js instead, so dash.js sees the seek, clears and
-        // refills its buffer through its own machinery, and the audio feed gets
-        // the seeking/seeked pair it already knows how to rebuild from.
         // THE ELEMENT'S OWN LOOP, because on iOS it is the only one that works.
         // Rewinding from an 'ended' handler calls play() again, and iOS treats
         // that as a fresh playback request with no user gesture behind it: the
@@ -1570,9 +1570,11 @@
         var p = hoast360.videoPlayer;
         if (!p || typeof p.addRemoteTextTrack !== 'function') return setTimeout(function () { addCaptions(caps); }, 400);
         if (vodUrl('')) {
-          // cross-origin captions: without crossorigin=anonymous the browser
-          // drops <track> fetches SILENTLY (no console error); the segments
-          // themselves go through dash.js XHR and are unaffected
+          // cross-origin captions: html5.nativeCaptions is false (hoast360.js),
+          // so there is no <track> element; video.js fetches each caption file
+          // with XHR, CORS when cross-origin, and logs a failed fetch. The
+          // <video-js> element already carries crossorigin="anonymous" in the
+          // markup. The segments go through dash.js XHR and are unaffected
           var v = document.querySelector('#hoast360-player video') || document.querySelector('video');
           if (v) v.setAttribute('crossorigin', 'anonymous');
         }

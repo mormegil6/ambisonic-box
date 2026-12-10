@@ -10,8 +10,9 @@ function run_bamq(pairsFile, bamqDir, outFile)
 % (100 vs 115 dB FS). Reusing one scaling for both would silently misfeed one
 % of them, so each gets its own copy of the signals.
 
-% Compatibility shims (nanmean/nansum, removed from modern MATLAB) go on the
-% path FIRST so they are visible to the vendored model without editing it.
+% Compatibility shims (nanmean/nansum, which come only with the Statistics and
+% Machine Learning Toolbox) go on the path FIRST so they are visible to the
+% vendored model without editing it.
 here = fileparts(mfilename('fullpath'));
 addpath(fullfile(here, 'matlab-compat'));
 addpath(genpath(bamqDir));

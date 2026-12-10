@@ -170,7 +170,11 @@ CLAIM_TIMEOUT_S = 20                    # telemetry holds a claim through the
                                         # exceed that whole budget or a real
                                         # admission reads as a timeout
 CLAIM_RETRY_S   = 2                     # fixed wall-clock 409 retry
-CLAIM_BUDGET_S  = 40                    # total, bounded under the SRT buffer
+CLAIM_BUDGET_S  = 40                    # total; the stream head buffered
+                                        # meanwhile is capped at SRT_BUFFER_MB
+                                        # (64 MiB default), which holds 40 s
+                                        # only up to ~13.4 Mbit/s (12.5 s at
+                                        # 42.9 Mbit/s)
 
 _log_lock = threading.Lock()
 
@@ -309,8 +313,10 @@ def child_command(name, ip, tracks, vcodec="h264", projection=None):
       4 -> 3rd order. Join them positionally into one 16-channel
            `hexadecagonal` stream. Merged channel g IS track t's channel o;
            never a semantic reorder.
-      1 -> 1st order. The single track is already `quad`, itself a named
-           layout, so there is nothing to join and no filter at all.
+      1 -> 1st order. The single track already carries a named layout
+           (`4.0`, a standard AAC channel configuration, which is how OBS
+           tags its tracks), so there is nothing to join and no filter at
+           all.
 
     Both land on a layout the RTMP leg accepts. Nothing between them does:
     see docs/AMBISONIC-ORDER.md for why 2nd order has to be padded to 16 by
@@ -805,9 +811,12 @@ class Gateway:
         answers it with the very same code the RTMP path uses.
 
         409 means 'not yet, retry': the slot could not be cleared inside the
-        handover budget. Retried on a fixed wall-clock interval, bounded well
-        under the SRT receive buffer's depth so a drain that never settles
-        ends the session rather than silently overflowing it.
+        handover budget. Retried on a fixed wall-clock interval until
+        CLAIM_BUDGET_S runs out, so a drain that never settles ends the
+        session. The stream head buffered meanwhile is capped at SRT_BUFFER_MB
+        (64 MiB by default), which holds the whole 40 s only below about
+        13.4 Mbit/s; a faster stream reaches the buffer-overflow teardown
+        first (after 12.5 s at 42.9 Mbit/s).
 
         A 404 means this telemetry predates the protocol. Owner sessions then
         fall back to the /rtmp/owner alias (legacy mode in the beat loop) so a

@@ -70,8 +70,9 @@ FF() { docker run --rm -v "$W":/w -v "$CORPUS":/c:ro \
 
 # Frame count, verified rather than assumed. On 2026-08-15 the identical decode
 # command, run seconds apart under Docker load from unrelated work, landed on
-# the exact sample count three times and overshot by 768 samples (one AAC
-# frame) twice - same ffmpeg invocation, different outcome. Not a filter bug:
+# the exact sample count three times and overshot by 768 samples (three
+# quarters of a 1024-sample AAC frame) twice - same ffmpeg invocation,
+# different outcome. Not a filter bug:
 # a batch of ~60 of these needs each one checked, or a silently truncated file
 # would enter AMBIQUAL as if it were exact.
 frame_count() { python3 -c "import wave,sys; print(wave.open(sys.argv[1]).getnframes())" "$1" 2>/dev/null; }

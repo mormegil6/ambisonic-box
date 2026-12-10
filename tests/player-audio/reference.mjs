@@ -6,8 +6,9 @@
 //
 // Decoded by ffmpeg's libopus decoder from the audio init segment and every
 // media segment joined into one fragmented MP4, independently of the player's
-// own demuxer and of the WASM build it ships, so a fault there cannot hide by
-// appearing in the reference too.
+// own demuxer, so a demuxing fault cannot hide by appearing in the reference
+// too. The decoder is not independent: the player's WASM build is libopus as
+// well, so a fault in libopus itself would appear on both sides.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
