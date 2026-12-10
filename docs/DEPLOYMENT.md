@@ -98,3 +98,16 @@ Typical contents:
 - the `srt-gateway-owner` block, if you narrow the owner route's bind or want it on a VPN address only
 
 `scripts/setup.sh` writes a minimal override containing just the owner route, and never overwrites one that already exists.
+
+## SRT receive buffer
+
+SRT pushes at high bitrates need one setting on the Docker host itself, outside the containers. libsrt asks the kernel for a 12288000-byte receive buffer on the gateway's UDP socket (8192 packets of 1500 bytes), and Linux caps that request at `net.core.rmem_max` ([socket(7)](https://man7.org/linux/man-pages/man7/socket.7.html), `SO_RCVBUF`) while the call still succeeds, so nothing reports the cut. Ubuntu 22.04 ships 212992 bytes (208 KiB), and with that value a 42.9 Mbit/s stream overflowed the socket: the kernel dropped datagrams faster than SRT could recover them, and the guest session was ended as if the sender had pushed the wrong audio layout ([TROUBLESHOOTING.md](TROUBLESHOOTING.md#running)). Raise it on the host, once:
+
+```
+echo 'net.core.rmem_max=67108864' | sudo tee /etc/sysctl.d/99-ambi-box-srt-rmem.conf
+sudo sysctl --system
+```
+
+The file keeps the value across reboots. Any value of at least 12288000 removes the trim; 64 MiB leaves headroom. libsrt sets the buffer size when a gateway opens its socket, so restart the gateways afterwards: `docker compose restart srt-gateway`, plus `srt-gateway-owner` if you run the owner route. Each gateway checks the value at start and logs a warning with these two lines when it is too low; it starts either way, because low bitrates work on a stock host. To see whether a running gateway has dropped datagrams, read the `RcvbufErrors` column of the `Udp:` lines in `docker compose exec srt-gateway cat /proc/net/snmp`; the counter is the container's own.
+
+libsrt's own receive buffer, inside the gateway, is a separate limit. Its default of 8192 packets holds at most about 37 Mbit/s at the 2 s latency and 1128-byte packets the documented sender links use, so the gateway sizes it by libsrt's formula ([configuration guidelines](https://github.com/Haivision/srt/blob/master/docs/API/configuration-guidelines.md)) for `SRT_RCVBUF_MBPS` in `.env`, 60 Mbit/s unless set. Raise it if you send faster than that; the gateway's start-up line reports the buffer it chose.

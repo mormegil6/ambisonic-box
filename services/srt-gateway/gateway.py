@@ -42,6 +42,7 @@ import os
 import queue
 import re
 import signal
+import socket
 import socketserver
 import subprocess
 import sys
@@ -103,6 +104,16 @@ try:
                                        str(SRT_RCVBUF_MBPS_DEFAULT)))
 except ValueError:
     RCVBUF_MBPS = None          # reported in main(); the default is used
+# What libsrt 1.5.4 (Debian trixie) asks the kernel for on its UDP socket:
+# SO_RCVBUF = 8192 packets x 1500 bytes, computed from the defaults when the
+# socket's config is built (srtcore/socketconfig.h, CSrtConfig) and not
+# changed by SRTO_RCVBUF. srtsrc has no key for SRTO_UDP_RCVBUF, so this is
+# fixed. socket(7) gives net.core.rmem_max as the largest SO_RCVBUF a process
+# may set, and Linux trims a larger request to it without an error
+# (net/core/sock.c, sk_setsockopt, SO_RCVBUF); see check_host_rmem.
+LIBSRT_UDP_RCVBUF = SRT_DEFAULT_RCVBUF_PKTS * SRT_MSS     # 12288000
+RMEM_MAX_RECOMMENDED = 64 * 1024 * 1024   # docs/DEPLOYMENT.md; headroom above
+                                          # LIBSRT_UDP_RCVBUF
 # Role-specific NAME, not just a role-specific value. One image serves both
 # gateways, and until 2026-08-10 both read a shared SRT_PASSPHRASE, which forced
 # .env to use a different name (SRT_OWNER_PASSPHRASE) purely so the two roles
@@ -242,6 +253,53 @@ def rcvbuf_sizing(mbps, latency_ms):
     pkts = min(pkts, (2**31 - 1) // (SRT_MSS - SRT_UDP_IPV4_HDR))
     return (max(pkts, SRT_DEFAULT_FC_PKTS),
             pkts * (SRT_MSS - SRT_UDP_IPV4_HDR), pkts)
+
+
+def host_rmem_max():
+    """net.core.rmem_max as far as this container can tell, or None.
+
+    The /proc file is readable inside a container's network namespace only
+    from Linux 6.11 (commit 19249c0724f2, "net: make
+    net.core.{r,w}mem_{default,max} namespaced"); the value itself was always
+    the host's. On an older kernel, ask the kernel the way libsrt does:
+    request LIBSRT_UDP_RCVBUF on a scratch UDP socket and read back what was
+    granted. socket(7): the request is capped at rmem_max and the kernel
+    doubles it, so half the answer is min(request, rmem_max), which is all
+    the comparison needs."""
+    try:
+        with open("/proc/sys/net/core/rmem_max") as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, LIBSRT_UDP_RCVBUF)
+            return s.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF) // 2
+    except OSError:
+        return None
+
+
+def check_host_rmem():
+    """Warn once, at start, when the host would trim libsrt's UDP receive
+    buffer. Never refuses to start: low bitrates work on a stock host, and
+    the setting belongs to the host, which this container cannot change (it
+    has no capabilities, and SO_RCVBUFFORCE needs CAP_NET_ADMIN, socket(7))."""
+    value = host_rmem_max()
+    if value is None:
+        log("note: could not read net.core.rmem_max; if high-bitrate SRT "
+            "sessions die, see docs/DEPLOYMENT.md (SRT receive buffer)")
+        return
+    if value >= LIBSRT_UDP_RCVBUF:
+        return
+    log(f"WARNING: net.core.rmem_max on the Docker host is {value} bytes, below "
+        f"the {LIBSRT_UDP_RCVBUF} bytes libsrt asks for on the SRT socket. The "
+        f"kernel trims the request to rmem_max (socket(7)), so at high bitrates "
+        f"the socket overflows (RcvbufErrors on the Udp: lines of this "
+        f"container's /proc/net/snmp) and a guest session ends as if its "
+        f"audio layout were wrong. Fix it on the host, then restart this "
+        f"container: echo 'net.core.rmem_max="
+        f"{RMEM_MAX_RECOMMENDED}' | sudo tee /etc/sysctl.d/99-ambi-box-srt-rmem.conf "
+        f"&& sudo sysctl --system  (docs/DEPLOYMENT.md, SRT receive buffer)")
 
 
 def sanitize(name):
@@ -1456,6 +1514,7 @@ def main():
             f"1000; sizing the receive buffer for {SRT_RCVBUF_MBPS_DEFAULT}")
         mbps = SRT_RCVBUF_MBPS_DEFAULT
     RCVBUF = rcvbuf_sizing(mbps, LATENCY_MS)
+    check_host_rmem()
     if MODE == "guest":
         threading.Thread(target=gw.snapshot.poll_forever, daemon=True).start()
     threading.Thread(target=gw.manage_forever, daemon=True).start()
