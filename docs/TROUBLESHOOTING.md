@@ -15,7 +15,7 @@ Symptoms, causes and fixes, by the message or behaviour you see. Port questions 
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Relay `Connection refused` after recreating `earshot` | `rtmp-ingest` resolves `earshot`'s address once, at startup | `docker compose restart rtmp-ingest` |
+| RTMP relay `Connection refused` after `earshot` restarted outside a Compose command (the container runtime restarted it after a crash, or `docker restart earshot`) | `rtmp-ingest` resolves `earshot`'s address once, at startup. Compose restarts `rtmp-ingest` along with `earshot` when a Compose command recreates or restarts `earshot` (`restart: true` under its `depends_on` in `docker-compose.yml`), but not when anything else restarts `earshot` | `docker compose restart rtmp-ingest` |
 | Segments longer than `-seg_duration` (e.g. 3.34 s) | GOP duration does not divide the segment target, so no keyframe lands on the boundary and the muxer closes at the next one (`-g 50` at 29.97 fps is a 1.668 s GOP, so the first keyframe at or after 2 s falls at 3.336 s) | set `-g` so the segment duration is an integer multiple of the GOP (`-g 60` @ 29.97/30, `-g 50` @ 25); equality is the preferred default for the live encode |
 | Browser loops `PIPELINE_ERROR_DECODE` | full-range (pc) VP9 source breaks the dash.js/MSE path | re-encode to limited range: `-vf scale=in_range=pc:out_range=tv -color_range tv` |
 | `loop-source` idle although `demo.mp4` exists | file presence is checked once at startup | `docker compose restart loop-source` |

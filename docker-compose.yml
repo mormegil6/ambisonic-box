@@ -196,9 +196,11 @@ services:
     logging: *bounded-logs
 
   rtmp-ingest:
-    # NOTE: nginx-rtmp resolves the `push rtmp://earshot...` hostname ONCE at
-    # startup. If earshot is recreated (new container IP), restart this service
-    # too or the relay fails with "Connection refused" while DNS looks fine.
+    # nginx-rtmp resolves the `push rtmp://earshot...` hostname ONCE, when it
+    # loads its config. If earshot is recreated (new container IP) and this
+    # service is not restarted, the relay fails with "Connection refused"
+    # while DNS looks fine. `restart: true` under depends_on, below, restarts
+    # it when a Compose command recreates or restarts earshot.
     build:
       context: ./services/rtmp-ingest
     environment:
@@ -250,6 +252,14 @@ services:
     depends_on:
       earshot:
         condition: service_started   # push relay retries until earshot is up
+        # Compose restarts rtmp-ingest after a Compose operation updates or
+        # restarts earshot (`docker compose up -d earshot` recreating it,
+        # `docker compose restart earshot`), so the relay resolves the new
+        # address. Per the Compose Specification (depends_on, long syntax) it
+        # does NOT cover earshot being restarted by the container runtime
+        # after it dies (restart: unless-stopped); restart rtmp-ingest by
+        # hand if the relay fails after that. Needs Compose v2.17.0 or later.
+        restart: true
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
       interval: 10s
