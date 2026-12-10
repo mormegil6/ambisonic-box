@@ -297,6 +297,7 @@ YAML
       - RTMP_OWNER_KEY=${RTMP_OWNER_KEY}
       - SRT_OWNER_PASSPHRASE=${SRT_OWNER_PASSPHRASE}   # mandatory in owner mode
       - SRT_LATENCY_MS=${SRT_LATENCY_MS:-2000}
+      - SRT_RCVBUF_MBPS=${SRT_RCVBUF_MBPS:-60}   # sizes the receive buffer, not a limit
       - HOME=/tmp
       - XDG_CACHE_HOME=/tmp
       - GST_REGISTRY=/tmp/gst-registry.bin

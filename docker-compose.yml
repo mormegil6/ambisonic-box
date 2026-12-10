@@ -536,6 +536,9 @@ services:
     environment:
       - SRT_ENABLED=${SRT_ENABLED:-1}
       - SRT_LATENCY_MS=${SRT_LATENCY_MS:-2000}
+      # the bitrate the SRT receive buffer is sized for, not a limit
+      # (.env.example; the formula is in services/srt-gateway/gateway.py)
+      - SRT_RCVBUF_MBPS=${SRT_RCVBUF_MBPS:-60}
       # The GUEST listener's own passphrase, optional and publishable (see
       # .env.example). Role-specific name: the owner gateway reads
       # SRT_OWNER_PASSPHRASE, so the two can never share a value by accident.

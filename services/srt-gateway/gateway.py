@@ -37,6 +37,7 @@ from gi.repository import Gst, GLib, Gio  # noqa: F401
 import collections
 import http.server
 import json
+import math
 import os
 import queue
 import re
@@ -60,6 +61,48 @@ ENABLED       = os.environ.get("SRT_ENABLED", "0") == "1"     # "0" is the
 LISTEN_PORT   = 8890                                          # container-side, fixed;
                                                               # SRT_PORT only moves the host mapping
 LATENCY_MS    = int(os.environ.get("SRT_LATENCY_MS", "2000"))
+# SRT receive buffer, sized by libsrt's own rule (libsrt docs/API/
+# configuration-guidelines.md, "Calculating Target Size in Packets" and
+# "Calculating Target Size to Set"; API-socket-options.md, SRTO_FC and
+# SRTO_RCVBUF):
+#     packets     = bps / 8 x (RTT + latency) / payload bytes
+#     SRTO_RCVBUF = packets x (SRTO_MSS - 28)
+# libsrt's default is 8192 packets. At the 1128-byte payload the documented
+# sender links ask for (pkt_size=1128) and the 2 s latency, that holds
+# 8192 x 1128 x 8 / 2 s = about 37 Mbit/s before any allowance for RTT, less
+# than some senders push. With the defaults below (60 Mbit/s, 500 ms RTT
+# allowance, 2000 ms latency, 1128-byte payload, libsrt's default 1500-byte
+# SRTO_MSS, which srtsrc leaves alone):
+#     60e6 / 8 x 2.5 s / 1128 = 16622.3, rounded up to 16623 packets
+#     SRTO_RCVBUF = 16623 x 1472 = 24469056 bytes
+#     SRTO_FC     = max(16623, 25600) = 25600, libsrt's default
+# Neither value is ever set below libsrt's default. SRTO_FC also limits the
+# sender's packets in flight (API-socket-options.md, SRTO_FC), so the
+# guideline's sample, which sets it to exactly the packet count, would narrow
+# that window at modest bitrates; and libsrt trims SRTO_RCVBUF to SRTO_FC
+# silently, which is why SRTO_FC has to grow with it above 25600 packets.
+# The RTT term is an assumption, not a measurement: 500 ms covers an
+# intercontinental path with margin, and at 2 s latency each 500 ms it is off
+# moves the result by a fifth. A sender asking for more latency than
+# SRT_LATENCY_MS raises the negotiated value (the larger of the two ends,
+# SRTO_RCVLATENCY) and needs proportionally more buffer.
+# srtsrc in Debian trixie (GStreamer 1.26.2, ext/srt/gstsrtobject.c) has no
+# element property for either option, but takes both as query keys of its
+# uri ("fc", "rcvbuf") and applies fc before rcvbuf, the order the guideline
+# asks for; see build_pipeline.
+SRT_RCVBUF_MBPS_DEFAULT = 60
+SRT_PAYLOAD_BYTES = 1128        # the smallest payload the documented links use;
+                                # a larger one needs fewer packets
+SRT_RTT_ALLOWANCE_MS = 500
+SRT_MSS = 1500                  # libsrt default SRTO_MSS
+SRT_UDP_IPV4_HDR = 28           # 20 bytes IPv4 + 8 bytes UDP (the guideline's UDPHDR_SIZE)
+SRT_DEFAULT_RCVBUF_PKTS = 8192  # libsrt defaults, API-socket-options.md
+SRT_DEFAULT_FC_PKTS = 25600
+try:
+    RCVBUF_MBPS = float(os.environ.get("SRT_RCVBUF_MBPS",
+                                       str(SRT_RCVBUF_MBPS_DEFAULT)))
+except ValueError:
+    RCVBUF_MBPS = None          # reported in main(); the default is used
 # Role-specific NAME, not just a role-specific value. One image serves both
 # gateways, and until 2026-08-10 both read a shared SRT_PASSPHRASE, which forced
 # .env to use a different name (SRT_OWNER_PASSPHRASE) purely so the two roles
@@ -184,6 +227,23 @@ def log(msg):
         print(msg, flush=True)
 
 
+def rcvbuf_sizing(mbps, latency_ms):
+    """(SRTO_FC packets, SRTO_RCVBUF bytes, buffer packets) for a stream of
+    `mbps` Mbit/s, by the libsrt guideline formula written out above
+    SRT_RCVBUF_MBPS_DEFAULT. None for mbps 0, which leaves libsrt's defaults."""
+    if mbps <= 0:
+        return None
+    window_s = (SRT_RTT_ALLOWANCE_MS + latency_ms) / 1000
+    pkts = math.ceil(mbps * 1e6 / 8 * window_s / SRT_PAYLOAD_BYTES)
+    pkts = max(pkts, SRT_DEFAULT_RCVBUF_PKTS)
+    # SRTO_RCVBUF is an int32_t (API-socket-options.md), so the byte count
+    # must stay below 2^31; only a latency of tens of seconds at 1000 Mbit/s
+    # gets there.
+    pkts = min(pkts, (2**31 - 1) // (SRT_MSS - SRT_UDP_IPV4_HDR))
+    return (max(pkts, SRT_DEFAULT_FC_PKTS),
+            pkts * (SRT_MSS - SRT_UDP_IPV4_HDR), pkts)
+
+
 def sanitize(name):
     """Same rule as telemetry's _guest_sanitize: the streamid becomes a
     publish name inside an RTMP URL, so it must never carry URL syntax."""
@@ -297,6 +357,7 @@ def build_join_map():
 
 
 JOIN_MAP = None  # built once at startup when enabled
+RCVBUF = None    # (fc, rcvbuf bytes, packets) for srtsrc, set in main()
 
 
 def child_command(name, ip, tracks, vcodec="h264", projection=None):
@@ -1265,12 +1326,26 @@ class Gateway:
     # ---- pipeline + status ----
 
     def build_pipeline(self):
-        desc = (f"srtsrc name=src mode=listener localport={LISTEN_PORT} "
-                f"latency={LATENCY_MS} authentication=true keep-listening=true "
+        desc = (f"srtsrc name=src authentication=true keep-listening=true "
                 f"wait-for-connection=false ! queue ! "
                 f"appsink name=sink emit-signals=true sync=false max-buffers=0")
         self.pipeline = Gst.parse_launch(desc)
         src = self.pipeline.get_by_name("src")
+        # The receive-buffer options reach libsrt only through the uri's
+        # query (gstsrtobject.c: gst_srt_object_set_uri hands unknown keys to
+        # its socket-option table, which has "fc" and "rcvbuf"). Setting the
+        # uri REPLACES every socket option set so far, mode, localport and
+        # latency included, so it goes first and those three are set after
+        # it, explicitly, rather than left to the order a launch string
+        # applies its properties in. The three fields set in the launch
+        # string above are not socket options and survive the uri.
+        uri = f"srt://0.0.0.0:{LISTEN_PORT}"
+        if RCVBUF:
+            uri += f"?fc={RCVBUF[0]}&rcvbuf={RCVBUF[1]}"
+        src.set_property("uri", uri)
+        Gst.util_set_object_arg(src, "mode", "listener")
+        src.set_property("localport", LISTEN_PORT)
+        src.set_property("latency", LATENCY_MS)
         if PASSPHRASE:
             src.set_property("passphrase", PASSPHRASE)
         src.connect("caller-connecting", self.on_connecting)
@@ -1339,7 +1414,7 @@ def serve_status(gw):
 
 
 def main():
-    global JOIN_MAP
+    global JOIN_MAP, RCVBUF
     gw = Gateway()
     threading.Thread(target=serve_status, args=(gw,), daemon=True).start()
     if not ENABLED:
@@ -1374,12 +1449,24 @@ def main():
         sys.exit(1)
     Gst.init(None)
     JOIN_MAP = build_join_map()
+    mbps = RCVBUF_MBPS
+    if mbps is None or not 0 <= mbps <= 1000:
+        log(f"WARNING: SRT_RCVBUF_MBPS="
+            f"{os.environ.get('SRT_RCVBUF_MBPS')!r} is not a number from 0 to "
+            f"1000; sizing the receive buffer for {SRT_RCVBUF_MBPS_DEFAULT}")
+        mbps = SRT_RCVBUF_MBPS_DEFAULT
+    RCVBUF = rcvbuf_sizing(mbps, LATENCY_MS)
     if MODE == "guest":
         threading.Thread(target=gw.snapshot.poll_forever, daemon=True).start()
     threading.Thread(target=gw.manage_forever, daemon=True).start()
     gw.build_pipeline()
+    if RCVBUF:
+        buf = (f"receive buffer {RCVBUF[2]} packets ({RCVBUF[1]} bytes, "
+               f"fc {RCVBUF[0]}) for {mbps:g} Mbit/s")
+    else:
+        buf = "libsrt default receive buffer (SRT_RCVBUF_MBPS=0)"
     log(f"srt-gateway listening on udp/{LISTEN_PORT} "
-        f"(mode={MODE}, latency={LATENCY_MS}ms, "
+        f"(mode={MODE}, latency={LATENCY_MS}ms, {buf}, "
         f"encrypted={'yes' if PASSPHRASE else 'no'})")
     loop = GLib.MainLoop()
 
