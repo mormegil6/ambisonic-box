@@ -28,7 +28,7 @@ The pipeline is order-flexible where the tools allow it. `earshot`'s transcode c
 
 A reasonable idea, once you know modern ffmpeg: send 2nd order as a 10-channel named layout such as `5.1.4` and waste one channel instead of seven. It does not work here, and the reason is the **vendored ffmpeg's age**, not the format.
 
-`earshot` builds ffmpeg 7.1 from the checksum-verified release tarball (`FFMPEG_VERSION=7.1`). Two lists matter here and they are not the same one: the layouts ffmpeg can *name*, and the shorter set its AAC encoder can *encode*. Measured in the shipped image, from 6 channels up:
+`earshot` builds ffmpeg 7.1.6, the newest 7.1 point release, from the checksum-verified release tarball (`FFMPEG_VERSION=7.1.6`). Two lists matter here and they are not the same one: the layouts ffmpeg can *name*, and the shorter set its AAC encoder can *encode*. Measured in the shipped image, from 6 channels up:
 
 | Channels | Named in the image | Accepted by the AAC encoder |
 |---|---|---|
