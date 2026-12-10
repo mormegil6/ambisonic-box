@@ -96,16 +96,33 @@ ENTRIES=(
 # nothing. These three sample the most load-bearing claims left - the ones the
 # product is actually about - to see whether that rate holds.
 
+# The three entries below edit the ffmpeg line of earshot's RTMP-path
+# transcode. Since Earshot e386202 (2026-10-03) that line is the exec at the end
+# of nginx-transcoder/rtmp-transcode.sh, which both nginx.conf and
+# nginx-no-ssl.conf call, so one edit there reaches the transcode whichever of
+# the two the container runs. Before that it sat inline in nginx-no-ssl.conf,
+# and these entries still pointed there: the text was gone, the guard below
+# reported each as stale, and a run counted them as three misses. Each search
+# string occurs exactly once in rtmp-transcode.sh, on that exec line.
+
 # THE central product claim: 16 channels arrive in their own slots. Swaps ch0
 # and ch1 in earshot's RTMP-path transcode, naming all sixteen outputs so the
 # other fourteen are untouched and the failure is an ORDER fault rather than
 # fourteen silent channels. -filter:a:0, not -af: since the keep-alive track
 # the line carries two audio streams, and an unscoped -af would also turn the
-# stereo silence into sixteen channels, breaking a second thing.
-"order|services/earshot/src/nginx-transcoder/nginx-no-ssl.conf@@t.replace('-c:a:0 libopus', '-filter:a:0 \"pan=16c' + chr(124) + chr(124).join(['c0=c1','c1=c0','c2=c2','c3=c3','c4=c4','c5=c5','c6=c6','c7=c7','c8=c8','c9=c9','c10=c10','c11=c11','c12=c12','c13=c13','c14=c14','c15=c15']) + '\" -c:a:0 libopus')|earshot|./scripts/test-pipeline.sh|channel order did NOT survive"
+# stereo silence into sixteen channels, breaking a second thing. The double
+# quotes land in a shell script, so sh removes them and ffmpeg receives the
+# pan graph as one argument.
+"order|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus', '-filter:a:0 \"pan=16c' + chr(124) + chr(124).join(['c0=c1','c1=c0','c2=c2','c3=c3','c4=c4','c5=c5','c6=c6','c7=c7','c8=c8','c9=c9','c10=c10','c11=c11','c12=c12','c13=c13','c14=c14','c15=c15']) + '\" -c:a:0 libopus')|earshot|./scripts/test-pipeline.sh|channel order did NOT survive"
 
-# The codec policy the whole project is named for.
-"opus|services/earshot/src/nginx-transcoder/nginx-no-ssl.conf@@t.replace('-c:a:0 libopus -mapping_family:a:0 255', '-c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
+# The codec policy the whole project is named for. The script's own
+# -b:a:0 "$rate" stays after the swap. That is 96 kb/s a channel, or 1024k in
+# all when the probe finds no count (64 kb/s a channel at 16 channels, 256 at
+# 4). Every one of those is below the 6144 bits a channel per frame (288 kb/s
+# at 48 kHz) that FFmpeg 7.1's native AAC encoder allows (libavcodec/aacenc.c,
+# "Bitrate limiting"; above it the encoder clamps, it does not refuse), so the
+# transcode still runs and only the codec changes.
+"opus|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus -mapping_family:a:0 255', '-c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
 
 # The keep-alive track that stops WebKit suspending a backgrounded player.
 # Widens it from stereo to 16 channels rather than swapping its codec: the
@@ -113,7 +130,7 @@ ENTRIES=(
 # swap is a no-op there and the harness would report a false NOT CAUGHT. The
 # channel count is asserted on every path, so this mutation bites on all of
 # them, and it breaks exactly the property the track exists for.
-"keepalive|services/earshot/src/nginx-transcoder/nginx-no-ssl.conf@@t.replace('-ac:a:1 2', '-ac:a:1 16')|earshot|./scripts/test-pipeline.sh|lacks the silent stereo keep-alive set"
+"keepalive|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-ac:a:1 2', '-ac:a:1 16')|earshot|./scripts/test-pipeline.sh|lacks the silent stereo keep-alive set"
 
 # A SECURITY property: with the arbiter down, a guest publish must be REFUSED,
 # and the assertion lives in test-guest-endpoint.sh. Aimed first at
