@@ -61,6 +61,14 @@ jobs:
     env:
       RTMP_OWNER_KEY: ci-interpolation-only-never-served
       LOOP_SOURCE_KEY: ci-interpolation-only-never-served
+      # The scanner release, stated here rather than left to the action. Pinning
+      # the action's SHA does not pin the scanner: trivy-action installs
+      # whatever its own `version` input defaults to (v0.70.0 at v0.36.0), so
+      # the scanner would move only when the action did, and nothing here would
+      # say which one ran. scripts/scan-gateway.sh pins its own scanner by
+      # digest and moves only after the `cosign verify` its comment describes,
+      # so it may lag this line by a release; it must never lead it.
+      TRIVY_VERSION: v0.77.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +106,7 @@ jobs:
       - name: scan the images we control
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: image
           image-ref: ambi-box-rtmp-ingest:latest
           severity: 'HIGH,CRITICAL'
@@ -113,6 +122,7 @@ jobs:
       - name: scan telemetry
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: image
           image-ref: ambi-box-telemetry:local
           severity: 'HIGH,CRITICAL'
@@ -128,6 +138,7 @@ jobs:
       - name: scan srt-gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: image
           image-ref: ambi-box-srt-gateway:local
           severity: 'HIGH,CRITICAL'
@@ -138,6 +149,7 @@ jobs:
       - name: scan hoast-player
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: image
           image-ref: ambi-box-hoast-player:latest
           severity: 'HIGH,CRITICAL'
@@ -148,6 +160,7 @@ jobs:
         continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
+          version: ${{ env.TRIVY_VERSION }}
           scan-type: image
           image-ref: ambi-box-earshot:local
           severity: 'HIGH,CRITICAL'
