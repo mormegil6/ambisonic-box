@@ -1,6 +1,6 @@
 # Edge RTMP ingest: stream-key auth + relay to earshot.
 # alpine's nginx + nginx-mod-rtmp packages are published for x86_64 and aarch64.
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Patch the base image's OS packages BEFORE installing. `apk add` resolves
 # missing dependencies but never upgrades ones the base already carries: nginx
