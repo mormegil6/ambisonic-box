@@ -1,6 +1,6 @@
 # tests/player-audio/ - listening test for the player's sound engine
 
-Plays the player's audio feed ([SegmentAudioFeed.js](../../hoast360/dependencies/SegmentAudioFeed.js), the code that fetches, decodes and schedules the ambisonic audio on Safari and decodes it on Chromium) through a simulated browser, and compares every sample that reaches the simulated speakers with what should be there. Runs in Node in about 30 seconds, with no browser, no network and no sound card.
+Plays the player's audio feed ([SegmentAudioFeed.js](https://github.com/mormegil6/hoast360/blob/master/dependencies/SegmentAudioFeed.js), the code that fetches, decodes and schedules the ambisonic audio on Safari and decodes it on Chromium) through a simulated browser, and compares every sample that reaches the simulated speakers with what should be there. Runs in Node in about 30 seconds, with no browser, no network and no sound card.
 
 ```
 node tests/player-audio/run.mjs                    # every scenario
