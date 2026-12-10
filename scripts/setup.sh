@@ -333,6 +333,16 @@ YAML
     security_opt:
       - no-new-privileges:true
     init: true
+    # The same bound as every service in docker-compose.yml (its x-logging
+    # anchor cannot be referenced from this file). Without it this one
+    # container fell back to Docker's own default, json-file with no limit,
+    # and its log, which holds each sender's address, grew for as long as the
+    # container lived.
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     depends_on:
       rtmp-ingest:
         condition: service_healthy

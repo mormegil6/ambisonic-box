@@ -720,7 +720,12 @@ def live_probe():
             # status.json, which omits the key when guests are disabled, this
             # probe is also public: the player's nginx proxies /api/live, so
             # 'off' is visible to anyone who asks the player for it.
-            "endpoint": guest_public() or {"state": "off"}}
+            "endpoint": guest_public() or {"state": "off"},
+            # What the player's privacy notice states, from the running config:
+            # how long connection details are kept, and whether alerts (which
+            # carry shortened addresses and names) go out through Telegram.
+            "privacy": {"retention_days": GUEST_RETENTION_S // 86400,
+                        "telegram": bool(BOT and CHAT)}}
 
 
 def idle_state(**set_):
@@ -865,7 +870,8 @@ HANDOVER_S    = 4
 GSTATE  = DATA/"guest_state.json"
 GUESTCSV = DATA/"guest_sessions.csv"
 # Abuse reports (the player's report button). Same redaction regime as the
-# session log: rows persist as statistics, IP columns expire.
+# session log: rows persist as pseudonymised statistics, addresses and the
+# stream name are cut once past the window.
 REPORTCSV = DATA/"guest_reports.csv"
 REPORT_IP_MAX = 3            # accepted reports per reporter IP...
 REPORT_IP_WINDOW_S = 1800    # ...per this window
@@ -1322,13 +1328,16 @@ def _guest_save():
         pass
 
 
-# The public notice says connection details are retained for 30 days. The
-# session log follows the same split the viewer stats always used (counts and
-# countries persist, identifiers do not): rows are kept indefinitely for
-# statistics, but the IP column is REDACTED once it ages past the window. The
-# country, resolved at write time and kept, is the aggregate-level residue,
-# exactly like viewers.csv's country codes. Container stdout logs rotate by
-# size, not by days, so they are a retention residual.
+# The public notice says connection details are retained for 30 days. Past
+# that window a session or report row keeps its time, country, duration and
+# end reason, but the address is cut to its network part (anon_ip) and the
+# stream name to its first and last character (mask_name). That is
+# PSEUDONYMISED, not anonymous: regulators that looked at exactly this cut
+# (the Dutch AP, Sweden's IMY in 2023) held a /24 kept with a time to be
+# personal data still, so the notice and these comments say pseudonymised.
+# Container stdout logs rotate by size unless the host sends them to journald
+# with a days limit (the reference deployments do), so they are a retention
+# residual on a plain install.
 GUEST_RETENTION_S = int(os.environ.get("GUEST_RETENTION_DAYS", "30")) * 86400
 # IP bans (dashboard "End + ban"). Clamped to the retention window on
 # purpose: expiry and IP redaction are ONE event, so a ban outliving the
@@ -1422,9 +1431,24 @@ def anon_ip(ip):
     return ":".join(h.lstrip("0") or "0" for h in hexts) + "::x"
 
 
-def _redact_csv(path, ip_cols):
-    """Shared redactor: IP columns expire past the retention window, rows
-    stay as anonymised statistics."""
+def mask_name(name):
+    """A stream name cut to its first and last character, for anything kept
+    past the retention window or sent outside the box (Telegram). A name is
+    the sender's own free text and may be their real name, so it is treated
+    as personal data like the address. Names of three characters or fewer
+    become *** outright, since first and last would leave most of them.
+    Idempotent: sanitised names never contain '*' (both parsers keep only
+    A-Za-z0-9_-), so a value holding '***' is already masked; empty and "-"
+    pass through."""
+    if not name or name == "-" or "***" in name:
+        return name
+    return name[0] + "***" + name[-1] if len(name) > 3 else "***"
+
+
+def _redact_csv(path, ip_cols, name_cols=()):
+    """Shared redactor: past the retention window, address columns are cut to
+    their network part and name columns masked; rows stay as pseudonymised
+    statistics."""
     try:
         if not path.exists():
             return
@@ -1441,21 +1465,25 @@ def _redact_csv(path, ip_cols):
                 for c in ip_cols:
                     if len(p) > c and p[c] not in ("-", "") and not p[c].endswith((".x", "::x")):
                         p[c] = anon_ip(p[c]); changed += 1
+                for c in name_cols:
+                    if len(p) > c and mask_name(p[c]) != p[c]:
+                        p[c] = mask_name(p[c]); changed += 1
             out.append(",".join(p))
         if changed:
             tmp = path.with_suffix(".csv.tmp")
             tmp.write_text("\n".join(out) + "\n")
             tmp.replace(path)
-            print(f"{path.name}: redacted {changed} IP field(s) past retention", flush=True)
+            print(f"{path.name}: redacted {changed} field(s) past retention", flush=True)
     except Exception:
         pass
 
 
 def _guest_log_expire_ips():
-    """Redact the IP column of rows older than the retention window; the rows
-    themselves stay forever as anonymised statistics (timestamp, name,
-    country, duration, end reason). Cheap: a few KB once per collect cycle."""
-    _redact_csv(REPORTCSV, [2, 4])     # publisher ip, reporter ip
+    """Past the retention window, cut the address to its network part and
+    mask the stream name; the rows themselves stay as pseudonymised
+    statistics (timestamp, masked name, network part, country, duration, end
+    reason, viewer counts). Cheap: a few KB once per collect cycle."""
+    _redact_csv(REPORTCSV, [2, 4], [1])   # publisher ip, reporter ip; name
     try:
         if not GUESTCSV.exists():
             return
@@ -1466,19 +1494,23 @@ def _guest_log_expire_ips():
             p = r.split(",")
             # rows are ts,name,addr,cc,dur,reason,peak,mean (legacy rows lack
             # cc, and rows written before viewer attribution lack peak/mean)
-            if len(p) >= 5 and p[2] not in ("-", "") and not p[2].endswith((".x", "::x")):
+            if len(p) >= 5:
                 try:
-                    if datetime.fromisoformat(p[0]).timestamp() < cutoff:
-                        p[2] = anon_ip(p[2])
-                        changed += 1
+                    old = datetime.fromisoformat(p[0]).timestamp() < cutoff
                 except Exception:
-                    pass            # unparseable timestamp: leave untouched
+                    old = False     # unparseable timestamp: leave untouched
+                if old and p[2] not in ("-", "") and not p[2].endswith((".x", "::x")):
+                    p[2] = anon_ip(p[2])
+                    changed += 1
+                if old and mask_name(p[1]) != p[1]:
+                    p[1] = mask_name(p[1])
+                    changed += 1
             out.append(",".join(p))
         if changed:
             tmp = GUESTCSV.with_suffix(".csv.tmp")
             tmp.write_text("\n".join(out) + "\n")
             tmp.replace(GUESTCSV)
-            print(f"guest log: redacted {changed} IP(s) past retention", flush=True)
+            print(f"guest log: redacted {changed} field(s) past retention", flush=True)
     except Exception:
         pass
 
@@ -1618,9 +1650,9 @@ def _guest_end_locked(reason):
     # one session. That leaves a natural stop (nobody reconnected within grace)
     # and hitting the absolute session cap, both of which happen unattended.
     if reason == "grace expired":
-        telegram(f"guest stream '{name}' ended after {dur_short(dur)}")
+        telegram(f"guest stream '{mask_name(name)}' ended after {dur_short(dur)}")
     elif reason == "session cap":
-        telegram(f"guest stream '{name}' ended after {dur_short(dur)}: "
+        telegram(f"guest stream '{mask_name(name)}' ended after {dur_short(dur)}: "
                  f"hit the {round(GUEST_MAX_S / 3600, 1)}h session limit")
 
 
@@ -1974,7 +2006,7 @@ def guest_publish(name, addr, projection=None):
     # the owner RTMP-key alert next to this function - the guest app holds no
     # comparable secret to warn about, this is purely "someone is live".
     if not resumed_session:
-        telegram(f"guest stream '{name}' is live: from {addr}")
+        telegram(f"guest stream '{mask_name(name)}' is live: from {anon_ip(addr)}")
     _guest_stall_arm()
     _refresh_pub_endpoint()
     return 201
@@ -2675,7 +2707,7 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     # it is simply forgetting - so the box says so at the moment it happens
     # rather than relying on the operator to remember days later.
     if addr and _rtmp_key_left_the_box(addr):
-        telegram(f"🔑 owner published over RTMP from {addr}.\n"
+        telegram(f"🔑 owner published over RTMP from {anon_ip(addr)}.\n"
                  f"RTMP sends RTMP_OWNER_KEY in CLEARTEXT - it has now been "
                  f"exposed to every hop on that path. Rotate it when this "
                  f"session ends, in the stack's directory on the server "
@@ -3027,7 +3059,7 @@ def _guest_stall_arm():
             _guest_save()
         print("guest transcode stalled; ending the session "
               "(wrong audio layout is the usual cause)", flush=True)
-        telegram(f"guest stream '{_guest.get('name')}' ended automatically: "
+        telegram(f"guest stream '{mask_name(_guest.get('name'))}' ended automatically: "
                  "no playable output (wrong audio layout?)")
     t = threading.Timer(GUEST_STALL_S, check)
     t.daemon = True
@@ -3040,7 +3072,9 @@ def guest_report(reporter_ip, reporter_cc):
     viewer IP; here, at most REPORT_IP_MAX accepted per reporter IP per
     window, and one Telegram alert per session per REPORT_COOLDOWN_S with an
     escalating count. Reporter IPs land in guest_reports.csv under the same
-    30-day redaction as everything else."""
+    30-day redaction as everything else; the alert itself carries only the
+    network part of each address and the masked name, because a Telegram
+    message is kept until someone deletes it."""
     if not GUEST_ENABLED:
         return 404, {"ok": False}
     now = time.time()
@@ -3077,9 +3111,9 @@ def guest_report(reporter_ip, reporter_cc):
         started = datetime.fromtimestamp(start).astimezone().strftime("%Y-%m-%d %H:%M:%S") if start else "?"
         # no dashboard mention in the body: the telegram() tail appends the
         # actual link, and its 8090-dedup guard must not be tripped here
-        telegram(f"guest stream REPORTED: '{name}' from {addr} ({pub_cc})\n"
+        telegram(f"guest stream REPORTED: '{mask_name(name)}' from {anon_ip(addr)} ({pub_cc})\n"
                  f"started {started}, running {elapsed}\n"
-                 f"reporter: {reporter_ip} ({rep_cc})\n"
+                 f"reporter: {anon_ip(reporter_ip)} ({rep_cc})\n"
                  f"reports so far: {n}")
     return 200, {"ok": True, "reported": True}
 
@@ -3552,7 +3586,7 @@ def publisher_label():
         with _guest_lock:
             if _guest.get("state") == "live":
                 name, addr = _guest.get("name"), _guest.get("addr")
-                return f"guest '{name}'" + (f" from {addr}" if addr else "")
+                return f"guest '{mask_name(name)}'" + (f" from {anon_ip(addr)}" if addr else "")
         with _owner_lock:
             if _owner.get("live"):
                 return "the operator's own stream"
@@ -3827,7 +3861,7 @@ def collect_once():
             _guest_view["peak"] = max(_guest_view["peak"], v)
             _guest_view["sum"] += v
             _guest_view["n"] += 1
-    _guest_log_expire_ips()             # 30-day IP redaction; rows stay as stats
+    _guest_log_expire_ips()             # 30-day redaction; rows stay as stats
     _bans_expire()                      # same event: ban expiry = IP redaction
     ep = guest_public()
     if ep:

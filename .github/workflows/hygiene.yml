@@ -72,6 +72,9 @@ jobs:
       - name: the dashboard serves only its own files and refuses cross-site POSTs
         run: python3 tests/telemetry/test_dashboard_http.py
 
+      - name: guest logs past the retention window, and what an alert sends
+        run: python3 tests/telemetry/test_retention.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'

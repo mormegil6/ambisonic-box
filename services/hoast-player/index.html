@@ -152,6 +152,18 @@
       details.status>summary::before{content:"\25B8";color:var(--body);font-size:12px}
       details.status[open]>summary::before{content:"\25BE"}
       details.status>summary .live-dot{width:9px;height:9px;border-radius:50%;background:#b9bfc7}
+      /* permanent privacy section: same collapsible look as the status panel */
+      /* a jump to #privacy stops below the fixed topbar, which otherwise covers the flags on a phone */
+      details.privacy{border-top:1px solid var(--line);margin-top:28px;scroll-margin-top:64px}
+      details.privacy>summary{cursor:pointer;list-style:none;padding:20px 0;font-size:13px;
+             letter-spacing:.07em;text-transform:uppercase;color:var(--body);font-weight:700;
+             display:flex;align-items:center;gap:9px;user-select:none;font-family:var(--sans)}
+      details.privacy>summary::-webkit-details-marker{display:none}
+      details.privacy>summary::before{content:"\25B8";color:var(--body);font-size:12px}
+      details.privacy[open]>summary::before{content:"\25BE"}
+      details.privacy .gn-flags button{text-transform:none}
+      #privacyText{max-width:72ch;padding-bottom:16px}
+      #privacyText p{margin:0 0 10px;font-size:14.5px;line-height:1.6;color:var(--ink)}
 
       /* videojs-xr sets background-size on the big play button but leaves
          background-repeat at its default, so the square 360 glyph tiles twice
@@ -323,6 +335,23 @@
            /brand.json when a deployment provides it; generic when absent. -->
       <section id="brandRef" hidden></section>
 
+      <!-- Privacy notice, on every page and always present (EU transparency
+           guidance asks for a visible "Privacy" entry on each page, and viewers
+           are owed one as much as guests). Text is PRIVACY_DEFAULT below, with
+           the running config's numbers and the deployment's own controller,
+           recipients and authority from brand.json "privacy". The guest
+           notice under the player stays as the short first layer during a
+           guest session. All insertion is textContent. -->
+      <details class="privacy" id="privacy">
+        <summary><span id="privacyTitle">Privacy</span>
+          <span class="gn-flags">
+            <button id="pvLangEn" type="button" title="English" aria-label="English">&#x1F1EC;&#x1F1E7;</button>
+            <button id="pvLangPl" type="button" title="Polski" aria-label="Polski">&#x1F1F5;&#x1F1F1;</button>
+          </span>
+        </summary>
+        <div id="privacyText"></div>
+      </details>
+
     </div>
 
     <footer><div class="wrap">
@@ -331,6 +360,7 @@
            and <a href="https://github.com/shaka-project/shaka-packager" target="_blank" rel="noopener">Shaka&nbsp;Packager</a> for VOD.
            Orchestrated as a containerised <a href="https://www.docker.com/" target="_blank" rel="noopener">Docker</a> stack.</div>
       <div class="row" id="brandCopyright" hidden></div>
+      <div class="row"><a href="#privacy" id="privacyLink">Privacy</a></div>
       <!-- Which build is serving this page. Filled from /api/live, which the
            readiness gate already polls, so it costs no extra request. Stays
            hidden if telemetry is unreachable rather than showing a blank or a
@@ -345,7 +375,9 @@
       // Keys: lead (About paragraph HTML), reference (Reference section body),
       // copyright (a footer row HTML), vodDownloads (a VOD-page HTML block of
       // clip download links; it overrides VOD_DL_DEFAULT, the pinned-release
-      // links this generic image already ships).
+      // links this generic image already ships), privacy (controller,
+      // recipients, authority: plain-text paragraphs, each {en, pl}, added to
+      // the built-in PRIVACY_DEFAULT notice).
       fetch('/brand.json', { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (b) {
@@ -358,7 +390,9 @@
           // the old catch ate the ReferenceError).
           BRAND_DATA = b;
           window.__GUEST_BRAND__ = { d: b.guestDisclaimer, a: b.affiliationNotice };
+          window.__PRIVACY_BRAND__ = b.privacy || null;
           if (typeof renderGuestNotice === 'function') renderGuestNotice(window.__LAST_EP__);
+          if (typeof renderPrivacy === 'function') renderPrivacy();
           if (typeof showVodDownloads === 'function') showVodDownloads();
           // (the VOD page re-calls showVodDownloads itself, so nothing is
           // lost when the guard skips it here)
@@ -923,9 +957,43 @@
         // this wholesale when present.
         var GN_DEFAULT = {
             en: { short: 'Open test endpoint: this stream was submitted by a third party.',
-                  full: 'Open test endpoint. Anyone may broadcast to this endpoint. Streams are submitted by third parties and are not reviewed before they appear. Sessions end automatically after {MAX_H} hours.\n\nTo report a stream, use the report button below. Reported streams are reviewed and removed where appropriate.\n\nConnection details, including IP address, are logged for the purpose of operating and moderating the service, and are retained for {RETENTION_DAYS} days. Anonymised session statistics (country, truncated network address, duration, end reason) are kept beyond that period.\n\nIf you report a stream, your IP address is logged with the report to prevent abuse of the reporting function, and is retained under the same {RETENTION_DAYS}-day rule.\n\nPublishers who misuse the endpoint may be blocked by network address for up to {BAN_DAYS} days.' },
+                  full: 'Open test endpoint. Anyone may broadcast to this endpoint. Streams are submitted by third parties and are not reviewed before they appear. Sessions end automatically after {MAX_H} hours.\n\nTo report a stream, use the report button below. Reported streams are reviewed and removed where appropriate.\n\nConnection details (IP address, stream name and session times) are logged for the purpose of operating and moderating the service, and are retained for {RETENTION_DAYS} days. After that only pseudonymised session statistics are kept: the network part of the address, the first and last character of the stream name, country, and the session\'s start, length and end reason.\n\nIf you report a stream, your IP address is logged with the report to prevent abuse of the reporting function, and is retained under the same {RETENTION_DAYS}-day rule.\n\nPublishers who misuse the endpoint may be blocked by network address for up to {BAN_DAYS} days.\n\nMore under Privacy at the bottom of this page.' },
             pl: { short: 'Otwarty punkt testowy: ta transmisja pochodzi od osoby trzeciej.',
-                  full: 'Otwarty punkt testowy. Ka\u017cdy mo\u017ce nadawa\u0107 na ten punkt. Transmisje s\u0105 przesy\u0142ane przez osoby trzecie i nie s\u0105 sprawdzane przed ich pojawieniem si\u0119. Sesje ko\u0144cz\u0105 si\u0119 automatycznie po maksymalnie {MAX_H} godz.\n\nAby zg\u0142osi\u0107 transmisj\u0119, u\u017cyj przycisku poni\u017cej. Zg\u0142oszone transmisje s\u0105 sprawdzane i w uzasadnionych przypadkach usuwane.\n\nSzczeg\u00f3\u0142y po\u0142\u0105czenia, w tym adres IP, s\u0105 rejestrowane w celu obs\u0142ugi i moderacji us\u0142ugi oraz przechowywane przez {RETENTION_DAYS} dni. Zanonimizowane statystyki sesji (kraj, skr\u00f3cony adres sieciowy, czas trwania, pow\u00f3d zako\u0144czenia) s\u0105 przechowywane d\u0142u\u017cej.\n\nW przypadku zg\u0142oszenia transmisji adres IP zg\u0142aszaj\u0105cego jest rejestrowany wraz ze zg\u0142oszeniem w celu zapobiegania nadu\u017cyciom funkcji zg\u0142aszania i przechowywany zgodnie z t\u0105 sam\u0105 zasad\u0105 {RETENTION_DAYS} dni.\n\nNadawcy nadu\u017cywaj\u0105cy punktu ko\u0144cowego mog\u0105 zosta\u0107 zablokowani na podstawie adresu sieciowego na okres do {BAN_DAYS} dni.' }
+                  full: 'Otwarty punkt testowy. Ka\u017cdy mo\u017ce nadawa\u0107 na ten punkt. Transmisje s\u0105 przesy\u0142ane przez osoby trzecie i nie s\u0105 sprawdzane przed ich pojawieniem si\u0119. Sesje ko\u0144cz\u0105 si\u0119 automatycznie po maksymalnie {MAX_H} godz.\n\nAby zg\u0142osi\u0107 transmisj\u0119, u\u017cyj przycisku poni\u017cej. Zg\u0142oszone transmisje s\u0105 sprawdzane i w uzasadnionych przypadkach usuwane.\n\nSzczeg\u00f3\u0142y po\u0142\u0105czenia (adres IP, nazwa transmisji i czas sesji) s\u0105 rejestrowane w celu obs\u0142ugi i moderacji us\u0142ugi oraz przechowywane przez {RETENTION_DAYS} dni. P\u00f3\u017aniej zostaj\u0105 tylko spseudonimizowane statystyki sesji: cz\u0119\u015b\u0107 sieciowa adresu, pierwszy i ostatni znak nazwy transmisji, kraj oraz pocz\u0105tek, d\u0142ugo\u015b\u0107 i pow\u00f3d zako\u0144czenia sesji.\n\nW przypadku zg\u0142oszenia transmisji adres IP zg\u0142aszaj\u0105cego jest rejestrowany wraz ze zg\u0142oszeniem w celu zapobiegania nadu\u017cyciom funkcji zg\u0142aszania i przechowywany zgodnie z t\u0105 sam\u0105 zasad\u0105 {RETENTION_DAYS} dni.\n\nNadawcy nadu\u017cywaj\u0105cy punktu ko\u0144cowego mog\u0105 zosta\u0107 zablokowani na podstawie adresu sieciowego na okres do {BAN_DAYS} dni.\n\nWi\u0119cej w sekcji Prywatno\u015b\u0107 na dole strony.' }
+        };
+
+        // Built-in privacy notice for the permanent Privacy section. Like
+        // GN_DEFAULT, every sentence describes what this stack does, and the
+        // numbers come from the running config. A deployment adds what only it
+        // knows through brand.json "privacy": controller (replaces the first
+        // paragraph: who runs it and how to reach them), recipients (the CDN,
+        // host or anyone else its traffic passes through) and authority (which
+        // supervisory authority, with its address), each {en, pl}. The guest
+        // paragraphs appear only where the guest endpoint is enabled, the
+        // Telegram one only where alerts are configured.
+        var PRIVACY_DEFAULT = {
+            en: {
+                title: 'Privacy',
+                controller: 'The operator of this server runs this service and is the controller of the personal data described here.',
+                watch: 'When you watch, your browser\'s requests reach the server with your IP address. The server writes each request to its log with the time, the address requested and, where the network in front of the server supplies it, your country. The log is kept for {RETENTION_DAYS} days, to run the service and protect it against abuse. From it the server also counts viewers per country; those counts keep no address.',
+                browser: 'The page keeps three things in your browser and sends none of them anywhere: the language and the colour theme you chose, and the video quality last used.',
+                guest: 'If you broadcast to the open test endpoint, the server records your IP address, the stream name you choose and the times of your session, to run and moderate the endpoint, and keeps them for {RETENTION_DAYS} days. After that the record keeps only the network part of the address (the first three numbers of an IPv4 address, the first three groups of an IPv6 address), the first and last character of the stream name, your country, and the session\'s start, length and end reason. That remainder is pseudonymised, not anonymous, and is kept as statistics about the service. An address that misuses the endpoint can be blocked for up to {BAN_DAYS} days.',
+                report: 'If you report a stream, your IP address is recorded with the report, so that the report button cannot be abused, under the same {RETENTION_DAYS}-day rule.',
+                alerts: 'The operator is told about guest sessions and reports through Telegram. Those messages carry only the network part of an address and the first and last character of the stream name.',
+                basis: 'The legal basis is the controller\'s legitimate interest in running the service, keeping it secure and moderating what is broadcast on it (Art. 6(1)(f) GDPR).',
+                rights: 'You can ask the controller for access to your data, for its correction or erasure, or for its processing to be restricted, and you can object to the processing. You also have the right to lodge a complaint with a data protection supervisory authority.'
+            },
+            pl: {
+                title: 'Prywatno\u015b\u0107',
+                controller: 'Us\u0142ug\u0119 prowadzi operator tego serwera, kt\u00f3ry jest administratorem opisanych tu danych osobowych.',
+                watch: 'Podczas ogl\u0105dania \u017c\u0105dania Twojej przegl\u0105darki docieraj\u0105 do serwera wraz z Twoim adresem IP. Serwer zapisuje ka\u017cde \u017c\u0105danie w dzienniku wraz z czasem, adresem \u017c\u0105danego zasobu oraz, je\u015bli przekazuje go sie\u0107 przed serwerem, Twoim krajem. Dziennik jest przechowywany przez {RETENTION_DAYS} dni w celu obs\u0142ugi us\u0142ugi i ochrony przed nadu\u017cyciami. Na jego podstawie serwer liczy te\u017c widz\u00f3w w poszczeg\u00f3lnych krajach; te liczby nie zawieraj\u0105 \u017cadnych adres\u00f3w.',
+                browser: 'Strona przechowuje w Twojej przegl\u0105darce trzy rzeczy i nigdzie ich nie wysy\u0142a: wybrany j\u0119zyk, motyw kolorystyczny i ostatnio u\u017cywan\u0105 jako\u015b\u0107 obrazu.',
+                guest: 'Je\u015bli nadajesz na otwarty punkt testowy, serwer zapisuje Tw\u00f3j adres IP, wybran\u0105 nazw\u0119 transmisji i czas sesji w celu obs\u0142ugi i moderacji punktu i przechowuje je przez {RETENTION_DAYS} dni. Po tym czasie w zapisie zostaje tylko cz\u0119\u015b\u0107 sieciowa adresu (pierwsze trzy liczby adresu IPv4, pierwsze trzy grupy adresu IPv6), pierwszy i ostatni znak nazwy transmisji, kraj oraz pocz\u0105tek, d\u0142ugo\u015b\u0107 i pow\u00f3d zako\u0144czenia sesji. Ta pozosta\u0142o\u015b\u0107 jest spseudonimizowana, a nie anonimowa, i jest przechowywana jako statystyka us\u0142ugi. Adres, z kt\u00f3rego nadu\u017cyto punktu, mo\u017ce zosta\u0107 zablokowany na okres do {BAN_DAYS} dni.',
+                report: 'Je\u015bli zg\u0142osisz transmisj\u0119, Tw\u00f3j adres IP jest zapisywany wraz ze zg\u0142oszeniem, aby nie mo\u017cna by\u0142o nadu\u017cywa\u0107 przycisku zg\u0142osze\u0144, wed\u0142ug tej samej zasady {RETENTION_DAYS} dni.',
+                alerts: 'Operator otrzymuje powiadomienia o sesjach go\u015bci i zg\u0142oszeniach przez Telegram. Te wiadomo\u015bci zawieraj\u0105 tylko cz\u0119\u015b\u0107 sieciow\u0105 adresu oraz pierwszy i ostatni znak nazwy transmisji.',
+                basis: 'Podstaw\u0105 przetwarzania jest prawnie uzasadniony interes administratora: prowadzenie us\u0142ugi, dbanie o jej bezpiecze\u0144stwo i moderowanie nadawanych tre\u015bci (art. 6 ust. 1 lit. f RODO).',
+                rights: 'Mo\u017cesz za\u017c\u0105da\u0107 od administratora dost\u0119pu do swoich danych, ich sprostowania lub usuni\u0119cia albo ograniczenia ich przetwarzania, a tak\u017ce wnie\u015b\u0107 sprzeciw wobec przetwarzania. Przys\u0142uguje Ci te\u017c prawo wniesienia skargi do organu nadzorczego ds. ochrony danych osobowych.'
+            }
         };
 
         // Disclaimer language: one at a time, English default, choice kept per
@@ -947,9 +1015,88 @@
                     try { localStorage.setItem('gnLang', k.toLowerCase()); } catch (e) {}
                     renderGuestNotice(window.__LAST_EP__);
                     renderGuestEndReason(window.__LAST_EP__);
+                    if (typeof renderPrivacy === 'function') renderPrivacy();
                 });
             });
         });
+
+        // The permanent privacy section. Rendered from PRIVACY_DEFAULT, the
+        // deployment's brand.json "privacy" fields and one /api/live answer
+        // (retention and ban days, whether the guest endpoint and Telegram
+        // alerts are on). Until that answer arrives the defaults stand in.
+        var PV_LIVE = null;
+        function renderPrivacy() {
+            var box = document.getElementById('privacyText');
+            if (!box) return;
+            var lang = gnLang();
+            var t = PRIVACY_DEFAULT[lang];
+            // Its own copy, set by the brand.json callback like __GUEST_BRAND__:
+            // BRAND_DATA is declared (as null) in a later script block, which
+            // resets it when brand.json answered first.
+            var bp = window.__PRIVACY_BRAND__ || {};
+            var pv = (PV_LIVE && PV_LIVE.privacy) || {};
+            var ep = (PV_LIVE && PV_LIVE.endpoint) || {};
+            var v = { RETENTION_DAYS: pv.retention_days || 30,
+                      BAN_DAYS: ep.ban_days || pv.retention_days || 30 };
+            function subst(x) {
+                return (x || '').replace(/\{(RETENTION_DAYS|BAN_DAYS)\}/g, function (_, k) { return v[k]; });
+            }
+            function pick(o) { return o ? (o[lang] || o.en || '') : ''; }
+            var paras = [pick(bp.controller) || t.controller, t.watch, t.browser];
+            if (ep.state && ep.state !== 'off') paras.push(t.guest, t.report);
+            if (pv.telegram) paras.push(t.alerts);
+            if (pick(bp.recipients)) paras.push(pick(bp.recipients));
+            paras.push(t.basis, t.rights + (pick(bp.authority) ? ' ' + pick(bp.authority) : ''));
+            box.textContent = '';
+            paras.forEach(function (block) {
+                var p = document.createElement('p');
+                var text = subst(block);
+                var re = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, last = 0, m;
+                while ((m = re.exec(text))) {
+                    p.appendChild(document.createTextNode(text.slice(last, m.index)));
+                    var a = document.createElement('a');
+                    a.href = 'mailto:' + m[0]; a.textContent = m[0];
+                    p.appendChild(a);
+                    last = m.index + m[0].length;
+                }
+                p.appendChild(document.createTextNode(text.slice(last)));
+                box.appendChild(p);
+            });
+            var title = document.getElementById('privacyTitle');
+            if (title) title.textContent = t.title;
+            var link = document.getElementById('privacyLink');
+            if (link) link.textContent = t.title;
+            ['En', 'Pl'].forEach(function (k) {
+                var b = document.getElementById('pvLang' + k);
+                if (b) b.classList.toggle('on', lang === k.toLowerCase());
+            });
+        }
+        (function () {
+            var d = document.getElementById('privacy');
+            // Opened, not just scrolled to, when reached by its own link or
+            // by a URL ending in #privacy (the address to give senders).
+            function openIfAsked() { if (d && location.hash === '#privacy') d.open = true; }
+            openIfAsked();
+            window.addEventListener('hashchange', openIfAsked);
+            var link = document.getElementById('privacyLink');
+            if (link) link.addEventListener('click', function () { if (d) d.open = true; });
+            ['En', 'Pl'].forEach(function (k) {
+                var b = document.getElementById('pvLang' + k);
+                if (!b) return;
+                b.addEventListener('click', function (ev) {
+                    ev.preventDefault(); ev.stopPropagation();
+                    try { localStorage.setItem('gnLang', k.toLowerCase()); } catch (e) {}
+                    renderPrivacy();
+                    renderGuestNotice(window.__LAST_EP__);
+                    renderGuestEndReason(window.__LAST_EP__);
+                });
+            });
+            renderPrivacy();
+            fetch('/api/live', { cache: 'no-store' })
+                .then(function (r) { return r.json(); })
+                .then(function (p) { PV_LIVE = p; renderPrivacy(); })
+                .catch(function () {});
+        })();
 
         (function () {
             var rb = document.getElementById('guestReportBtn');

@@ -19,19 +19,24 @@
       "path": "/webtools/"
     }
   ],
-  "_comment_guestDisclaimer": "Shown under the player ONLY while a guest session holds the endpoint (GUEST_ENABLED deployments). short = one line by the badge, full = the complete notice; en + pl because GDPR notices are expected in the server's local language. affiliationNotice is a reserved slot for an institutional line; optional institutional line; leave empty to omit it.",
-  "guestDisclaimer": {
-    "en": {
-      "short": "Open test endpoint: this stream was submitted by a third party.",
-      "full": "Open test endpoint. Anyone may broadcast to this endpoint. Streams are submitted by third parties and are not reviewed before they appear. Sessions end automatically after {MAX_H} hours.\n\nTo report a stream, use the report button below. Reported streams are reviewed and removed where appropriate.\n\nConnection details, including IP address, are logged for the purpose of operating and moderating the service, and are retained for {RETENTION_DAYS} days. Anonymised session statistics (country, truncated network address, duration, end reason) are kept beyond that period.\n\nIf you report a stream, your IP address is logged with the report to prevent abuse of the reporting function, and is retained under the same {RETENTION_DAYS}-day rule.\n\nPublishers who misuse the endpoint may be blocked by network address for up to {BAN_DAYS} days."
+  "_comment_guestDisclaimer": "Shown under the player ONLY while a guest session holds the endpoint (GUEST_ENABLED deployments). Omit it to use the player's built-in notice, which describes what telemetry actually keeps; give it only to replace that text, as {en: {short, full}, pl: {short, full}} (short = one line by the badge, full = the complete notice). affiliationNotice is an optional institutional line; leave empty to omit it.",
+  "affiliationNotice": "",
+  "_comment_guestDisclaimer_tokens": "{MAX_H}, {RETENTION_DAYS} and {BAN_DAYS} interpolate at render time from the running config (via /api/live), in a replacement guestDisclaimer and in the built-in text alike, so the numeric claims cannot drift from what the arbiter actually enforces. Keep the tokens when editing the wording.",
+  "_comment_privacy": "Added to the Privacy section at the bottom of the player page, whose built-in text describes what this stack records. Each field is {en, pl}. controller replaces the generic first paragraph (who runs the service and how to reach them), recipients names anyone else the traffic passes through (hosting, CDN, analytics), authority is appended to the sentence on the right to complain. Omit any field to leave it out.",
+  "privacy": {
+    "controller": {
+      "en": "This service is run by Your Name, who is the controller of the personal data described here. Contact: you@example.org.",
+      "pl": "Usługę prowadzi Imię Nazwisko, administrator opisanych tu danych osobowych. Kontakt: you@example.org."
     },
-    "pl": {
-      "short": "Otwarty punkt testowy: ta transmisja pochodzi od osoby trzeciej.",
-      "full": "Otwarty punkt testowy. Każdy może nadawać na ten punkt. Transmisje są przesyłane przez osoby trzecie i nie są sprawdzane przed ich pojawieniem się. Sesje kończą się automatycznie po maksymalnie {MAX_H} godz.\n\nAby zgłosić transmisję, użyj przycisku poniżej. Zgłoszone transmisje są sprawdzane i w uzasadnionych przypadkach usuwane.\n\nSzczegóły połączenia, w tym adres IP, są rejestrowane w celu obsługi i moderacji usługi oraz przechowywane przez {RETENTION_DAYS} dni. Zanonimizowane statystyki sesji (kraj, skrócony adres sieciowy, czas trwania, powód zakończenia) są przechowywane dłużej.\n\nW przypadku zgłoszenia transmisji adres IP zgłaszającego jest rejestrowany wraz ze zgłoszeniem w celu zapobiegania nadużyciom funkcji zgłaszania i przechowywany zgodnie z tą samą zasadą {RETENTION_DAYS} dni.\n\nNadawcy nadużywający punktu końcowego mogą zostać zablokowani na podstawie adresu sieciowego na okres do {BAN_DAYS} dni."
+    "recipients": {
+      "en": "The server is hosted by Example Hosting. Visitors reach it through Example CDN, which carries the traffic for the operator.",
+      "pl": "Serwer jest utrzymywany przez Example Hosting. Ruch do serwera przechodzi przez Example CDN, który przenosi go na rzecz operatora."
+    },
+    "authority": {
+      "en": "In Poland that is the President of the Personal Data Protection Office (uodo.gov.pl).",
+      "pl": "W Polsce jest to Prezes Urzędu Ochrony Danych Osobowych (uodo.gov.pl)."
     }
   },
-  "affiliationNotice": "",
-  "_comment_guestDisclaimer_tokens": "{MAX_H}, {RETENTION_DAYS} and {BAN_DAYS} interpolate at render time from the running config (via /api/live), so the numeric claims cannot drift from what the arbiter actually enforces. Keep the tokens when editing the wording.",
   "_comment_vodBase": "Empty or absent = VOD served from this host. Set to a URL to serve it externally. The URL is prepended to the /vod-dash/... paths, so the remote must mirror that tree and allow CORS from the player origin, including the 'range' request header (DASH SegmentBase addresses by byte range).",
   "vodBase": "",
   "_comment_webAnalyticsToken": "Optional Cloudflare Web Analytics site token; when set, the VOD page (and only the VOD page) loads the cookieless beacon. The token is public by nature (it appears in page source) but deployment-specific, hence here and not in the committed page. Create the Web Analytics site with automatic setup DISABLED, or Cloudflare injects the beacon on every proxied page including the live player.",
