@@ -65,9 +65,9 @@ jobs:
       # the action's SHA does not pin the scanner: trivy-action installs
       # whatever its own `version` input defaults to (v0.70.0 at v0.36.0), so
       # the scanner would move only when the action did, and nothing here would
-      # say which one ran. scripts/scan-gateway.sh pins its own scanner by
-      # digest and moves only after the `cosign verify` its comment describes,
-      # so it may lag this line by a release; it must never lead it.
+      # say which one ran. scripts/scan-gateway.sh pins the same release by
+      # digest, checked with `cosign verify` as its comment describes; move
+      # the two together.
       TRIVY_VERSION: v0.77.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,12 +113,6 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
 
-      # trivyignores is set HERE ONLY. telemetry ships docker-ce-cli for the
-      # mounted socket, so Trivy sees the Go stdlib linked into that binary and
-      # reports Go CVEs against this image; .trivyignore.yaml waives eight of
-      # them until 2026-09-15, with the reachability argument and the retirement
-      # test written out in the file. Scoping it to this step keeps the waiver
-      # from silently covering the other three images.
       - name: scan telemetry
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -128,13 +122,7 @@ jobs:
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
           exit-code: '1'
-          trivyignores: .trivyignore.yaml
 
-      # trivyignores is set HERE ONLY, same reasoning as telemetry above.
-      # .trivyignore-srt-gateway.yaml waives CVE-2026-53615 (libblkid, no fixed
-      # package in trixie yet) with a traced dependency chain specific to this
-      # image, kept in its own file rather than telemetry's so this waiver
-      # cannot silently cover the other two images either.
       - name: scan srt-gateway
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -144,7 +132,6 @@ jobs:
           severity: 'HIGH,CRITICAL'
           ignore-unfixed: true
           exit-code: '1'
-          trivyignores: .trivyignore-srt-gateway.yaml
 
       - name: scan hoast-player
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
