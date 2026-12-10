@@ -3872,11 +3872,112 @@ def collect_once():
     PUB.write_text(json.dumps(pub))   # in-place: stable inode for the hoast-player bind mount
 
 
-def serve():
-    DATA.mkdir(parents=True, exist_ok=True)
+# The files in DATA that the dashboard serves: the page, the snapshot it polls,
+# and the viewer history docs/ENDPOINTS.md lists. Everything else in DATA is
+# private bookkeeping that this port must not hand out: guest_sessions.csv,
+# guest_reports.csv and guest_bans.csv hold guest and reporter addresses, and
+# renderer_state.json holds the salt beside the hashed listener addresses.
+DASH_FILES = ("index.html", "stats.json", "viewers.csv")
+
+
+def _same_origin(origin, host):
+    """Whether an Origin header names the host the request was sent to.
+
+    Compares scheme-less host[:port] with the default port of the Origin's
+    scheme removed on both sides, so `https://example.org` matches Host
+    `example.org`. A whole-value comparison, never a prefix or suffix match,
+    so example.org.attacker.test does not pass (OWASP CSRF Prevention Cheat
+    Sheet, "Checking the Origin Header"). `null` and anything that is not an
+    http(s) origin never match.
+    """
+    try:
+        u = urllib.parse.urlsplit(origin.strip())
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https") or not u.hostname or not host:
+        return False
+    default = ":443" if u.scheme == "https" else ":80"
+
+    def norm(netloc):
+        netloc = netloc.strip().lower()
+        return netloc[:-len(default)] if netloc.endswith(default) else netloc
+    return norm(u.netloc) == norm(host)
+
+
+# The POST routes that scripts call with neither Sec-Fetch-Site nor Origin:
+# the guest suites in scripts/ end, ban and unban a session and file reports
+# with curl or urllib. No script, workflow or gateway POSTs any other route;
+# those are pressed only from a page (the dashboard's buttons, the player's
+# start button), so there a request without either header is refused.
+BARE_POSTS = ("/api/guest/kill", "/api/guest/ban", "/api/guest/unban", "/api/guest/report")
+
+# The values Sec-Fetch-Site may carry (W3C Fetch Metadata, "Sec-Fetch-Site").
+FETCH_SITES = ("same-origin", "same-site", "cross-site", "none")
+
+
+def _cross_site_refusal(headers, bare_ok=False):
+    """None when a state-changing request may proceed, else why it may not.
+
+    The OWASP CSRF Prevention Cheat Sheet's "Fetch Metadata headers" policy.
+    Sec-Fetch-Site, when present, decides: only `same-origin` passes. The
+    dashboard's buttons and the player page (through hoast-player's proxy,
+    which passes the header on) are same-origin to what they call;
+    `same-site` is refused because no sibling site is meant to drive these
+    verbs, and the dashboard on :8090 and the player on :8080 of one address
+    are same-site to each other. A value outside the four the specification
+    defines is ignored, as it asks servers to do, and the Origin check below
+    decides instead. Browsers send Sec-Fetch-Site only to potentially
+    trustworthy URLs (W3C Fetch Metadata, "append the Fetch metadata headers
+    for a request"), so over plain http on a LAN or tailnet address it is
+    absent and the cheat sheet's mandatory fallback applies: the Origin
+    header must name the Host the request was sent to.
+
+    A request with neither header passes only when `bare_ok` (a BARE_POSTS
+    route). A browser always sends Origin on a POST (Fetch Standard, "append
+    a request Origin header": every method but GET and HEAD gets one, `null`
+    at worst), so such a request comes from a script, which a cross-site
+    page cannot make a current browser send. Everywhere else the cheat
+    sheet's rule holds ("Checking the Origin Header": missing headers are not
+    evidence of a same-origin request), which also covers an old browser
+    that sends neither.
+    """
+    site = (headers.get("Sec-Fetch-Site") or "").strip().lower()
+    if site in FETCH_SITES:
+        return None if site == "same-origin" else f"Sec-Fetch-Site {site!r}"
+    origin = headers.get("Origin")
+    if origin is None:
+        return None if bare_ok else "neither Sec-Fetch-Site nor Origin"
+    if _same_origin(origin, headers.get("Host") or ""):
+        return None
+    return "Origin does not match Host"
+
+
+def dashboard_handler():
+    """The request handler class for the :8090 server, rooted at DATA."""
     class H(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *a, **k): super().__init__(*a, directory=str(DATA), **k)
         def log_message(self, *a): pass
+
+        def send_head(self):
+            # Serve only DASH_FILES and the root (which answers with
+            # index.html). translate_path() has already dropped the query,
+            # decoded the path and resolved "..", and realpath() resolves
+            # symlinks: the Python docs warn that SimpleHTTPRequestHandler
+            # follows them out of its directory (http.server, "Security
+            # considerations"), so a link in DATA pointing elsewhere is
+            # refused, not followed. HEAD comes through here too.
+            root = os.path.realpath(str(DATA))
+            want = os.path.realpath(self.translate_path(self.path))
+            if want != root and want not in {os.path.join(root, f) for f in DASH_FILES}:
+                self.send_error(404, "File not found")
+                return None
+            return super().send_head()
+
+        def list_directory(self, path):
+            # The root without its index.html would otherwise be listed,
+            # naming every private file in DATA (http.server, do_GET).
+            self.send_error(404, "File not found")
+            return None
 
         def end_headers(self):
             # The dashboard is redeployed often and the browser was holding onto
@@ -3893,6 +3994,10 @@ def serve():
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(b)))
             self.send_header("Cache-Control", "no-store")
+            if self.command == "POST":
+                # the answer depends on these request headers (see do_POST);
+                # OWASP CSRF Prevention Cheat Sheet, "Rollout & testing"
+                self.send_header("Vary", "Sec-Fetch-Site, Origin")
             self.end_headers()
             self.wfile.write(b)
 
@@ -4034,6 +4139,17 @@ def serve():
 
         def do_POST(self):
             p = self.path.split("?")[0]
+            # Every POST here changes something (the operator's verbs, the
+            # public start and report proxied by hoast-player), and a bare
+            # fetch() POST is a CORS "simple" request any web page can make a
+            # visitor's or the operator's browser send. Refuse the ones a
+            # browser marks as coming from another site, and outside the
+            # script routes in BARE_POSTS the ones that carry no mark at all;
+            # see _cross_site_refusal for the rule and its sources.
+            why = _cross_site_refusal(self.headers, bare_ok=p in BARE_POSTS)
+            if why:
+                print(f"refused POST {p} ({why})", flush=True)
+                return self._json(403, {"ok": False, "error": "cross-site request refused"})
             if p == "/api/start":
                 return self._json(200, source_start())
             # /api/stop is reachable only on this port, which is bound to
@@ -4070,6 +4186,13 @@ def serve():
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 return self._json(200, restart_services((q.get("svc") or [""])[0]))
             return self._json(404, {"ok": False, "error": "not found"})
+
+    return H
+
+
+def serve():
+    DATA.mkdir(parents=True, exist_ok=True)
+    H = dashboard_handler()
 
     # daemon_threads: a handler thread must never hold the process open at
     # shutdown. The 2026-08-09 flood proved the other half matters more - this

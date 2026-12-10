@@ -66,6 +66,12 @@ jobs:
       - name: the guest grace timer against a stepped wall clock
         run: python3 tests/telemetry/test_guest_grace.py
 
+      - name: telemetry alerts are latched only once delivered
+        run: python3 tests/telemetry/test_alert_delivery.py
+
+      - name: the dashboard serves only its own files and refuses cross-site POSTs
+        run: python3 tests/telemetry/test_dashboard_http.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'
