@@ -3,7 +3,7 @@
 Operations monitoring for the HOA 360° stack, shipped as a compose service so any deployment gets it for free. Three outputs from one small stdlib collector:
 
 1. **Private dashboard** - `http://<host>:8090/` (service health, encoder speed, viewers + countries, CPU temp, disk, uptime, sparklines). Bind `:8090` to a private interface (e.g. Tailscale) in `docker-compose.override.yml`; never publish it.
-2. **Breakage-only push alerts** (Telegram out of the box; see [Alerting](#alerting) to swap it) - fire on the *rising edge* of a sustained problem (debounced: must persist `DEBOUNCE` consecutive checks) and again on recovery, so transient blips stay quiet. Disabled unless `BOT_TOKEN`/`CHAT_ID` are set.
+2. **Breakage-only push alerts** (Telegram out of the box; see [Alerting](#alerting) to swap it) - fire on the *rising edge* of a sustained problem (debounced: must persist `DEBOUNCE` consecutive checks) and again on recovery, so transient blips stay quiet. An alert that Telegram does not accept is sent again at the next check, and at each check after that for as long as the problem lasts; an unaccepted recovery message is sent again the same way for as long as the recovery holds; when Telegram asks the sender to slow down (`retry_after`), nothing is sent until that time has passed. Disabled unless `BOT_TOKEN`/`CHAT_ID` are set.
 3. **Curated public `status.json`** - written to the shared `status-public` volume and served by `hoast-player` at `/status/status.json` for the player's collapsible status panel. Deliberately excludes host internals (temp, disk, load stay on the private dashboard).
 
 <div align="center"> <img src="../docs/images/telemetry-dashboard.png" width="85%" alt="The telemetry dashboard: a services row showing srt-gateway, rtmp-ingest, earshot, hoast-player and telemetry all healthy; reachability chips for the tunnel, the VOD origin and the backup; stream detail (resolution, bitrate, egress, RTMP links, segment age); host load, memory, disk and uptime; and three-hour history sparklines for viewers, CPU temperature and stream liveness."> </div>
@@ -14,7 +14,7 @@ Operations monitoring for the HOA 360° stack, shipped as a compose service so a
 
 Telegram ships as the default because it needs the least: create a bot, set `BOT_TOKEN`/`CHAT_ID`, done - no account approval, no daemon, one HTTPS POST. Unset either variable and nothing is sent or contacted.
 
-If you would rather not use it, swapping is deliberately small: `telegram()` in `collect.py` is under 60 lines across seven call sites, and it only ever needs to turn a string into one outbound request. The constraint to respect is that this service is **stdlib only** (see the Dockerfile), so a replacement should be reachable with `urllib` or `smtplib` rather than a vendor SDK. These are all straightforward\*:
+If you would rather not use it, swapping is deliberately small: `telegram()` in `collect.py` is under 90 lines, most of them comments, across seven call sites, and it only ever needs to turn a string into one outbound request and return `True` when the service accepted it, `False` when it did not, so that an undelivered alert is tried again. The constraint to respect is that this service is **stdlib only** (see the Dockerfile), so a replacement should be reachable with `urllib` or `smtplib` rather than a vendor SDK. These are all straightforward\*:
 
 | Instead of Telegram | Why |
 |---|---|

@@ -14,7 +14,7 @@
 # docker CLI (installed in the image; the socket is mounted read-write, because
 # on-demand idling starts and stops the loop-source container).
 import hashlib, hmac, json, os, re, socket, subprocess, time, ipaddress, threading, uuid
-import http.server, socketserver, urllib.parse, urllib.request
+import http.server, socketserver, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -3255,9 +3255,25 @@ def codec_name(c):
     return c.split(".")[0]
 
 
-def telegram(msg):
+# Epoch before which no message is sent: Telegram's flood control answers a
+# request that came too fast with `retry_after`, the number of seconds left
+# before the request can be repeated (Bot API, "ResponseParameters"). Sending
+# earlier only earns another refusal. A one-element list so every thread that
+# sends sees the same value.
+_tg_quiet_until = [0.0]
+
+
+def telegram(msg, when=None):
+    """Send one message to the operator's chat.
+
+    Returns True when Telegram accepted it, or when no bot is configured and so
+    there is nothing to deliver; False when a configured send failed. A caller
+    that must not lose the message (evaluate_alerts) keeps it and tries again
+    on its next poll. `when` is the epoch the event was detected, printed in
+    the footer; it defaults to now.
+    """
     if not BOT or not CHAT:
-        return
+        return True
     # Dashboard link tail. Telegram only auto-linkifies hostnames with a
     # real TLD (IPs work, a bare TLD-less hostname never does), so deployments
     # set TEL_DASH_URL to a resolvable full URL (e.g. the Tailscale MagicDNS
@@ -3278,33 +3294,63 @@ def telegram(msg):
     # than the MagicDNS name it replaced. Only one of the three call sites here
     # used to name the host at all, so guest auto-end and guest-report alerts
     # arrived with no way to tell which machine sent them. The report date is
-    # DETECTION time, which is not Telegram's delivery time when a send is
-    # retried or the network stalls.
+    # DETECTION time (the caller's `when`), which is not Telegram's delivery
+    # time when a send is retried or the network stalls.
     if HOST and f"Server:" not in msg:
-        when = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
+        stamp = (datetime.fromtimestamp(when) if when is not None
+                 else datetime.now()).astimezone().strftime("%Y-%m-%d %H:%M:%S")
         foot = []
         if tail:
             foot.append(f"{'Link (TS):':<13}{tail}")
-        foot.append(f"{'Report Date:':<13}{when}")
+        foot.append(f"{'Report Date:':<13}{stamp}")
         foot.append(f"{'Server:':<13}{HOST}")
         msg = msg + "\n\n" + "\n".join(foot)
+    wait = _tg_quiet_until[0] - time.time()
+    if wait > 0:
+        print(f"telegram send DEFERRED, flood control asks for {int(wait) + 1} s more; "
+              f"not delivered: {msg[:80]!r}", flush=True)
+        return False
     data = urllib.parse.urlencode({"chat_id": CHAT, "text": msg}).encode()
-    # One retry, then a log line. A swallowed failure here used to be
+    # One retry, then a log line and False. A swallowed failure here used to be
     # invisible, which on the alerting path is the worst possible place for
     # silence: the operator reads "no message" as "all healthy". A print is
     # enough - it lands in `docker logs`, which the dead-man's journal and a
-    # human debugging "why no Telegram" both reach. Deliberately no queue or
-    # long backoff: alerts are only useful fresh, and the next collect tick
-    # re-alerts anyway if the condition persists.
+    # human debugging "why no Telegram" both reach. No queue in here: the
+    # caller decides whether a message is worth another try. evaluate_alerts
+    # keeps an undelivered alert and sends it again on its next poll for as
+    # long as the condition lasts; the one-off guest notices are not retried.
+    # Success is the Bot API's own verdict: every answer is a JSON object
+    # whose Boolean `ok` says whether the request succeeded (Bot API,
+    # "Making requests").
     for attempt in (1, 2):
         try:
-            urllib.request.urlopen(f"https://api.telegram.org/bot{BOT}/sendMessage", data=data, timeout=10)
-            return
+            r = urllib.request.urlopen(f"https://api.telegram.org/bot{BOT}/sendMessage", data=data, timeout=10)
+            body = json.loads(r.read().decode() or "{}")
+            if body.get("ok") is True:
+                return True
+            err = f"ok=false: {body.get('description')}"
+        except urllib.error.HTTPError as e:
+            err, retry_after = f"HTTP {e.code}", None
+            try:
+                body = json.loads(e.read().decode())
+                err += f": {body.get('description')}"
+                retry_after = (body.get("parameters") or {}).get("retry_after")
+            except Exception:
+                pass
+            if isinstance(retry_after, int) and retry_after > 0:
+                # Flood control: an immediate retry would be refused too, so
+                # hold every send until the time Telegram named has passed.
+                _tg_quiet_until[0] = time.time() + retry_after
+                print(f"telegram send REFUSED ({err}), waiting {retry_after} s; "
+                      f"not delivered: {msg[:80]!r}", flush=True)
+                return False
         except Exception as e:
-            if attempt == 2:
-                print(f"telegram send FAILED twice ({e.__class__.__name__}: {e}); alert not delivered: {msg[:80]!r}", flush=True)
-            else:
-                time.sleep(2)
+            err = f"{e.__class__.__name__}: {e}"
+        if attempt == 2:
+            print(f"telegram send FAILED twice ({err}); not delivered: {msg[:80]!r}", flush=True)
+            return False
+        time.sleep(2)
+    return False
 
 def dur_short(sec):
     """Compact episode length: 45s, 4m, 1h12m."""
@@ -3524,7 +3570,7 @@ def evaluate_alerts(s):
         state = {}
     counts, fired = state.get("_counts", {}), state.get("_fired", {})
     since, worst = state.get("_since", {}), state.get("_worst", {})
-    active, msgs = [], []
+    active = []
     down = [f"{x['name']} ({x.get('health') or x.get('state') or 'down'})"
             for x in s["services"] if not x["healthy"]]
     d, t = s["system"]["disk_used_pct"], s["system"]["temp_c"]
@@ -3542,7 +3588,6 @@ def evaluate_alerts(s):
         _pub_since = None
     elif _pub_since is None:
         _pub_since = time.time()
-    state["_pub_since"] = _pub_since
     _pub_for = (time.time() - _pub_since) if _pub_since else 0
     stalled = bool(st["publishing"] and st["segment_age_s"] is not None
                    and st["segment_age_s"] > SEG_STALE_S and _pub_for > SEG_STALE_S)
@@ -3558,35 +3603,69 @@ def evaluate_alerts(s):
         "tunnel_down":    (bool(s.get("tunnel")) and s["tunnel"]["connected"] is False, "cloudflared tunnel DISCONNECTED: box healthy but unreachable from outside", "tunnel reconnected", (s.get("tunnel") or {}).get("conns"), "min"),
         "backup_stale":   (bool(s.get("backup")) and s["backup"]["stale"], f"telemetry backup STALE: last successful pull {(s.get('backup') or {}).get('age_h')} h ago (limit {BACKUP_MAX_AGE_H} h)", "backup pulls resumed", (s.get("backup") or {}).get("age_h"), "max"),
     }
+    # THE LATCH FOLLOWS DELIVERY. fired[key] means "the operator has been told
+    # this is wrong", so it turns on only when Telegram accepted the alert and
+    # off only when it accepted the recovery. It used to be set before the
+    # send, so an alert lost to a network or Telegram outage was never repeated
+    # while the condition lasted and the operator next heard only the recovery
+    # line. Now an undelivered message is sent again on the next poll (one
+    # INTERVAL later, not in a loop), with the detection time kept for its
+    # footer and duration: since[key] for the alert, ended[key] for the
+    # recovery. An episode that ends before its alert got through is dropped
+    # without a recovery line, as a shorter-than-DEBOUNCE one always was.
+    # After the first failed send in a pass the rest wait for the next poll
+    # too, so an unreachable Telegram costs one send timeout per poll, not one
+    # per condition.
+    ended = state.get("_ended", {})
+    now = time.time()
+    sending = [True]
+
+    def send(text, at):
+        if sending[0] and telegram(f"🎛️ {text}", when=at):   # telegram() appends the host
+            return True
+        sending[0] = False
+        return False
+
     for key, (cond, problem, recovered, metric, worse) in conds.items():
         counts[key] = (counts.get(key, 0) + 1) if cond else 0
-        if cond and metric is not None:
-            prev = worst.get(key)
-            if prev is None or (metric < prev if worse == "min" else metric > prev):
-                worst[key] = metric
+        if cond:
+            ended.pop(key, None)           # back before its recovery got through
+            if metric is not None:
+                prev = worst.get(key)
+                if prev is None or (metric < prev if worse == "min" else metric > prev):
+                    worst[key] = metric
         if cond and counts[key] >= DEBOUNCE and not fired.get(key):
-            msgs.append("🔴 " + problem)
-            fired[key] = True
-            since[key] = time.time()
+            since.setdefault(key, now)
+            if send("🔴 " + problem, since[key]):
+                fired[key] = True
         elif not cond and fired.get(key):
+            t_end = ended.setdefault(key, now)
             bits = []
             if since.get(key):
-                bits.append(dur_short(time.time() - since[key]))
+                bits.append(dur_short(t_end - since[key]))
             w = worst.get(key)
             if w is not None and key in WORST_FMT:
                 bits.append(WORST_FMT[key](w))
-            msgs.append("✅ " + recovered + (f" ({', '.join(bits)})" if bits else ""))
-            fired[key] = False
-        if not cond:                       # episode over, whether or not it fired
+            if send("✅ " + recovered + (f" ({', '.join(bits)})" if bits else ""), t_end):
+                fired[key] = False
+                ended.pop(key, None)
+        if not cond and not fired.get(key):   # episode over and nothing left to tell
             since.pop(key, None)
             worst.pop(key, None)
-        if fired.get(key):
+        # The dashboard banner shows the condition, delivered or not: an
+        # alert still waiting for Telegram is exactly one the operator should
+        # see on the page.
+        if cond and counts[key] >= DEBOUNCE:
             active.append(key)
-    state["_counts"], state["_fired"] = counts, fired
-    state["_since"], state["_worst"] = since, worst
-    STATE.write_text(json.dumps(state))
-    for m in msgs:
-        telegram(f"🎛️ {m}")          # host is appended by telegram() for every sender
+    # Sends can take a while, and idle_state() writes this same file from
+    # other threads, so re-read it and replace only this function's keys.
+    try:
+        cur = json.loads(STATE.read_text())
+    except Exception:
+        cur = {}
+    cur.update(_pub_since=_pub_since, _counts=counts, _fired=fired,
+               _since=since, _worst=worst, _ended=ended)
+    STATE.write_text(json.dumps(cur))
     return active
 
 CSV_METHOD_MARK = "methodology-change-2026-08-07-viewers-require-segments"
