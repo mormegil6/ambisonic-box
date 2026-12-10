@@ -22,7 +22,7 @@ jobs:
     name: shell, python, yaml
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: shell syntax (every script must at least parse)
         run: |
@@ -104,7 +104,7 @@ jobs:
       RTMP_OWNER_KEY: ci-interpolation-only-never-served
       LOOP_SOURCE_KEY: ci-interpolation-only-never-served
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: docker compose config is valid
         run: docker compose config --quiet
@@ -150,7 +150,7 @@ jobs:
     name: no retired identifiers
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: retired names must not come back
         run: |
@@ -210,7 +210,7 @@ jobs:
     name: docs match the compose default
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: FFMPEG_FLAGS default, README and .env.example agree
         run: |
@@ -344,7 +344,7 @@ jobs:
     name: player cache key matches its bundle
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # the bundle lives in the hoast360 submodule
           submodules: true
@@ -380,7 +380,7 @@ jobs:
     name: version metadata agrees
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: telemetry/VERSION, CITATION.cff and the tag say the same thing
         env:

@@ -20,6 +20,26 @@ CACHE_MAX_MB="${TRIVY_CACHE_MAX_MB:-2000}"    # see the note below before loweri
 CONTAINER="${GATEWAY_CONTAINER:-ambi-box-srt-gateway-1}"
 RUN="${*:-}"          # optional prefix, e.g. "ssh box"
 
+# The scanner runs with the Docker socket mounted, which is root on the target
+# host, so it is pinned to one release by digest rather than taken from a tag.
+# Tags are not safe here: in March 2026 Docker Hub's aquasec/trivy `latest`
+# served the malicious 0.69.4, and 0.69.5 and 0.69.6 were pushed there for
+# about ten hours, while images referenced by digest were unaffected (advisory
+# GHSA-69fq-xp46-6x23, which names 0.69.2 and 0.69.3 as the safe releases).
+# The vulnerability database is downloaded separately at run time, so an older
+# scanner still reports current CVEs for as long as the database schema it
+# reads (version 2) is published.
+# To update: pick a release that is listed on github.com/aquasecurity/trivy/releases
+# (the malicious 0.69.5 and 0.69.6 existed only on Docker Hub), read its digest
+# with `docker buildx imagetools inspect aquasec/trivy:<version>`, check that
+# ghcr.io/aquasecurity/trivy:<version> gives the same digest, verify that image
+# with `cosign verify` as the advisory's "How to Verify" section shows, and
+# change both lines together. TRIVY_VERSION is only printed; the digest alone
+# selects the image.
+TRIVY_VERSION=0.69.3
+TRIVY_DIGEST=sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c
+TRIVY_IMAGE="aquasec/trivy@$TRIVY_DIGEST"
+
 d() { if [ -n "$RUN" ]; then $RUN "$@"; else sh -c "$*"; fi; }
 
 # BOUND THE CACHE, and own it. Two problems, one line each.
@@ -54,13 +74,13 @@ if [ "$CACHE_MB" -gt "$CACHE_MAX_MB" ]; then
     d "rm -rf $CACHE" && d "mkdir -p $CACHE"
 fi
 
-echo "== scanning $IMAGE for HIGH/CRITICAL =="
+echo "== scanning $IMAGE for HIGH/CRITICAL (trivy $TRIVY_VERSION) =="
 REPORT=$(d "docker run --rm \
     --user \$(id -u):'"$DGID"' \
     -e TRIVY_CACHE_DIR=/tmp/trivycache \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v $CACHE:/tmp/trivycache \
-    aquasec/trivy:latest image --scanners vuln --severity HIGH,CRITICAL \
+    $TRIVY_IMAGE image --scanners vuln --severity HIGH,CRITICAL \
     --quiet '$IMAGE'" 2>/dev/null) || {
         echo "scan failed (is docker reachable, and the image built?)" >&2; exit 1; }
 echo "   trivy cache after: $(d "du -sh $CACHE 2>/dev/null | cut -f1")"

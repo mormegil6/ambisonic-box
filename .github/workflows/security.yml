@@ -38,7 +38,7 @@ jobs:
     name: secret scan (full history)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # gitleaks wants the whole history: this repo had a history purge in
           # July and carries placeholder credentials by design, so the tree
@@ -46,7 +46,7 @@ jobs:
           fetch-depth: 0
 
       - name: gitleaks
-        uses: gitleaks/gitleaks-action@v3
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -62,11 +62,11 @@ jobs:
       RTMP_OWNER_KEY: ci-interpolation-only-never-served
       LOOP_SOURCE_KEY: ci-interpolation-only-never-served
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # NO LAYER CACHE HERE, deliberately, unlike the build workflow. The images
       # patch their bases with `apk upgrade`, and Docker caches a RUN by its
@@ -79,7 +79,7 @@ jobs:
       # `apk add`, which never upgrades what the base already carries. This
       # setting keeps the fix for it from being cached away.)
       - name: build images
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           files: docker-compose.yml
           load: true
@@ -96,7 +96,7 @@ jobs:
       # has the detail), and failing on them would train everyone to ignore
       # this job.
       - name: scan the images we control
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ambi-box-rtmp-ingest:latest
@@ -111,7 +111,7 @@ jobs:
       # test written out in the file. Scoping it to this step keeps the waiver
       # from silently covering the other three images.
       - name: scan telemetry
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ambi-box-telemetry:local
@@ -126,7 +126,7 @@ jobs:
       # image, kept in its own file rather than telemetry's so this waiver
       # cannot silently cover the other two images either.
       - name: scan srt-gateway
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ambi-box-srt-gateway:local
@@ -136,7 +136,7 @@ jobs:
           trivyignores: .trivyignore-srt-gateway.yaml
 
       - name: scan hoast-player
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ambi-box-hoast-player:latest
@@ -146,7 +146,7 @@ jobs:
 
       - name: scan earshot (report only, submoduled fork)
         continue-on-error: true
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
           image-ref: ambi-box-earshot:local
@@ -165,13 +165,13 @@ jobs:
       matrix:
         language: [python, javascript-typescript]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: github/codeql-action/init@v4
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           config-file: ./.github/codeql-config.yml
 
-      - uses: github/codeql-action/analyze@v4
+      - uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: /language:${{ matrix.language }}

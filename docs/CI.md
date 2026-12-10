@@ -17,6 +17,8 @@ A docs-only push (`**.md`, `docs/**`, `LICENSE`) skips `build`, `integration` an
 | `security` | pushes, PRs, Mondays | 14 to 21 min |
 | `ghcr-publish` | `v[0-9]*` tags (so not `vod-clips`), and manual dispatch | 10 min |
 
+Every action the workflows use is pinned to a full commit SHA, with its release in a trailing comment (`actions/checkout@<sha> # v7.0.1`), as GitHub's [Secure use reference](https://docs.github.com/en/actions/reference/security/secure-use#using-third-party-actions) recommends for repositories that do not use a workflow dependency lockfile (the measure that page now ranks first). A tag can be moved by whoever controls the action's repository; in March 2026 76 of `aquasecurity/trivy-action`'s 77 tags were repointed at an infostealer ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)), and the advisory's recommended actions include pinning to full commit SHAs. Dependabot's monthly `github-actions` updates ([`.github/dependabot.yml`](../.github/dependabot.yml)) move each SHA and its comment together. GitHub states that Dependabot raises no security alerts for SHA-pinned actions, so those pull requests are the only automatic notice of a newer or fixed release.
+
 ## Why each check exists
 
 Nothing here is generic. Every check traces to a mistake this project actually made, named below with the check that now catches it.

@@ -72,13 +72,13 @@ jobs:
       RTMP_OWNER_KEY: ci-interpolation-only-never-served
       LOOP_SOURCE_KEY: ci-interpolation-only-never-served
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # hoast-player's context is the repo root and it needs the patched
           # player, which is a submodule
           submodules: recursive
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # integration.yml reads the amd64 scopes this writes. A pull request
       # reads main's cache and writes none of its own: a full write of both
@@ -99,7 +99,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: build every compose target
-        uses: docker/bake-action@v7
+        uses: docker/bake-action@59cb1203cd42bcefd40a1b6d73b589e48c86040e # v7.5.0
         with:
           files: docker-compose.yml
           # keep the images in the local docker daemon so later steps can

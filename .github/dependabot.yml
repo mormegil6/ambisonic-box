@@ -11,8 +11,18 @@ version: 2
 # The player's npm tree lives in the hoast360 submodule, a separate repository
 # that has to be updated there.
 #
-# What IS worth watching is the CI itself, and the base images below - a pinned
-# action that goes stale is how a pipeline quietly stops meaning what it says.
+# What IS worth watching is the CI itself, and the base images below. Every
+# action in .github/workflows is pinned to a full commit SHA with its release in
+# a trailing comment (`@<sha> # v7.0.1`), as GitHub's "Secure use reference"
+# recommends under "Using third-party actions" for repositories without a
+# workflow dependency lockfile (which that page ranks first): a tag can be moved
+# by whoever controls the action's repository, as 76 of trivy-action's 77 tags
+# were in March 2026 (GHSA-69fq-xp46-6x23), and a SHA cannot. A SHA also never
+# moves forward on its own, so this entry is what keeps the pins current:
+# Dependabot rewrites the SHA and the comment together. The same page says
+# Dependabot "will not create alerts for actions pinned to SHA values", so these
+# monthly pull requests are the only automatic notice that a pinned action has a
+# newer or fixed release.
 updates:
   - package-ecosystem: github-actions
     directory: /

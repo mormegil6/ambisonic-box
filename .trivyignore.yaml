@@ -28,8 +28,11 @@
 #
 # HOW TO RETIRE IT
 #   docker compose build --pull --no-cache telemetry
-#   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy \
+#   docker run --rm -v /var/run/docker.sock:/var/run/docker.sock <TRIVY_IMAGE> \
 #     image --severity HIGH,CRITICAL --ignore-unfixed ambi-box-telemetry:local
+# where <TRIVY_IMAGE> is the digest-pinned image set in scripts/scan-gateway.sh,
+# never a tag: the scanner gets the Docker socket, and in March 2026 Docker
+# Hub's aquasec/trivy tags served malicious builds (GHSA-69fq-xp46-6x23).
 # If that is clean, delete this file and the `trivyignores:` line that points at
 # it. Do not extend the dates without repeating the rebuild test.
 #
