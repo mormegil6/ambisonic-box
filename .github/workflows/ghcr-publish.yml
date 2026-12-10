@@ -375,8 +375,24 @@ jobs:
         run: |
           set -euo pipefail
           checked=$(docker image inspect --format '{{json .RootFS.Layers}}' "$IMAGE" | jq -c .)
-          pushed=$(docker buildx imagetools inspect "$PUSHED" --format '{{json .Image}}' \
-                     | jq -c 'if has("rootfs") then .rootfs.diff_ids else [.[]][0].rootfs.diff_ids end')
+          # GHCR does not always serve a manifest the moment its push returns:
+          # on v1.5.3 the earshot index, by far the largest image, answered
+          # "not found" 0.5 to 2.5 s after the push on both architectures, in
+          # the first run and in its re-run, while the small images passed;
+          # the same digest was there when asked a few seconds later, and a
+          # second re-run went through. So "not found" is retried for up to a minute before it
+          # counts; any other failure, and a real mismatch below, still stops
+          # the run at once.
+          for try in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            if raw=$(docker buildx imagetools inspect "$PUSHED" --format '{{json .Image}}' 2>"$RUNNER_TEMP/inspect.err"); then
+              break
+            fi
+            grep -q 'not found' "$RUNNER_TEMP/inspect.err" || { cat "$RUNNER_TEMP/inspect.err" >&2; exit 1; }
+            [ "$try" -lt 12 ] || { echo "::error::$PUSHED was still not found a minute after its push"; cat "$RUNNER_TEMP/inspect.err" >&2; exit 1; }
+            echo "  not found yet (try $try), asking again in 5 s"
+            sleep 5
+          done
+          pushed=$(jq -c 'if has("rootfs") then .rootfs.diff_ids else [.[]][0].rootfs.diff_ids end' <<< "$raw")
           if [ "$checked" != "$pushed" ]; then
             # Nothing is tagged, so this stops the release before it is visible.
             # The usual cause is a base image tag re-pushed upstream between the
