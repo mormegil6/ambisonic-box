@@ -1,7 +1,10 @@
 # ambisonic-box telemetry: collector + alerter + private dashboard server.
 # Multi-arch (amd64 + arm64). Needs only the docker *CLI* (talks to the mounted
 # socket) plus curl; no docker engine, no extra python deps (stdlib only).
-FROM python:3.12-slim
+# 3.13 rather than the newest release, so that both of the stack's Python
+# services run the same minor version: srt-gateway takes Debian trixie's own
+# python3, which is 3.13. Move the two together.
+FROM python:3.13-slim
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates gnupg \

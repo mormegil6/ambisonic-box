@@ -46,7 +46,7 @@
 #
 # CVE-2026-53615 is a different component from the Go stdlib entries below:
 # it is libblkid (util-linux), pulled into the telemetry image as ordinary
-# base-layer plumbing on python:3.12-slim/trixie, not because anything here
+# base-layer plumbing on python:3.13-slim/trixie, not because anything here
 # calls it. collect.py's only shell-outs are `docker ...` and `df -P`, which
 # reads via statvfs; nothing in this image runs mount, blkid, fdisk, lsblk,
 # or login. The vulnerable code is the DOS partition-table parser
