@@ -26,6 +26,15 @@ RUN apt-get update \
  && apt-get upgrade -y \
  && rm -rf /var/lib/apt/lists/*
 
+# Remove pip. collect.py is stdlib only and nothing here installs a package, yet
+# the base ships pip, and pip vendors its own copies of urllib3, msgpack and
+# other libraries that the scanner reports as this image's: python:3.13-slim's
+# pip 26.2.2 brought five HIGH findings (msgpack, urllib3 among them) into an
+# image that never runs pip. Removing what is not used closes them at the
+# source, rather than waiving them, and stays closed when pip's next vendored
+# library has an advisory.
+RUN python3 -m pip uninstall -y --no-input pip
+
 WORKDIR /app
 # Shipped so a RUNNING stack can say what it is. Without this the only answer
 # to "which version am I on?" is a git checkout the user may not have - and the
