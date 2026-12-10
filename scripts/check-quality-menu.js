@@ -22,6 +22,14 @@
 //   2. Do not verify a minified bundle by grepping for your own identifiers -
 //      terser renames them. Assert on emitted code shape.
 //
+// WHAT IT EXPECTS. Since hoast360 3c55a5e (2026-08-16) the menu follows the
+// plugin's own semantics: exactly one entry is ticked at every moment, and in
+// adaptive mode that entry is the rung actually playing, not Auto. So this
+// checks that one entry is ticked on load, that a clicked rung is both ticked
+// and the picture's real height, and that after Auto exactly one rung is
+// ticked and it is the one playing. Until 2026-12-10 this file still expected
+// Auto to be ticked and failed against a correct player.
+//
 // Usage:  node scripts/check-quality-menu.js [url]        default: the local stack
 // Exits non-zero on failure, so it drops straight into CI.
 
@@ -29,7 +37,7 @@ const { chromium } = require('playwright-core');
 
 const URL = process.argv[2] || 'http://127.0.0.1:8080/vod/';
 const SETTLE_MS = 11000;   // ABR needs to have parsed the manifest and built the list
-const CLICK_MS = 2500;
+const SWITCH_MS = 12000; // longest wait for a clicked rung to reach the screen
 
 // Locate the quality menu by what is IN it. Runs in page context.
 const findMenu = () => {
@@ -53,7 +61,11 @@ const fmt = items => items.map(i => (i.selected ? `[${i.label}]` : i.label)).joi
 const selectedLabels = items => items.filter(i => i.selected).map(i => i.label);
 
 (async () => {
-    const browser = await chromium.launch();
+    // Muted, and allowed to start without a gesture, since the picture has to
+    // play for its height to say which rung is on screen.
+    const browser = await chromium.launch({
+        args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+    });
     const page = await browser.newPage();
     const pageErrors = [];
     page.on('pageerror', e => pageErrors.push(e.message));
@@ -79,11 +91,20 @@ const selectedLabels = items => items.filter(i => i.selected).map(i => i.label);
     if (items.length < 2) note(`only ${items.length} entry in the menu, expected several rungs plus Auto`);
     if (!items.some(i => i.label === 'Auto')) note('no Auto entry');
 
-    // The 2026-08-08 ask: the menu must open with Auto ticked, not with nothing ticked.
+    // The 2026-08-08 ask was that the menu never opens with nothing ticked.
     const onLoad = selectedLabels(items);
-    if (onLoad.length !== 1 || onLoad[0] !== 'Auto') {
-        note(`on load expected exactly [Auto], got [${onLoad.join(', ')}]`);
+    if (onLoad.length !== 1) {
+        note(`on load expected exactly one entry ticked, got [${onLoad.join(', ')}]`);
     }
+
+    await page.evaluate(() => {
+        const big = document.querySelector('.vjs-big-play-button');
+        if (big) big.click(); else document.querySelector('video').play();
+    });
+    const playingHeight = () => page.evaluate(() => {
+        const v = document.querySelector('video');
+        return v && !v.paused ? v.videoHeight : 0;
+    });
 
     // Pick two real rungs off the page rather than hardcoding a ladder that changes.
     const rungs = items.filter(i => /^\d+p$/.test(i.label)).map(i => i.label);
@@ -103,14 +124,25 @@ const selectedLabels = items => items.filter(i => i.selected).map(i => i.label);
         }, label);
         if (!clicked) { note(`could not click ${label}`); continue; }
 
-        await page.waitForTimeout(CLICK_MS);
-        items = await page.evaluate(readItems);
-        console.log(`  after ${label.padEnd(8)}: ${fmt(items)}`);
+        // A switch takes a moment to reach the screen, and after Auto the menu
+        // ticks dash.js's choice a little before that choice is on screen, so
+        // wait until the tick and the picture agree, up to SWITCH_MS.
+        let sel = [], height = 0;
+        for (let waited = 0; waited <= SWITCH_MS; waited += 500) {
+            await page.waitForTimeout(500);
+            items = await page.evaluate(readItems);
+            sel = selectedLabels(items);
+            height = await playingHeight();
+            if (sel.length === 1 && `${height}p` === sel[0] && (label === 'Auto' || sel[0] === label)) break;
+        }
+        console.log(`  after ${label.padEnd(8)}: ${fmt(items)}  (picture ${height} high)`);
 
         // The original bug: every rung ever clicked stayed ticked.
-        const sel = selectedLabels(items);
         if (sel.length !== 1) note(`after clicking ${label}, ${sel.length} items are selected (expected 1): [${sel.join(', ')}]`);
-        else if (sel[0] !== label) note(`after clicking ${label}, [${sel[0]}] is selected instead`);
+        else if (label !== 'Auto' && sel[0] !== label) note(`after clicking ${label}, [${sel[0]}] is selected instead`);
+        else if (label === 'Auto' && sel[0] === 'Auto') note('after clicking Auto, Auto is ticked instead of the rung playing');
+        else if (!height) note(`after clicking ${label}, the picture is not playing`);
+        else if (`${height}p` !== sel[0]) note(`after clicking ${label}, [${sel[0]}] is ticked but the picture is ${height} high`);
     }
 
     if (pageErrors.length) console.log(`  page errors: ${pageErrors.join(' | ').slice(0, 300)}`);
