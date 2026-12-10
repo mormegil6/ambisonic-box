@@ -442,6 +442,10 @@ services:
       # collect.py (ban expiry and IP redaction are the same event)
       - GUEST_RETENTION_DAYS=${GUEST_RETENTION_DAYS:-30}
       - GUEST_BAN_DAYS=${GUEST_BAN_DAYS:-30}
+      # How long the HOST keeps the containers' logs, as the operator declares
+      # it; the player's privacy notice states it. Empty (the default) means the
+      # logs are bounded only by the size limits above, and the notice says so.
+      - LOG_RETENTION_DAYS=${LOG_RETENTION_DAYS:-}
       # Resource guard: a guest must not be able to cook the host. Both OFF by
       # default (0) because the right numbers are a property of YOUR hardware,
       # not of this stack - measure with the deployment repo's thermal-ladder

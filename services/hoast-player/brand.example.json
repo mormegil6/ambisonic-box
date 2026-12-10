@@ -30,7 +30,7 @@
     },
     "recipients": {
       "en": "The server is hosted by Example Hosting. Visitors reach it through Example CDN, which carries the traffic for the operator.",
-      "pl": "Serwer jest utrzymywany przez Example Hosting. Ruch do serwera przechodzi przez Example CDN, który przenosi go na rzecz operatora."
+      "pl": "Serwer jest utrzymywany przez Example Hosting. Ruch do serwera przechodzi przez Example CDN, który pośredniczy w nim na rzecz operatora."
     },
     "authority": {
       "en": "In Poland that is the President of the Personal Data Protection Office (uodo.gov.pl).",

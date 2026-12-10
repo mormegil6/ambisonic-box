@@ -76,6 +76,22 @@ class Sweep(unittest.TestCase):
         self.assertEqual(tel.GUESTCSV.read_text(), once)
 
 
+class LogRetention(unittest.TestCase):
+    """The notice states the viewer log's retention only when the operator
+    declares one; anything unusable means 'bounded by size'."""
+    def test_declared_days_or_none(self):
+        old = os.environ.get("LOG_RETENTION_DAYS")
+        try:
+            for raw, want in (("30", 30), ("7", 7), ("", None), ("0", None), ("-3", None), ("thirty", None)):
+                os.environ["LOG_RETENTION_DAYS"] = raw
+                self.assertEqual(tel._log_retention_days(), want, raw)
+            del os.environ["LOG_RETENTION_DAYS"]
+            self.assertIsNone(tel._log_retention_days())
+        finally:
+            if old is not None:
+                os.environ["LOG_RETENTION_DAYS"] = old
+
+
 class Alerts(unittest.TestCase):
     def setUp(self):
         SENT.clear()

@@ -722,9 +722,12 @@ def live_probe():
             # 'off' is visible to anyone who asks the player for it.
             "endpoint": guest_public() or {"state": "off"},
             # What the player's privacy notice states, from the running config:
-            # how long connection details are kept, and whether alerts (which
-            # carry shortened addresses and names) go out through Telegram.
+            # how long guest connection details are kept, how long the host
+            # keeps the viewer log (null: bounded by size only), and whether
+            # alerts (which carry shortened addresses and names) go out
+            # through Telegram.
             "privacy": {"retention_days": GUEST_RETENTION_S // 86400,
+                        "log_days": LOG_RETENTION_DAYS,
                         "telegram": bool(BOT and CHAT)}}
 
 
@@ -1339,6 +1342,23 @@ def _guest_save():
 # with a days limit (the reference deployments do), so they are a retention
 # residual on a plain install.
 GUEST_RETENTION_S = int(os.environ.get("GUEST_RETENTION_DAYS", "30")) * 86400
+
+
+def _log_retention_days():
+    """How long the host keeps the containers' logs, which hold every
+    viewer's address (hoast-player's access log), as the operator declares
+    it. The stack cannot know this: docker-compose.yml bounds each log by
+    size, and only the host (journald MaxRetentionSec, say) can bound it by
+    time. None when undeclared or unusable, and the privacy notice then
+    describes the size bound instead of promising a number of days."""
+    try:
+        n = int(os.environ.get("LOG_RETENTION_DAYS", ""))
+    except ValueError:
+        return None
+    return n if n > 0 else None
+
+
+LOG_RETENTION_DAYS = _log_retention_days()
 # IP bans (dashboard "End + ban"). Clamped to the retention window on
 # purpose: expiry and IP redaction are ONE event, so a ban outliving the
 # address that defines it would be incoherent.
