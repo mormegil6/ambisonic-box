@@ -47,7 +47,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --channels) CHANNELS="${2:?--channels needs a number}"; shift ;;
         --fps)      FPS="${2:?--fps needs a number}"; shift ;;
-        -h|--help)  sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)  awk 'NR > 1 { if (!/^#/) exit; print }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "unknown option: $1" >&2; exit 2 ;;
         *)          POSITIONAL+=("$1") ;;
     esac
@@ -57,26 +57,36 @@ set -- "${POSITIONAL[@]}"
 [ $# -eq 3 ] || { echo "usage: $0 <video-device> <audio-device> rtmp://<host>:1935/owner/<key> [--channels N] [--fps N]" >&2; exit 2; }
 VIDEO_DEV="$1" AUDIO_DEV="$2" PUSH_URL="$3"
 
+# 16 is hexadecagonal, for which ffmpeg's AAC encoder writes a PCE. 4 is
+# 4.0 (FL+FR+FC+BC), the layout OBS gives its tracks and one ffmpeg's AAC
+# encoder writes as a standard channel configuration with no PCE
+# (aac_normal_chan_layouts in libavcodec/aacenctab.h). Not quad
+# (FL+FR+BL+BR), which needs a PCE: see merge-obs-tracks.sh, whose
+# 4-channel paths scripts/test-obs-merge.sh stage 4 checks.
 case "$CHANNELS" in
     16) NAMED=hexadecagonal ;;
-    4)  NAMED=quad ;;
+    4)  NAMED=4.0 ;;
     *)  echo "--channels must be 4 or 16 (AAC named layout requirement)" >&2; exit 2 ;;
 esac
 
 GOP=$((FPS * 2))   # 2s segments, per the stack's segment-duration/GOP rule
 ABITRATE=$((96 * CHANNELS))k
 
-PAN="pan=${NAMED}"
-for i in $(seq 0 $((CHANNELS - 1))); do PAN="${PAN}|c${i}=c${i}"; done
+# channelmap copies device channel i to output channel i and tags the
+# result. Not pan: its c0=c0 mapping converts between layouts when the
+# input's differs from the output's (see merge-obs-tracks.sh).
+MAP=""
+for i in $(seq 0 $((CHANNELS - 1))); do MAP="${MAP}${MAP:+|}${i}"; done
+REMAP="channelmap=map=${MAP}:channel_layout=${NAMED}"
 
 echo "video:  $VIDEO_DEV"
 echo "audio:  $AUDIO_DEV -> first $CHANNELS ch ($NAMED)"
-echo "fps: $FPS (forced CFR), GOP: $GOP frames (2s), audio: AAC $ABITRATE PCE"
+echo "fps: $FPS (forced CFR), GOP: $GOP frames (2s), audio: AAC $ABITRATE"
 echo "-> $PUSH_URL"
 
 exec ffmpeg -hide_banner -loglevel warning -stats \
     -f avfoundation -i "${VIDEO_DEV}:${AUDIO_DEV}" \
-    -filter_complex "[0:a]${PAN}[a]" \
+    -filter_complex "[0:a]${REMAP}[a]" \
     -map 0:v -map "[a]" \
     -r "$FPS" -fps_mode cfr -c:v libx264 -preset veryfast -pix_fmt yuv420p \
     -g "$GOP" -keyint_min "$GOP" -sc_threshold 0 \

@@ -94,7 +94,7 @@ echo "$GWSTATUS" | grep -q '"enabled": true' \
 curl -sf --max-time 3 "$TEL/api/live" >/dev/null \
     || { echo "telemetry not reachable on $TEL" >&2; exit 2; }
 
-echo "[2/6] synthesising the OBS-shaped SRT payload (H.264 + 4x quad AAC tone ladder)"
+echo "[2/6] synthesising the OBS-shaped SRT payload (H.264 + 4x 4.0 AAC tone ladder)"
 rm -rf "$WORK" && mkdir -p "$WORK"
 IN=()
 for i in $(seq 0 15); do
@@ -104,9 +104,13 @@ FC=""
 MAPS=()
 for t in 0 1 2 3; do
     a=$((t * 4 + 1)); b=$((t * 4 + 2)); c=$((t * 4 + 3)); d=$((t * 4 + 4))
-    # 4.0, not quad: it is what OBS tags its tracks, and it is the layout
-    # proven to round-trip ffmpeg's AAC positionally (quad measurably
-    # scrambles channel 2 through encode/decode - caught by this harness)
+    # 4.0, not quad: it is what OBS tags its tracks, and it is a standard
+    # AAC channel configuration, so every ADTS frame in the MPEG-TS states
+    # the channel count. quad needs a PCE, which ffmpeg writes only in the
+    # first frame. Written as pan=quad, this filter loses channel 2 before
+    # any encode, because pan converts amerge's 4.0 output to quad instead
+    # of copying channels; AAC itself carries a quad stream in order
+    # (measured on FFmpeg 9.1).
     FC="${FC}[${a}:a][${b}:a][${c}:a][${d}:a]amerge=inputs=4,pan=4.0|c0=c0|c1=c1|c2=c2|c3=c3[t${t}];"
     MAPS+=(-map "[t${t}]")
 done

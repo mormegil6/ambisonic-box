@@ -13,16 +13,23 @@
 # This script concatenates the tracks in container order (OBS track order is
 # preserved in the file) and replaces the surround tag:
 #   - default: a PCM master (.mov, video stream copied). It carries the same
-#     named layout when one exists (16 -> hexadecagonal, 4 -> quad), because
-#     a later AAC encode of a 16-channel master needs it anyway; other
-#     counts stay as an untagged N-channel layout
+#     named layout when one exists (16 -> hexadecagonal, 4 -> 4.0), because
+#     a later AAC encode of the master needs one; other counts stay as an
+#     untagged N-channel layout
 #   - --push:  live-shaped FLV to the ingest, H.264 copied, audio re-encoded
-#     to AAC with a NAMED layout (hexadecagonal for 16, quad for 4). At 16 it
-#     makes ffmpeg's AAC encoder emit the PCE the RTMP contribution leg needs;
-#     quad gets a PCE too, though 4.0, a standard AAC channel configuration,
-#     would need none. Counts with no AAC-named layout (9, 25) are refused for
-#     --push, same rule as the rest of the stack; 2nd-order sources must be
-#     zero-padded to 16 by the sender.
+#     to AAC with a NAMED layout (hexadecagonal for 16, 4.0 for 4). At 16 it
+#     makes ffmpeg's AAC encoder emit the PCE the RTMP contribution leg needs.
+#     At 4 it is 4.0 (FL+FR+FC+BC): the layout OBS gives its tracks, so a
+#     first-order track keeps its own tag, and one of the layouts ffmpeg's
+#     AAC encoder writes as a standard channel configuration with no PCE
+#     (aac_normal_chan_layouts in libavcodec/aacenctab.h). Not quad
+#     (FL+FR+BL+BR): it needs a PCE, which ffmpeg's ADTS muxer (and so its
+#     MPEG-TS muxer, the SRT route) writes only in the first frame, and
+#     retagging OBS's 4.0 as quad moved channel 2 (measured, see the
+#     single-track filter below; scripts/test-obs-merge.sh stage 4 checks
+#     the 4-channel paths). Counts with no AAC-named layout
+#     (9, 25) are refused for --push, same rule as the rest of the stack;
+#     2nd-order sources must be zero-padded to 16 by the sender.
 #
 # The merge is 1:1 channel mapping only - never a downmix.
 #
@@ -48,7 +55,7 @@ while [ $# -gt 0 ]; do
         --loop)     LOOP=1 ;;
         --push)     PUSH_URL="${2:?--push needs a URL}"; shift ;;
         --channels) CHANNELS="${2:?--channels needs a number}"; shift ;;
-        -h|--help)  sed -n '2,32p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help)  awk 'NR > 1 { if (!/^#/) exit; print }' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         -*)         echo "unknown option: $1" >&2; exit 2 ;;
         *)  if [ -z "$INPUT" ]; then INPUT="$1"
             elif [ -z "$OUTPUT" ]; then OUTPUT="$1"
@@ -86,11 +93,11 @@ C="${CHANNELS:-$TOTAL}"
 [ "$C" -le "$TOTAL" ] || { echo "--channels $C exceeds the $TOTAL channels present" >&2; exit 2; }
 
 # --- choose the output layout --------------------------------------------
-# pan does the 1:1 mapping AND the layout re-tag in one filter. A named
-# layout only where AAC needs one; the PCM master stays unnamed on purpose.
+# A named layout only for the counts AAC can carry; other counts stay
+# unnamed on purpose. 4 is 4.0, not quad: see the header.
 case "$C" in
     16) NAMED=hexadecagonal ;;
-    4)  NAMED=quad ;;
+    4)  NAMED=4.0 ;;
     *)  NAMED="" ;;
 esac
 if [ -n "$PUSH_URL" ] && [ -z "$NAMED" ]; then
@@ -108,7 +115,7 @@ fi
 #     by NAME, so the names are read from `ffmpeg -layouts` in layout order.
 #   unnamed target:       strip each track to "<N>C" (capital C: count-only,
 #     no semantics) so amerge has nothing to reorder, then trim/tag with pan.
-PAN_LAYOUT="${NAMED:-${C}C}"
+OUT_LAYOUT="${NAMED:-${C}C}"
 if [ "$NTRACKS" -gt 1 ] && [ -n "$NAMED" ]; then
     CH_NAMES=$(ffmpeg -hide_banner -layouts 2>/dev/null \
                | awk -v L="$NAMED" '$1==L {print $2}' | tr '+' ' ')
@@ -140,9 +147,18 @@ elif [ "$NTRACKS" -gt 1 ]; then
     for i in $(seq 0 $((C - 1))); do PAN="${PAN}|c${i}=c${i}"; done
     FILTER="${FILTER}${LABELS}amerge=inputs=${NTRACKS},${PAN}[a]"
 else
-    PAN="pan=${PAN_LAYOUT}"
-    for i in $(seq 0 $((C - 1))); do PAN="${PAN}|c${i}=c${i}"; done
-    FILTER="[0:a:0]${PAN}[a]"
+    # One track: channelmap copies input channel i to output channel i and
+    # tags the result (FFmpeg filters documentation, channelmap). Not pan:
+    # its c0=c0 mapping is positional only when the input layout matches the
+    # output one, and otherwise converts between the two, although the
+    # documentation calls a pure mapping lossless and pan logs "Pure channel
+    # mapping detected: 0 1 2 3" (measured on FFmpeg 9.1: a 4.0 or untagged
+    # 4-channel input written as quad mixes channel 2 into channels 0 and 1
+    # and spreads channel 3 over channels 2 and 3, and an untagged
+    # 16-channel input written as hexadecagonal misplaces 12 channels).
+    MAP=""
+    for i in $(seq 0 $((C - 1))); do MAP="${MAP}${MAP:+|}${i}"; done
+    FILTER="[0:a:0]channelmap=map=${MAP}:channel_layout=${OUT_LAYOUT}[a]"
 fi
 
 # --- run ------------------------------------------------------------------
@@ -150,7 +166,7 @@ if [ -n "$PUSH_URL" ]; then
     ABITRATE=$((96 * C))k   # 96 kbit/s per channel on the contribution leg
     LOOPARGS=()
     [ "$LOOP" -eq 1 ] && LOOPARGS=(-stream_loop -1)
-    echo "pushing: $C ch AAC ($PAN_LAYOUT, PCE) @ $ABITRATE + copied video -> $PUSH_URL"
+    echo "pushing: $C ch AAC ($OUT_LAYOUT) @ $ABITRATE + copied video -> $PUSH_URL"
     exec ffmpeg -hide_banner -loglevel warning -stats -re "${LOOPARGS[@]}" -i "$INPUT" \
         -filter_complex "$FILTER" \
         -map 0:v:0? -map '[a]' \
@@ -158,7 +174,7 @@ if [ -n "$PUSH_URL" ]; then
         -f flv "$PUSH_URL"
 else
     OUTPUT="${OUTPUT:-${INPUT%.*}-merged.mov}"
-    echo "writing: $C ch PCM master ($PAN_LAYOUT) + copied video -> $OUTPUT"
+    echo "writing: $C ch PCM master ($OUT_LAYOUT) + copied video -> $OUTPUT"
     ffmpeg -hide_banner -loglevel warning -stats -y -i "$INPUT" \
         -filter_complex "$FILTER" \
         -map 0:v:0? -map '[a]' \
