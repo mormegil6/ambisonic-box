@@ -11,10 +11,11 @@
 # SRT_ENABLED=1 (see .env.example).
 #
 # WHICH ROUTE THIS EXERCISES IS NOT FIXED, and the header used to claim it was.
-# It runs whatever GUEST_SRT_DIRECT says and now prints which. .env.example
-# ships 0, the RTMP republish hop; the reference box runs 1, direct to earshot.
-# So on that box this suite had been exercising the direct path while its own
-# header asserted the other one. That difference matters for more than accuracy:
+# It runs whatever GUEST_SRT_DIRECT says and now prints which. The compose
+# default is 1, direct to earshot; GUEST_SRT_DIRECT=0 (commented out in
+# .env.example) falls back to the RTMP republish hop. The header once asserted
+# the republish route while the reference box ran direct, so on that box this
+# suite exercised the other path. That difference matters for more than accuracy:
 # only the republish route puts the guest's name into a URL, so only there is
 # there a sanitiser to assert (see the gateway-sanitiser block below).
 #
@@ -218,11 +219,11 @@ echo "  adopted: hostile streamid sanitised to '$SIDNAME' and live"
 # in whether the risk exists at all. On the REPUBLISH route the gateway builds
 #     rtmp://rtmp-ingest:1935/guest/{name}?realip=...&gw={GW_SECRET}
 # so an unsanitised name is query injection against an authenticated endpoint.
-# On the DIRECT route (gateway.py:248) it dials tcp://earshot:<port> and the name
-# is never used, so there is nothing to inject into. .env.example ships
-# GUEST_SRT_DIRECT=0, so the DEFAULT deployment is the one carrying the risk.
+# On the DIRECT route gateway.py dials tcp://{EARSHOT_HOST}:<port> and the name
+# is never used, so there is nothing to inject into. The compose default is
+# GUEST_SRT_DIRECT=1, so the risk exists only where an operator has set 0.
 # Read from the RUNNING gateway, not from the compose file or .env. The
-# operator-facing knob is GUEST_SRT_DIRECT, but docker-compose.yml:503 maps it to
+# operator-facing knob is GUEST_SRT_DIRECT, but docker-compose.yml maps it to
 # SRT_DIRECT inside the service, so `docker compose config | grep
 # GUEST_SRT_DIRECT` matches nothing and a first attempt silently took the wrong
 # branch. The container's own env is the only place that cannot disagree with
@@ -235,8 +236,8 @@ GUEST_DIRECT=${GUEST_DIRECT:-0}
 if [ "$GUEST_DIRECT" = "1" ]; then
     echo "  gateway sanitiser: NOT asserted - this stack runs GUEST_SRT_DIRECT=1, where"
     echo "    the gateway dials earshot by address and never puts the name in a URL."
-    echo "    The republish route, which .env.example ships as the default, is the one"
-    echo "    with the injection surface; run this suite with GUEST_SRT_DIRECT=0 to cover it."
+    echo "    The republish route (GUEST_SRT_DIRECT=0) is the one with the injection"
+    echo "    surface; run this suite with GUEST_SRT_DIRECT=0 to cover it."
 else
     ING_NAME=$(docker compose exec -T telemetry sh -c \
         'curl -s --max-time 4 http://rtmp-ingest:8080/stat' 2>/dev/null | python3 -c '
@@ -270,16 +271,23 @@ while :; do
     # Stream 1 on purpose, not "the audio": earshot writes two audio streams
     # now and stream 2 is the silent keep-alive, which check-tones.py would
     # report as a channel-order fault.
-    INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' | head -1)
-    # -newer "$SEGMARK": only chunks this session produced. Without it the poll
-    # matches the demo loop's leftovers on its first iteration and the whole
-    # tone check runs against the wrong stream, reporting a channel-ORDER fault
-    # for a perfectly good SRT session. That is what CI did on 2026-08-10, and
-    # the giveaway in the log was "segments after 0s".
-    FRESH=$(find output -maxdepth 1 -name 'chunk-stream1-*' -newer "$SEGMARK" 2>/dev/null | wc -l | tr -d ' ')
-    if [ -f "$INIT" ] && [ "$FRESH" -ge 2 ]; then
-        CHUNK=$(find output -maxdepth 1 -name 'chunk-stream1-*' -newer "$SEGMARK" 2>/dev/null \
-                | sort | tail -2 | head -1)
+    # Only this session's files. Its transcode writes a new init segment when it
+    # starts, so the init must be newer than $SEGMARK, and its chunks newer than
+    # that init. Newer than $SEGMARK alone is not enough: the demo loop is
+    # usually still publishing when the push starts and goes on cutting chunks
+    # until telemetry stops it, so the poll then counts the demo's chunks
+    # (2026-12-10). Without any marker it matched the demo loop's leftovers on
+    # its first iteration (CI, 2026-08-10). Either way the tone check runs
+    # against the wrong stream and reports a fault for a good SRT session; the
+    # giveaway in the log is "segments after 0s".
+    INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' -newer "$SEGMARK" 2>/dev/null | head -1)
+    FRESH=0
+    [ -n "$INIT" ] && FRESH=$(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$INIT" 2>/dev/null | wc -l | tr -d ' ')
+    if [ "$FRESH" -ge 2 ]; then
+        # The second newest by time, not by name: the session numbers its
+        # chunks from 1 again, so a name sort would put the demo's higher
+        # numbers last. The newest may still be in the writing.
+        CHUNK=$(ls -t $(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$INIT") | sed -n 2p)
         break
     fi
     if [ $(( $(date +%s) - t0 )) -ge "$SEGDEADLINE" ]; then
