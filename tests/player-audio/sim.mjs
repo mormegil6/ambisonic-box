@@ -13,6 +13,24 @@
 // Real asynchronous work (the WASM Opus decode) runs for real; the clock does
 // not move while any of it is outstanding, and its result is delivered at the
 // simulated time the scenario says the decode takes.
+//
+// A slow device's main thread can be modelled two ways (Clock.lateMs and
+// Clock.busy): every task runs a set time late, or long tasks block it for
+// spans during which nothing on the main thread runs (timers, fetch and
+// decode callbacks, media and audio events) while the audio clock, the
+// scheduled audio and the picture carry on. What it does not model: a picture
+// that itself freezes or drops frames, a stale currentTime inside a task, and
+// the decode worker competing with the page for cores.
+//
+// A live stream (makeLiveServer) is modelled as an encoder writing segments in
+// real time: a dynamic manifest whose SegmentTimeline grows at the live edge
+// and slides a fixed window, segments that 404 until they are written and
+// after they leave the window, and encoder restarts that start a new run with
+// its numbering and timeline from zero. What it does not model: dash.js's own
+// live logic (where it joins, catch-up by playbackRate, how it moves the
+// element onto a restarted timeline; a scenario says that explicitly),
+// availabilityStartTime and wall-clock timing, Periods, and a segment read
+// while it is still being written.
 
 // ---- virtual clock ---------------------------------------------------------
 
@@ -22,17 +40,36 @@ export class Clock {
         this.timers = [];        // { id, at, fn, every }
         this.nextId = 1;
         this.real = new Set();   // outstanding real promises the clock waits for
+        // main-thread contention: every timer fires lateMs after it is due,
+        // and nothing fires inside a busy span [fromMs, toMs) (a long task)
+        this.lateMs = 0;
+        this.busy = [];
+        // real milliseconds a run may take before it is called stuck (null: no limit)
+        this.wallLimitMs = null;
+        this.wallStart = null;
+    }
+    _checkWall() {
+        if (this.wallLimitMs == null) return;
+        if (this.wallStart === null) this.wallStart = Date.now();
+        else if (Date.now() - this.wallStart > this.wallLimitMs)
+            throw new Error('the simulation did not finish within ' + (this.wallLimitMs / 1000) + ' s of real time (stuck at context '
+                + (this.now / 1000).toFixed(3) + ' s with ' + this.timers.length + ' timers)');
     }
     setTimeout(fn, ms, ...args) {
         const id = this.nextId++;
-        this.timers.push({ id, at: this.now + Math.max(0, +ms || 0), fn: () => fn(...args), every: 0 });
+        this.timers.push({ id, at: this.now + Math.max(0, +ms || 0) + this.lateMs, fn: () => fn(...args), every: 0 });
         return id;
     }
     setInterval(fn, ms, ...args) {
         const id = this.nextId++;
         const every = Math.max(1, +ms || 0);
-        this.timers.push({ id, at: this.now + every, fn: () => fn(...args), every });
+        this.timers.push({ id, at: this.now + every + this.lateMs, fn: () => fn(...args), every });
         return id;
+    }
+    // end of the long task running at ms, or null
+    busyUntil(ms) {
+        for (const b of this.busy) if (ms >= b[0] && ms < b[1]) return b[1];
+        return null;
     }
     clear(id) {
         const i = this.timers.findIndex(t => t.id === id);
@@ -56,7 +93,9 @@ export class Clock {
     }
     // fire every timer due at or before now, in time order
     fireDue() {
-        for (;;) {
+        if (this.busyUntil(this.now) !== null) return;
+        for (let fired = 0; ; fired++) {
+            if (fired % 1000 === 999) this._checkWall();
             let best = null;
             for (const t of this.timers) if (t.at <= this.now && (!best || t.at < best.at || (t.at === best.at && t.id < best.id))) best = t;
             if (!best) return;
@@ -72,10 +111,13 @@ export class Clock {
     }
     async runUntil(ms, onStep) {
         while (this.now < ms) {
+            this._checkWall();
             await this.settle();
             this.fireDue();
             await this.settle();
-            const target = Math.min(ms, Math.max(this.now + 0.001, Math.min(this.nextAt(), this.now + 20)));
+            const busyEnd = this.busyUntil(this.now);
+            const target = busyEnd !== null ? Math.min(ms, busyEnd)
+                : Math.min(ms, Math.max(this.now + 0.001, Math.min(this.nextAt(), this.now + 20)));
             this.now = target;
             if (onStep) onStep(this.now);
         }
@@ -254,7 +296,8 @@ export class SimElement {
         this.paused = true; this.seeking = false; this.readyState = 4; this.playbackRate = 1;
         this._pos = 0; this._since = null;   // media position at clock _since (ms)
         this.listeners = {};
-        this.timeline = [];   // { fromMs, toMs, media0 } spans where the picture runs
+        this.timeline = [];   // { fromMs, toMs, media0, reason, run } spans where the picture runs
+        this.run = 0;         // which encoder run's timeline the picture shows (live restarts)
     }
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
     removeEventListener(type, fn) { const l = this.listeners[type]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
@@ -273,14 +316,14 @@ export class SimElement {
             if (s && s.toMs === Infinity) s.toMs = wrapMs;
             this._pos = 0;
             this._since = wrapMs;
-            this.timeline.push({ fromMs: wrapMs, toMs: Infinity, media0: 0, reason: 'loop' });
+            this.timeline.push({ fromMs: wrapMs, toMs: Infinity, media0: 0, reason: 'loop', run: this.run });
             t = (this.clock.now - wrapMs) / 1000;
         }
         if (!this.loop && isFinite(this.duration) && t > this.duration) t = this.duration;
         return t;
     }
     set currentTime(v) { this.seek(v); }
-    _openSpan(reason) { this.timeline.push({ fromMs: this.clock.now, toMs: Infinity, media0: this._pos, reason }); }
+    _openSpan(reason) { this.timeline.push({ fromMs: this.clock.now, toMs: Infinity, media0: this._pos, reason, run: this.run }); }
     _closeSpan() { const s = this.timeline[this.timeline.length - 1]; if (s && s.toMs === Infinity) s.toMs = this.clock.now; }
     play() {
         if (!this.paused) return Promise.resolve();
@@ -297,10 +340,11 @@ export class SimElement {
     // a browser, currentTime reads the target from the moment it is set, the
     // picture holds still until 'seeked', and a playing element fires
     // 'playing' once it has data again.
-    seek(to, settleMs) {
+    seek(to, settleMs, run) {
         const wasPlaying = !this.paused;
         this._closeSpan();
         this._pos = to;
+        if (run != null) this.run = run;
         this.seeking = true; this._since = null;
         this.dispatch('seeking');
         this.clock.setTimeout(() => {
@@ -309,6 +353,33 @@ export class SimElement {
             this.dispatch('seeked');
             if (wasPlaying) this.dispatch('playing');
         }, settleMs == null ? 20 : settleMs);
+    }
+    // The element runs out of data while playing and waits for more, not
+    // paused: its clock holds still, readyState drops to HAVE_CURRENT_DATA
+    // (2) and 'waiting' fires; after ms it has data again, readyState is
+    // HAVE_ENOUGH_DATA (4), the clock moves on and 'playing' fires, as the
+    // HTML standard has a media element do when its buffer runs dry and
+    // fills again.
+    stall(ms) {
+        if (this.paused || this.seeking) return;
+        this._pos = this._raw(); this._since = null; this._closeSpan();
+        this.readyState = 2;
+        this.dispatch('waiting');
+        this.clock.setTimeout(() => {
+            this.readyState = 4;
+            if (this.paused || this.seeking) return;
+            this._since = this.clock.now; this._openSpan('stall');
+            this.dispatch('playing');
+        }, ms);
+    }
+    // The clock moves to another timeline with no seeking or seeked events,
+    // as re-attaching a MediaSource does (the page's in-place recovery).
+    jumpTo(to, run) {
+        const wasPlaying = !this.paused;
+        this._closeSpan();
+        this._pos = to;
+        if (run != null) this.run = run;
+        if (wasPlaying) { this._since = this.clock.now; this._openSpan('rebase'); }
     }
     // media time the picture shows at clock ms, or null while it is not running
     mediaAt(ms) {
@@ -379,27 +450,115 @@ export class SimDocument {
 // each request: { ms } delivers after ms, { ms, status } answers with an
 // error status, { ms, bytes } delivers other bytes (a damaged segment),
 // { hang: true } never answers. attempt counts requests for the same path.
-export function makeFetch(clock, files, plan, log) {
-    const attempts = new Map();
+// plan(path, attempt, url) answers each request: attempt counts the requests
+// for that path so far, this one included, in the map attempts (pass one to
+// share the count with another loader, as dash.js's audio loader does on the
+// Chromium route); url is the whole URL, query included. A plan may add
+// response headers ({ headers: { age: '30' } }, names in lower case).
+export function makeFetch(clock, files, plan, log, attempts = new Map()) {
     return function fetch(url) {
-        const path = new URL(String(url)).pathname.replace(/^\//, '');
+        const u = new URL(String(url));
+        const path = u.pathname.replace(/^\//, '');
         const n = (attempts.get(path) || 0) + 1;
         attempts.set(path, n);
-        const p = plan(path, n) || { ms: 30 };
-        if (log) log.push({ atMs: clock.now, path, attempt: n, plan: p });
+        const p = plan(path, n, u.href) || { ms: 30 };
+        if (log) log.push({ atMs: clock.now, path, query: u.search, attempt: n, plan: p });
         return new Promise((resolve) => {
             if (p.hang) return;
             clock.setTimeout(() => {
                 const body = p.bytes || files.get(path);
                 const status = p.status || (body ? 200 : 404);
                 const ok = status >= 200 && status < 300;
+                const headers = p.headers || {};
                 resolve({
                     ok, status,
+                    headers: { get: (h) => (Object.prototype.hasOwnProperty.call(headers, String(h).toLowerCase()) ? headers[String(h).toLowerCase()] : null) },
                     arrayBuffer: () => Promise.resolve(ok ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) : new ArrayBuffer(0)),
                     text: () => Promise.resolve(ok ? Buffer.from(body).toString('utf8') : ''),
                 });
             }, p.ms || 0);
         });
+    };
+}
+
+// ---- a live encoder and its HTTP origin -------------------------------------
+
+// Serves encoder runs as an origin does while ffmpeg's dash muxer writes them
+// live. runs: [{ fromMs, files, mpd }] in start order, each a fixture built
+// with SegmentTimeline addressing: files maps names to bytes, mpd is its
+// static manifest text. A run's segment is written (and served) once the
+// clock reaches fromMs plus the segment's end time on that run's timeline;
+// fromMs may be negative, for a stream that was on air before the page
+// opened. The manifest lists the newest windowSegs written segments of each
+// representation (ffmpeg's -window_size), and a segment stays on the origin
+// for keepSegs more (ffmpeg's -extra_window_size, 5 by default). A new run
+// replaces the old one whole: its manifest numbers from 1 and its timeline
+// starts at 0 again, as earshot's does when the publisher reconnects.
+// mpdLog records the audio startNumber of every manifest served.
+export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5 } = {}) {
+    const re = /(<Representation\s+id="([^"]+)"[\s\S]*?<SegmentTemplate\s)([^>]*?)(>\s*<SegmentTimeline>)([\s\S]*?)(<\/SegmentTimeline>)/g;
+    const parsed = runs.map((run) => {
+        const reps = new Map();
+        for (const m of run.mpd.matchAll(re)) {
+            const ts = +/timescale="(\d+)"/.exec(m[3])[1];
+            const start = +((/startNumber="(\d+)"/.exec(m[3]) || [0, 1])[1]);
+            const segs = [];
+            let t = 0, n = start;
+            for (const S of m[5].matchAll(/<S\s([^>]*)\/>/g)) {
+                const at = /\bt="(\d+)"/.exec(S[1]); if (at) t = +at[1];
+                const d = +/\bd="(\d+)"/.exec(S[1])[1];
+                const r = +((/\br="(\d+)"/.exec(S[1]) || [0, 0])[1]);
+                for (let k = 0; k <= r; k++) { segs.push({ n: n++, t, d }); t += d; }
+            }
+            reps.set(m[2], { ts, segs });
+        }
+        return { ...run, reps };
+    });
+    const current = () => {
+        let r = null;
+        for (const run of parsed) if (run.fromMs <= clock.now) r = run;
+        return r;
+    };
+    // indices of the written segments of one representation, oldest first
+    const written = (run, rep) => {
+        const out = [];
+        rep.segs.forEach((s, i) => { if (run.fromMs + (s.t + s.d) / rep.ts * 1000 <= clock.now) out.push(i); });
+        return out;
+    };
+    const mpdLog = [];
+    function manifest(run) {
+        let audioStart = null;
+        let xml = run.mpd.replace(re, (all, head, id, attrs, open, body, close) => {
+            const rep = run.reps.get(id);
+            const w = written(run, rep).slice(-windowSegs);
+            if (!w.length) return head + attrs + open + close;
+            const first = rep.segs[w[0]];
+            if (/mimeType="audio/.test(all)) audioStart = first.n;
+            const lines = w.map((i, k) => '<S ' + (k === 0 ? 't="' + rep.segs[i].t + '" ' : '') + 'd="' + rep.segs[i].d + '" />');
+            return head + attrs.replace(/startNumber="\d+"/, 'startNumber="' + first.n + '"') + open + lines.join('') + close;
+        });
+        xml = xml.replace(/type="static"/, 'type="dynamic" availabilityStartTime="1970-01-01T00:00:00Z" minimumUpdatePeriod="PT2S"'
+            + ' timeShiftBufferDepth="PT' + windowSegs * 2 + 'S"')
+            .replace(/\s+mediaPresentationDuration="[^"]*"/, '');
+        mpdLog.push({ atMs: clock.now, audioStart });
+        return Buffer.from(xml);
+    }
+    return {
+        mpdLog,
+        get(path) {
+            const run = current();
+            if (!run) return undefined;
+            if (path === 'manifest.mpd') return manifest(run);
+            const m = /^chunk-stream(\w+)-(\d+)\.m4s$/.exec(path);
+            if (!m) return run.files.get(path);
+            const rep = run.reps.get(m[1]);
+            if (!rep) return undefined;
+            const w = written(run, rep);
+            const i = rep.segs.findIndex((s) => s.n === +m[2]);
+            const oldest = w.length - windowSegs - keepSegs;
+            if (i < 0 || w.indexOf(i) < 0 || w.indexOf(i) < oldest) return undefined;
+            return run.files.get(path);
+        },
     };
 }
 

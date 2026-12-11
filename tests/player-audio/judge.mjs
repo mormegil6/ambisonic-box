@@ -1,9 +1,13 @@
 // Judges what the simulated speakers played against what they should have.
 //
-// Expected: at every context sample, the reference sample the manifest places
-// at the media time the picture shows at that moment (the element's logged
+// Expected: at every context sample, the reference sample that belongs at the
+// media time the picture shows at that moment (the element's logged
 // timeline). The feed's contract is exactly that: audio for media time m
-// reaches the speakers when the picture shows m.
+// reaches the speakers when the picture shows m. Which sample belongs at m is
+// worked out in run.mjs, from the container's own timestamps by default
+// (placement 'container') or, for a scenario that says so, from the manifest
+// (placement 'manifest'). A live scenario's picture can move to a second
+// encoder run; each span of the timeline says which run it shows.
 //
 // The output is cut into 10 ms windows. A window is right when no sample in it
 // is further than TOL from the expected one, on any compared channel; TOL sits
@@ -21,6 +25,17 @@
 //     fade-in and decoder convergence once sound starts;
 //   - anything but 'loud' inside the media spans a scenario declares lost
 //     (a segment that never arrives cannot be played), plus 0.3 s after each;
+//   - except where the scenario says the segment after a lost span is decoded
+//     cold (coldAfterHole), or that a segment is decoded cold with nothing
+//     lost before it (coldFrom, media seconds where such segments start;
+//     a window holding that point must be right up to it): in the 0.3 s
+//     after such a span or point only silence and a
+//     fade-in of the right sound are allowed (fadeOf). A cold Opus decoder's
+//     output differs from the warm decode for a while (measured on the bursts
+//     clip: more than TOL for the first 150 to 160 ms of a segment); none of
+//     that difference may reach the speakers, faded or not, because a fade
+//     of it is still the wrong sound. So silencing the unconverged output and
+//     then fading in passes, while a fade over it fails as 'wrong' or 'quiet';
 //   - nothing else, ever. 'loud' is never allowed anywhere.
 import fs from 'node:fs';
 
@@ -29,12 +44,13 @@ const SILENT = 1e-4;
 const W_S = 0.010;
 const SETTLE_S = 0.3;
 
-export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
+export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
     const W = Math.round(W_S * sr);
     const len = out[0].length;
     const nch = out.length;
-    const ref = fx.ref;
-    const refLen = ref[0].length;
+    // the reference and placement for the run a span of the picture shows
+    const runOf = (si) => (fx.runs ? fx.runs[el.timeline[si].run || 0] : fx);
+    const placementOf = (R) => (sc.placement === 'manifest' ? R.place.manifest : R.place.container);
 
     // which media sample the picture shows at each context sample (-1: none)
     el.currentTime;   // register a loop rewind that happened before the end
@@ -51,33 +67,79 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
         }
     });
     const expected = out.map(() => new Float32Array(len));
-    const pOf = fx.pOfMedia;
     for (let k = 0; k < len; k++) {
         const j = media[k];
-        const q = j >= 0 && j < pOf.length ? pOf[j] : -1;
-        if (q >= 0 && q < refLen) for (let c = 0; c < nch; c++) expected[c][k] = ref[c][q];
+        if (j < 0) continue;
+        const R = runOf(spanOf[k]);
+        const pOf = placementOf(R), ref = R.ref;
+        const q = j < pOf.length ? pOf[j] : -1;
+        if (q >= 0 && q < ref[0].length) for (let c = 0; c < nch; c++) expected[c][k] = ref[c][q];
+    }
+
+    // The page's element path (run.mjs, sc.fallback): the stream's own sound
+    // under the gain the page ramps at each hand-over, silent inside the
+    // media spans the element cannot play either (fallback.silent, such as
+    // segments damaged at the origin). Added to what the feed played: what
+    // reached the speakers is the sum of the two paths.
+    if (fallback) {
+        const silent = fallback.silent.map(h => [Math.round(h[0] * sr), Math.round(h[1] * sr)]);
+        for (let k = 0; k < len; k++) {
+            const j = media[k];
+            if (j < 0 || silent.some(h => j >= h[0] && j < h[1])) continue;
+            const g = fallback.gate.at(k / sr);
+            if (g === 0) continue;
+            for (let c = 0; c < nch; c++) out[c][k] += g * expected[c][k];
+        }
     }
 
     const limitFor = (reason) => reason === 'loop' ? (sc.wrapLimitS != null ? sc.wrapLimitS : 0.5)
-        : reason === 'seek' ? (sc.seekLimitS != null ? sc.seekLimitS : 1.5)
+        : (reason === 'seek' || reason === 'rebase') ? (sc.seekLimitS != null ? sc.seekLimitS : 1.5)
         : (sc.startLimitS != null ? sc.startLimitS : 1.5);
-    const holes = (sc.holes ? sc.holes(fx) : []).map(h => [h[0] - 0.05, h[1] + SETTLE_S, h[2] != null ? h[2] : Infinity]);
+    const cold = !!sc.coldAfterHole;
+    const holes = (sc.holes ? sc.holes(fx) : []).map(h => [h[0] - 0.05, h[1] + (cold ? 0 : SETTLE_S), h[2] != null ? h[2] : Infinity]);
     const inHole = (mS, ctxS) => holes.some(h => mS >= h[0] && mS < h[1] && ctxS < h[2]);
+    // the settle after a hole whose next segment starts cold, where only
+    // silence and a fade-in of the right sound are allowed
+    // and after each point where the scenario says a segment is decoded cold
+    // with nothing lost before it (coldFrom), the same; a window that holds
+    // the point must be the right sound before it and pass the same test
+    // from it on (coldSplit)
+    const coldPts = (sc.coldFrom ? sc.coldFrom(fx) : []).map(p => (Array.isArray(p) ? p : [p, Infinity]));
+    const inColdSettle = (mS, ctxS) => (cold && holes.some(h => mS >= h[1] && mS < h[1] + SETTLE_S && ctxS < h[2]))
+        || coldPts.some(p => mS >= p[0] && mS < p[0] + SETTLE_S && ctxS < p[1]);
+    const coldSplit = (w0, ctxS) => {
+        const p = coldPts.find(q => ctxS < q[1] && media[w0] < Math.round(q[0] * sr) && media[w0 + W - 1] >= Math.round(q[0] * sr));
+        if (!p) return false;
+        const pS = Math.round(p[0] * sr);
+        let k = w0;
+        for (; k < w0 + W && media[k] < pS; k++)
+            for (let c = 0; c < nch; c++) if (Math.abs(out[c][k] - expected[c][k]) > TOL) return false;
+        let quiet = true;
+        for (let j = k; j < w0 + W; j++) for (let c = 0; c < nch; c++) if (Math.abs(out[c][j]) >= SILENT) quiet = false;
+        return quiet || fadeOf(out, expected, k, w0 + W - k);
+    };
 
     const problems = [];
+    // for each problem, in the same order: { label, ms, at (context s), over }
+    // where over, for 'loud', is the loudest window's peak as a multiple of
+    // the loud threshold (1.25 x the reference's peak + 0.02)
+    const kinds = [];
     const firstSound = new Map();   // span index -> seconds after it began
     let run = null;
     const flush = () => {
         if (!run) return;
+        kinds.push({ label: run.label, ms: (run.b - run.a) * 1000, at: run.a, over: run.over });
         problems.push(run.label + ' ' + (run.label === 'shifted' ? '(' + run.detail + ') ' : '')
             + 'for ' + ((run.b - run.a) * 1000).toFixed(0) + ' ms at media ' + run.m.toFixed(3)
             + ' s (context ' + run.a.toFixed(3) + ' s)');
         run = null;
     };
-    const note = (label, a, b, m, detail) => {
-        if (run && run.label === label && Math.abs(run.b - a) < 1e-9 && run.detail === detail) { run.b = b; return; }
+    const note = (label, a, b, m, detail, over) => {
+        if (run && run.label === label && Math.abs(run.b - a) < 1e-9 && run.detail === detail) {
+            run.b = b; if (over > run.over) run.over = over; return;
+        }
         flush();
-        run = { label, a, b, m, detail };
+        run = { label, a, b, m, detail, over: over || 0 };
     };
 
     let stoppedSince = null;
@@ -116,7 +178,7 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
         else {
             const lag = bestLag(out[0], expected[0], w0, W, Math.round(0.025 * sr));
             if (lag !== null && lag.err <= TOL) { label = 'shifted'; detail = (lag.lag > 0 ? 'late ' : 'early ') + (Math.abs(lag.lag) / sr * 1000).toFixed(1) + ' ms'; }
-            else if (outPeak > 1.25 * refPeak + 0.02) label = 'loud';
+            else if (outPeak > loudAt(refPeak)) label = 'loud';
             else if (Math.sqrt(outSs) < 0.8 * Math.sqrt(refSs)) label = 'quiet';
             else label = 'wrong';
         }
@@ -128,8 +190,10 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
             if (label === 'silent' && fs0 === null && since <= lim) { flush(); continue; }
             if (fs0 !== null && since <= fs0 + SETTLE_S && fs0 <= lim) { flush(); continue; }
             if (inHole(mS, a)) { flush(); continue; }
+            if (inColdSettle(mS, a) && (label === 'silent' || fadeOf(out, expected, w0, W))) { flush(); continue; }
+            if (coldSplit(w0, a)) { flush(); continue; }
         }
-        note(label, a, b, mS, detail);
+        note(label, a, b, mS, detail, label === 'loud' ? outPeak / loudAt(refPeak) : 0);
     }
     flush();
 
@@ -140,9 +204,11 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
         const available = (Math.min(s.toMs, endMs) - s.fromMs) / 1000;
         if (available <= lim) return;
         const fs0 = firstSound.get(i);
-        if (fs0 === undefined || fs0 > lim)
+        if (fs0 === undefined || fs0 > lim) {
+            kinds.unshift({ label: 'late start', ms: ((fs0 === undefined ? available : fs0) - lim) * 1000, at: s.fromMs / 1000, over: 0 });
             problems.unshift('no sound within ' + lim + ' s of the ' + s.reason + ' at context ' + (s.fromMs / 1000).toFixed(2) + ' s'
                 + (fs0 !== undefined ? ' (first sound after ' + fs0.toFixed(2) + ' s)' : ''));
+        }
     });
 
     const starts = el.timeline.filter(s => s.fromMs < endMs).map((s, i) => {
@@ -152,9 +218,56 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs }) {
     return {
         pass: problems.length === 0,
         problems,
+        kinds,
         expected,
         summary: 'sound after ' + starts.join(', ') + (problems.length ? '; ' + problems.length + ' problem' + (problems.length > 1 ? 's' : '') : ''),
     };
+}
+
+// the level above which a window is called loud, for a reference peak
+function loudAt(refPeak) { return 1.25 * refPeak + 0.02; }
+
+// Is window w0..w0+W the expected sound under a gain that only rises, from 0
+// towards 1 (a fade-in of any shape, starting anywhere in the window), and
+// nothing else? Per sample, the gain that best maps the expected sound onto
+// the output on the compared channels is g*[k] = sum(o e) / sum(e e), worth
+// w[k] = sum(e e); the closest non-decreasing gain curve is the weighted
+// isotonic regression of g* (pool adjacent violators), clamped to 0..1. The
+// window passes when no sample is further than TOL from the expected sound
+// under that gain. Unconverged decoder output, faded or not, is not the
+// expected sound under any gain and fails. A window with no expected sound in
+// it is no fade of anything.
+function fadeOf(out, exp, w0, W) {
+    const gs = [], ws = [];
+    let refPeak = 0;
+    for (let k = w0; k < w0 + W; k++) {
+        let oe = 0, ee = 0;
+        for (let c = 0; c < out.length; c++) {
+            const e = exp[c][k];
+            oe += out[c][k] * e; ee += e * e;
+            if (Math.abs(e) > refPeak) refPeak = Math.abs(e);
+        }
+        gs.push(ee > 0 ? oe / ee : 0); ws.push(ee);
+    }
+    if (refPeak < SILENT) return false;
+    // pool adjacent violators: blocks of { g, w, n } with non-decreasing g
+    const blocks = [];
+    for (let i = 0; i < gs.length; i++) {
+        let b = { g: gs[i], w: ws[i], n: 1 };
+        while (blocks.length && blocks[blocks.length - 1].g > b.g) {
+            const p = blocks.pop(), w = p.w + b.w;
+            b = { g: w > 0 ? (p.g * p.w + b.g * b.w) / w : (p.g + b.g) / 2, w, n: p.n + b.n };
+        }
+        blocks.push(b);
+    }
+    let k = w0;
+    for (const b of blocks) {
+        const g = Math.min(1, Math.max(0, b.g));
+        for (let i = 0; i < b.n; i++, k++)
+            for (let c = 0; c < out.length; c++)
+                if (Math.abs(out[c][k] - g * exp[c][k]) > TOL) return false;
+    }
+    return true;
 }
 
 // the lag (samples, positive: output late) that best explains window w0..w0+W

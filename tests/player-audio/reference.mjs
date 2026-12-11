@@ -1,8 +1,9 @@
 // The sound the player should produce: the fixture's audio decoded in one
 // continuous pass, as a decoder fed the whole stream in order produces it.
-// Sample q is presentation sample q (ffmpeg applies the Opus pre-skip); which
-// media time each one belongs at is the manifest's business, worked out in
-// run.mjs (placement).
+// ffmpeg drops the Opus pre-skip, so sample q is encoded sample q plus that
+// lead (run.mjs measures the lead rather than assuming it); which media time
+// each sample belongs at is worked out in run.mjs, from the container's own
+// timestamps (containerPlacement) or from the manifest (manifestPlacement).
 //
 // Decoded by ffmpeg's libopus decoder from the audio init segment and every
 // media segment joined into one fragmented MP4, independently of the player's
