@@ -22,3 +22,6 @@ as-player-safari2	Safari/27.2	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(bee
 as-diag-ts	Chrome/157.0.8103.81 diag-ts	diag	bare page; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-36.6 sd=4.2 min=-41 max=-29	right_vs_left_dB=-0.1	feed_shift=None
 led1	-	LED check	-	edges=20	light_after_electrical_ms mean=0.57 min=0.45 max=0.68	-	-
 led2	-	LED check	-	edges=20	light_after_electrical_ms mean=0.62 min=0.55 max=0.69	-	-
+led3-soldered	-	LED check	-	edges=40	light_after_electrical_ms mean=0.59 sd=0.10 min=0.46 max=0.71 photodiode_peak=1.00	-	-
+led4-taped-a	-	LED check	-	edges=40	light_after_electrical_ms mean=0.21 sd=0.03 min=0.17 max=0.25 photodiode_peak=1.00	-	-
+led5-taped-b	-	LED check	-	edges=40	light_after_electrical_ms mean=0.22 sd=0.03 min=0.19 max=0.25 photodiode_peak=1.00	-	-
