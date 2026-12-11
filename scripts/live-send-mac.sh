@@ -58,14 +58,34 @@ set -- ${POSITIONAL[@]+"${POSITIONAL[@]}"}
 [ $# -eq 3 ] || { echo "usage: $0 <video-device> <audio-device> rtmp://<host>:1935/owner/<key> [--channels N] [--fps N]" >&2; exit 2; }
 VIDEO_DEV="$1" AUDIO_DEV="$2" PUSH_URL="$3"
 
-# 16 is hexadecagonal, for which ffmpeg's AAC encoder writes a PCE. 4 is
+# Which 16-channel tag this ffmpeg's AAC encoder takes. It needs a PCE
+# (program config element) table entry for the layout, and the releases
+# disagree on which one they have (libavcodec/aacenctab.h, aac_pce_configs):
+# 7.1 has hexadecagonal only; 9.0 dropped it and has neither; 9.1 has the
+# ambisonic layouts instead (FFmpeg#24218) and still refuses hexadecagonal.
+# So ask the encoder, 50 ms of silence each. The receiving side maps by
+# channel count, and earshot's ffmpeg 7.1 returns a 9.1 "ambisonic 3" stream
+# with all 16 channels in place (measured 2026-12-11), so either tag arrives
+# the same.
+aac16_layout() {
+    for L in "ambisonic 3" hexadecagonal; do
+        if ffmpeg -v error -nostdin -f lavfi -i "anullsrc=r=48000:cl=${L}" \
+                  -t 0.05 -c:a aac -f null - >/dev/null 2>&1; then
+            echo "$L"; return 0
+        fi
+    done
+    echo "this ffmpeg ($(ffmpeg -version | sed -n '1s/^ffmpeg version \([^ ]*\).*/\1/p')) cannot encode 16-channel AAC: its encoder takes neither 'ambisonic 3' (9.1 and later) nor 'hexadecagonal' (up to 8.x). FFmpeg 9.0 has neither; use 9.1 or later, or send over SRT with four 4-channel tracks (docs/obs-macos.md)." >&2
+    return 1
+}
+
+# 16 is whichever tag aac16_layout finds. 4 is
 # 4.0 (FL+FR+FC+BC), the layout OBS gives its tracks and one ffmpeg's AAC
 # encoder writes as a standard channel configuration with no PCE
 # (aac_normal_chan_layouts in libavcodec/aacenctab.h). Not quad
 # (FL+FR+BL+BR), which needs a PCE: see merge-obs-tracks.sh, whose
 # 4-channel paths scripts/test-obs-merge.sh stage 4 checks.
 case "$CHANNELS" in
-    16) NAMED=hexadecagonal ;;
+    16) NAMED=$(aac16_layout) || exit 1 ;;
     4)  NAMED=4.0 ;;
     *)  echo "--channels must be 4 or 16 (AAC named layout requirement)" >&2; exit 2 ;;
 esac

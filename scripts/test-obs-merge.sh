@@ -149,6 +149,9 @@ restore() {
 }
 trap restore EXIT
 
+# Marks the start of this push: output/ can still hold the previous
+# publisher's chunks, with higher numbers than ours.
+touch "$WORK/push-start"
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped.mov" \
     --push "rtmp://localhost:1935/owner/obs-merge-test?token=${RTMP_OWNER_KEY}" \
     --channels 16 >/dev/null 2>&1 \
@@ -161,8 +164,11 @@ trap restore EXIT
 sleep 2
 # Glob the extension: the container follows the video codec (.m4s under the
 # committed -c:v copy + -dash_segment_type mp4 default, .webm under VP9).
-INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' | head -1)
-CHUNK=$(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' | sort | tail -2 | head -1)
+INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' -newer "$WORK/push-start" | head -1)
+# Only chunks written since the push began. Sorting every chunk by name picked
+# a leftover of the demo loop (chunk 247 against our 1 to 7) and failed a
+# stream that was in order (2026-12-11).
+CHUNK=$(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$WORK/push-start" | sort | tail -2 | head -1)
 [ -f "$INIT" ] && [ -n "$CHUNK" ] || fail "no DASH audio segments appeared in output/"
 grep -q 'AudioChannelConfiguration[^/]*value="16"' "output/${DASH_NAME}.mpd" \
     || fail "manifest does not declare 16 audio channels"

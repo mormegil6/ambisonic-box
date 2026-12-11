@@ -17,7 +17,9 @@
 #     a later AAC encode of the master needs one; other counts stay as an
 #     untagged N-channel layout
 #   - --push:  live-shaped FLV to the ingest, H.264 copied, audio re-encoded
-#     to AAC with a NAMED layout (hexadecagonal for 16, 4.0 for 4). At 16 it
+#     to AAC with a NAMED layout (for 16 whichever the installed ffmpeg's
+#     AAC encoder takes, hexadecagonal up to 8.x and "ambisonic 3" from 9.1,
+#     see aac16_layout below; 4.0 for 4). At 16 it
 #     makes ffmpeg's AAC encoder emit the PCE the RTMP contribution leg needs.
 #     At 4 it is 4.0 (FL+FR+FC+BC): the layout OBS gives its tracks, so a
 #     first-order track keeps its own tag, and one of the layouts ffmpeg's
@@ -162,8 +164,40 @@ else
 fi
 
 # --- run ------------------------------------------------------------------
+# Which 16-channel tag this ffmpeg's AAC encoder takes. It needs a PCE
+# (program config element) table entry for the layout, and the releases
+# disagree on which one they have (libavcodec/aacenctab.h, aac_pce_configs):
+# 7.1 has hexadecagonal only; 9.0 dropped it and has neither; 9.1 has the
+# ambisonic layouts instead (FFmpeg#24218) and still refuses hexadecagonal.
+# So ask the encoder, 50 ms of silence each. The receiving side maps by
+# channel count, and earshot's ffmpeg 7.1 returns a 9.1 "ambisonic 3" stream
+# with all 16 channels in place (measured 2026-12-11), so either tag arrives
+# the same.
+aac16_layout() {
+    for L in "ambisonic 3" hexadecagonal; do
+        if ffmpeg -v error -nostdin -f lavfi -i "anullsrc=r=48000:cl=${L}" \
+                  -t 0.05 -c:a aac -f null - >/dev/null 2>&1; then
+            echo "$L"; return 0
+        fi
+    done
+    echo "this ffmpeg ($(ffmpeg -version | sed -n '1s/^ffmpeg version \([^ ]*\).*/\1/p')) cannot encode 16-channel AAC: its encoder takes neither 'ambisonic 3' (9.1 and later) nor 'hexadecagonal' (up to 8.x). FFmpeg 9.0 has neither; use 9.1 or later, or send over SRT with four 4-channel tracks (docs/obs-macos.md)." >&2
+    return 1
+}
+
 if [ -n "$PUSH_URL" ]; then
     ABITRATE=$((96 * C))k   # 96 kbit/s per channel on the contribution leg
+    if [ "$C" -eq 16 ]; then
+        # The merge above is built as hexadecagonal, a layout every ffmpeg
+        # knows; only the AAC encoder may want another tag. channelmap copies
+        # channel i to channel i and retags, nothing moves.
+        PUSH_LAYOUT=$(aac16_layout) || exit 1
+        if [ "$PUSH_LAYOUT" != "$OUT_LAYOUT" ]; then
+            RETAG=""
+            for i in $(seq 0 15); do RETAG="${RETAG}${RETAG:+|}${i}"; done
+            FILTER="${FILTER%\[a\]},channelmap=map=${RETAG}:channel_layout=${PUSH_LAYOUT}[a]"
+            OUT_LAYOUT="$PUSH_LAYOUT"
+        fi
+    fi
     LOOPARGS=()
     [ "$LOOP" -eq 1 ] && LOOPARGS=(-stream_loop -1)
     echo "pushing: $C ch AAC ($OUT_LAYOUT) @ $ABITRATE + copied video -> $PUSH_URL"
