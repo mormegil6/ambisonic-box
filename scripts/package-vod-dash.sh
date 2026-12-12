@@ -87,6 +87,14 @@ args="$args,segment_template=/content/$drel/audio_\$Number\$.m4s"
 docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT":/content ambi-box-shaka:local packager \
   $args --segment_duration 2 --generate_static_live_mpd --mpd_output "/content/$drel/$MPD"
 
+# THE AUDIO OFFSET SHAKA LEAVES OUT. The WebM master puts the Opus priming
+# (pre-skip, 6.5 ms) before zero; Shaka's segmented output moves it to zero and
+# writes no presentationTimeOffset, so without this every player plays the
+# sound 7.5 ms late (the pre-skip plus 1 ms of WebM millisecond rounding,
+# measured 2026-12-12). The script measures the offset from the package itself
+# and refuses one outside 0 to 20 ms.
+python3 "$(dirname "$0")/set-audio-pto.py" "$DASH/$MPD"
+
 # selectionPriority, WITHOUT WHICH THE SECOND LADDER IS A DOWNGRADE. Shaka has
 # no flag for the attribute, so it is written here. dash.js defaults
 # selectionModeForInitialTrack to highestSelectionPriority and reads this off
