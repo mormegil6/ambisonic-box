@@ -24,17 +24,21 @@
 # ENCODER IS FFMPEG'S NATIVE AAC, deliberately: that is what OBS and the
 # contribution leg use. libfdk would measure a codec this project never runs.
 #
-# AND IT RUNS INSIDE THE EARSHOT IMAGE, which is not a convenience. Measured
-# 2026-08-15: a host ffmpeg 9.0 CANNOT encode 16-channel AAC at all. `-ac 16`
-# there resolves to layout "9.1.6", which the encoder refuses, and naming
-# `hexadecagonal` explicitly is refused too. The earshot image's pinned
-# FFmpeg 7.1 encodes it cleanly: aacenc lost the last aac_pce_configs[] entries
-# above OCTAGONAL in c92c6cbf19, reported as FFmpeg#24218, and 8.1 is the last
-# release that can still do it. So the 16-channel ceiling documented in
-# docs/AMBISONIC-ORDER.md is version-dependent as well as layout-dependent, and
-# a study run with a modern host ffmpeg would measure nothing at all. Using the
-# container also means this measures the encoder the contribution leg really
-# runs, rather than a newer one it does not.
+# AND IT RUNS INSIDE THE EARSHOT IMAGE, so it measures the encoder the image
+# carries rather than whatever the host has. 16-channel AAC depends on the
+# ffmpeg release: a host ffmpeg 9.0 CANNOT encode it at all (measured
+# 2026-08-15: `-ac 16` there resolves to layout "9.1.6", which the encoder
+# refuses, and naming `hexadecagonal` explicitly is refused too; c92c6cbf19
+# removed the aac_pce_configs[] entries above OCTAGONAL, reported as
+# FFmpeg#24218). The published results in aac-bitrate-test/ were measured with
+# FFmpeg 7.1's encoder, the image's up to v1.5.x, which took `hexadecagonal`.
+# From v1.6.0 the image carries FFmpeg 9.1, whose encoder takes 16 channels
+# only when they are tagged "ambisonic 3" (the ambisonic PCE configurations
+# FFmpeg#24218 added) and refuses `hexadecagonal`. So the encode below retags
+# with an identity channelmap that renames the layout and moves no channel,
+# and a re-run measures 9.1's encoder, not the one behind the published
+# figures. Never add `-ac 16`: on 9.1 it means "9.1.6", which has an LFE, and
+# ffmpeg remixes the sound field into it without an error.
 #
 # REFERENCE IS THE UNCOMPRESSED EXCERPT in every case, never one encode against
 # another, the same discipline as measure-opus-compression.sh: the question is
@@ -135,7 +139,7 @@ for it in $ITEMS; do
         enc="$W/${it}_aac${kb}.m4a"; deg="$W/${it}_aac${kb}.wav"
         if [ ! -f "$deg" ]; then
             FF -v error -y -i "/w/${it}_ref.wav" \
-                -af "channelmap=channel_layout=hexadecagonal" \
+                -af "channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3" \
                 -c:a aac -strict -2 -b:a "${total}k" -f mp4 "/w/${it}_aac${kb}.m4a" || continue
             # apad,atrim=end_sample=N - not `-t N` and not `apad=whole_dur=N`. AAC
             # decode comes back a few samples short OR long depending on encoder

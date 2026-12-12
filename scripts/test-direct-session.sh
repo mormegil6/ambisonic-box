@@ -69,7 +69,7 @@ reset_slot() {
     # with what it is testing. sed rather than python3 because the helper
     # image is the small one that is already pulled.
     docker stop "$TELEM" >/dev/null 2>&1
-    docker run --rm -v "${PROJECT}_telemetry-data:/data" alpine:3.11 sh -c '
+    docker run --rm -v "${PROJECT}_telemetry-data:/data" alpine:3.25 sh -c '
       f=/data/guest_state.json
       [ -f "$f" ] || exit 0
       sed -e "s/\"state\": *\"[a-z]*\"/\"state\": \"free\"/" \
@@ -94,7 +94,7 @@ reset_slot || { echo "telemetry did not come back after reset"; exit 1; }
 
 # --- 1. the trust anchor -----------------------------------------------------
 head_ "1. trust anchor (BLOCKER 1 / BLOCKER-owner)"
-r=$(docker run --rm --network "${PROJECT}_default" alpine:3.11 sh -c \
+r=$(docker run --rm --network "${PROJECT}_default" alpine:3.25 sh -c \
       "apk add --update curl >/dev/null 2>&1; curl -s -o /dev/null -w '%{http_code}' \
        'http://telemetry:8090/gw/session/claim?role=guest&name=x&ip=1.2.3.4&tracks=4&gw=$SECRET'" 2>/dev/null)
 [ "$r" = "403" ] && ok "a non-gateway container is refused even WITH the correct secret" \
@@ -110,7 +110,7 @@ PY
 [ "$r" = "403" ] && ok "the real gateway is refused with a WRONG secret" \
                  || bad "wrong secret got $r, expected 403"
 
-r=$(docker run --rm --network "${PROJECT}_default" alpine:3.11 sh -c \
+r=$(docker run --rm --network "${PROJECT}_default" alpine:3.25 sh -c \
       "apk add --update curl >/dev/null 2>&1; curl -s -o /dev/null -w '%{http_code}' \
        'http://telemetry:8090/rtmp/owner/notify?name=evil'" 2>/dev/null)
 [ "$r" = "404" ] && ok "a stranger cannot latch owner state through the /rtmp alias" \
@@ -213,7 +213,7 @@ r=$(call "$GUEST_GW" "/rtmp/guest/precheck-snapshot")
 
 # --- 7. listener admission ---------------------------------------------------
 head_ "7. earshot's listeners admit only the gateways (BLOCKER 2)"
-docker run --rm --network "${PROJECT}_default" alpine:3.11 sh -c \
+docker run --rm --network "${PROJECT}_default" alpine:3.25 sh -c \
   "apk add --update netcat-openbsd >/dev/null 2>&1; echo squat | timeout 3 nc earshot 9100" >/dev/null 2>&1
 sleep 2
 if docker exec "${PROJECT}-earshot-1" sh -c "tail -20 /tmp/nginx_rtmp_ffmpeg_log 2>/dev/null" | grep -q "rejected connection"; then

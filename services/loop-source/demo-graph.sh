@@ -65,12 +65,18 @@ testsrc2=size=512x256:rate=30:duration=${DEMO_DUR},format=rgba,\
 v360=input=flat:ih_fov=75:iv_fov=37.5:output=equirect:w=2048:h=1024:alpha_mask=1[scr];\
 [bg][scr]overlay=shortest=1[out0];\
 sine=frequency=440:sample_rate=48000:duration=${DEMO_DUR}[a0];\
-[a0]aeval=exprs='${_E0}|${_E1}|${_E2}|${_E3}|${_E4}|${_E5}|${_E6}|${_E7}|${_E8}|${_E9}|${_E10}|${_E11}|${_E12}|${_E13}|${_E14}|${_E15}':channel_layout=hexadecagonal[out1]"
+[a0]aeval=exprs='${_E0}|${_E1}|${_E2}|${_E3}|${_E4}|${_E5}|${_E6}|${_E7}|${_E8}|${_E9}|${_E10}|${_E11}|${_E12}|${_E13}|${_E14}|${_E15}':channel_layout=hexadecagonal,\
+channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3[out1]"
 
 # H.264 + 16-ch AAC (PCE): the contribution format the RTMP leg requires.
-# -ac 16 is LOAD-BEARING: without it the PCE this encoder writes is malformed
-# (decode_pce "Input buffer exhausted", stream reads as 0 channels) even
-# though the filter already outputs 16-ch hexadecagonal. With it, the stream
-# decodes as hexadecagonal, matching the documented master-prep command.
+# The channelmap above retags the 16 channels "ambisonic 3", channel for
+# channel, which is what they are and the only 16-channel layout FFmpeg 9.1's
+# AAC encoder takes (it writes the ambisonic PCE added by FFmpeg#24218 and
+# refuses hexadecagonal). aeval itself cannot take that layout: given
+# channel_layout=ambisonic 3 it outputs an unnamed "16 channels", which the
+# encoder refuses (measured on 9.1, 2026-12-12). No -ac 16:
+# on 9.1 that means the 9.1.6 layout, so ffmpeg would remix the sound field
+# into it. (On FFmpeg 7.1 the opposite held: -ac 16 was needed, or the PCE came
+# out malformed.)
 # NB: word-splitting of this string is intentional at the call site.
-DEMO_ENC="-c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 1M -g 60 -keyint_min 60 -c:a aac -strict -2 -ac 16 -b:a 512k -movflags +faststart"
+DEMO_ENC="-c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 1M -g 60 -keyint_min 60 -c:a aac -strict -2 -b:a 512k -movflags +faststart"

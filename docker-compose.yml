@@ -59,6 +59,12 @@ services:
       # becomes a rotatable secret without moving the manifest URL. Validated
       # against [A-Za-z0-9_-]+ in the earshot entrypoint.
       - DASH_NAME=${DASH_NAME:-hoast_demo}
+      # The manifest's suggestedPresentationDelay in whole seconds: how far
+      # behind the live edge DASH players that read it are asked to stay (the
+      # bundled player sets its own 30 s). 30 keeps them clear of segments that
+      # are not written yet; 0 gives ffmpeg's own value, the segment duration.
+      # Earshot's entrypoint validates it.
+      - DASH_SPD=${DASH_SPD:-30}
       # SRT direct-DASH listeners (:9100 to :9103, one per audio shape and video
       # codec: 4x4 or 1x4, H.264 or H.265; compose-internal, never published). Both SRT gateways can feed raw mpegts here instead of
       # republishing over RTMP/FLV, which deletes a 16-ch AAC re-encode and one
@@ -112,8 +118,8 @@ services:
       # a cost argument, not a capability one. See README, "Video codec".
       # For the VP9 line, keep -g at segment duration x fps (-g 60 at 29.97/30,
       # -g 50 at 25) or the muxer cuts at the next keyframe past the target.
-      # suggestedPresentationDelay >= 30 s is patched into the muxer itself
-      # (services/earshot/src/Dockerfile, DASH_SPD_FLOOR) - no flag controls it.
+      # suggestedPresentationDelay is DASH_SPD above, not part of these flags,
+      # so replacing FFMPEG_FLAGS (the VP9 line in .env.example) keeps it.
       # SINGLE SOURCE OF TRUTH for the video codec policy. Everything else
       # (README, .env.example, scripts/test-pipeline.sh) must reference or
       # derive from this line, never restate it - they drifted apart once

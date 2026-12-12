@@ -233,8 +233,8 @@ def scrub_line(line):
 # docs/srt-direct-dash-design.md). Instead of the FLV republish - whose forced
 # 4x4-AAC -> 16-ch-AAC re-encode measured 59 % of a core at 20 Mbps and costs a
 # lossy audio generation - pipe the caller's mpegts to earshot's fixed-layout
-# listeners, where earshot's OWN patched ffmpeg (SPD floor, PCE decode, the one
-# writer /opt/data/dash tolerates) does join+opus in a single pass. The child
+# listeners, where earshot's OWN ffmpeg (its presentation delay, PCE decode, the
+# one writer /opt/data/dash tolerates) does join+opus in a single pass. The child
 # here becomes a bare -c copy remux, which keeps every existing guard (writer,
 # reaper, log scrubber, watchdog wiring) attached to a real process.
 # The RTMP chain no longer sees these sessions, so admission and liveness move

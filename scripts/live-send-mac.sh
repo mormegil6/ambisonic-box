@@ -64,9 +64,10 @@ VIDEO_DEV="$1" AUDIO_DEV="$2" PUSH_URL="$3"
 # 7.1 has hexadecagonal only; 9.0 dropped it and has neither; 9.1 has the
 # ambisonic layouts instead (FFmpeg#24218) and still refuses hexadecagonal.
 # So ask the encoder, 50 ms of silence each. The receiving side maps by
-# channel count, and earshot's ffmpeg 7.1 returns a 9.1 "ambisonic 3" stream
-# with all 16 channels in place (measured 2026-12-11), so either tag arrives
-# the same.
+# channel count, and earshot's ffmpeg 9.1 decodes either tag with all 16
+# channels in place: the hexadecagonal PCE that 7.0 to 8.1 write (measured
+# 2026-12-12) and an "ambisonic 3" stream from 9.1 (measured 2026-11-25), so
+# either tag arrives the same.
 aac16_layout() {
     for L in "ambisonic 3" hexadecagonal; do
         if ffmpeg -v error -nostdin -f lavfi -i "anullsrc=r=48000:cl=${L}" \

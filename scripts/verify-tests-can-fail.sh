@@ -119,15 +119,17 @@ ENTRIES=(
 # -b:a:0 "$rate" stays after the swap. That is 96 kb/s a channel, or 1024k in
 # all when the probe finds no count (64 kb/s a channel at 16 channels, 256 at
 # 4). Every one of those is below the 6144 bits a channel per frame (288 kb/s
-# at 48 kHz) that FFmpeg 7.1's native AAC encoder allows (libavcodec/aacenc.c,
+# at 48 kHz) that FFmpeg 9.1's native AAC encoder allows (libavcodec/aacenc.c,
 # "Bitrate limiting"; above it the encoder clamps, it does not refuse), so the
 # transcode still runs and only the codec changes. The channelmap is what lets
 # it run at all: the 16 channels arrive from the ingest's PCE as an unnamed
 # "16 channels" layout, which the AAC encoder refuses ("Unsupported channel
 # layout"), and without the retag the suite failed on "no manifest+chunk"
-# instead of on the codec (first real run, 2026-12-10). The pipeline test
+# instead of on the codec (first real run, 2026-12-10). The retag is to
+# "ambisonic 3", the only 16-channel layout FFmpeg 9.1's AAC encoder takes
+# (it refuses hexadecagonal, which 7.1 needed here). The pipeline test
 # pushes 16 channels only, so the map is written for 16.
-"opus|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus -mapping_family:a:0 255', '-filter:a:0 \"channelmap=map=' + chr(124).join(str(i) for i in range(16)) + ':channel_layout=hexadecagonal\" -c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
+"opus|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus -mapping_family:a:0 255', '-filter:a:0 \"channelmap=map=' + chr(124).join(str(i) for i in range(16)) + ':channel_layout=ambisonic 3\" -c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
 
 # The keep-alive track that stops WebKit suspending a backgrounded player.
 # Widens it from stereo to 16 channels rather than swapping its codec: the

@@ -285,7 +285,7 @@ jobs:
         run: |
           set -euo pipefail
           case "$IMAGE" in
-            # Earshot (GPL-2.0, no later-version clause), FFmpeg 7.1 built
+            # Earshot (GPL-2.0, no later-version clause), FFmpeg 9.1 built
             # --enable-gpl --enable-version3, nginx with nginx-rtmp-module
             earshot)      lic='Apache-2.0 AND BSD-2-Clause AND GPL-2.0-only AND GPL-3.0-or-later' ;;
             # the HOAST360 player, served by nginx

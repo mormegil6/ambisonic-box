@@ -2,7 +2,7 @@
 # Synthetic end-to-end pipeline test.
 #
 # Pushes a synthetic contribution stream: 16 sine channels (200..1700 Hz, one
-# per channel, hexadecagonal layout) + testsrc2 video, H.264 + 16-ch AAC (PCE)
+# per channel, tagged "ambisonic 3") + testsrc2 video, H.264 + 16-ch AAC (PCE)
 # in FLV, encoded by the earshot image's PCE-aware ffmpeg, through
 # rtmp-ingest's token auth into earshot, then asserts live DASH appears in
 # ./output/:
@@ -272,7 +272,7 @@ rm -f "$TEST_MPD"
 docker rm -f "$PUSH_CONTAINER" >/dev/null 2>&1 || true   # stale from a crashed run
 
 # One lavfi graph exposing two output pads: testsrc2 video and a 16-channel
-# hexadecagonal bed of sines (200..1700 Hz, one per channel) - a single input
+# bed of sines (200..1700 Hz, one per channel) - a single input
 # so one -re paces the whole push in realtime.
 graph="testsrc2=size=1920x960:rate=30[out0];"
 labels=""
@@ -311,7 +311,12 @@ join_map=""
 for i in $(seq 0 15); do
     join_map="${join_map}${join_map:+|}${i}.0-${name_arr[$i]}"
 done
-graph+="${labels}join=inputs=16:channel_layout=hexadecagonal:map=${join_map}[out1]"
+# Then retag the joined bed as "ambisonic 3", channel for channel: FFmpeg 9.1's
+# AAC encoder takes 16 channels only under that layout and refuses
+# hexadecagonal (FFmpeg#24218; docs/AMBISONIC-ORDER.md). A channelmap with an
+# explicit identity map renames the layout and moves nothing. Never -ac 16 for
+# this: on 9.1 it means the 9.1.6 layout and remixes the bed.
+graph+="${labels}join=inputs=16:channel_layout=hexadecagonal:map=${join_map},channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3[out1]"
 
 log "pushing ${PUSH_SECONDS}s synthetic H.264 + 16-ch AAC (PCE) to owner/${TEST_STREAM} (token auth)"
 push_start=$(date +%s)
