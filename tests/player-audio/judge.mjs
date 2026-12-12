@@ -60,8 +60,13 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
         const a = Math.max(0, Math.round(s.fromMs / 1000 * sr));
         const b = Math.min(len, Math.round(Math.min(s.toMs, endMs) / 1000 * sr));
         const m0 = Math.round(s.media0 * sr);
+        // a picture whose clock runs off the context's (SimElement.rate) is
+        // followed window by window: within a window the sound must be an
+        // exact copy, and the copy may sit a whole number of samples away
+        // from where the picture's clock puts it (sc.lagTolMs, below)
+        const r1 = (s.rate || 1) - 1;
         for (let k = a; k < b; k++) {
-            const j = m0 + (k - a);
+            const j = m0 + (k - a) + (r1 ? Math.round(Math.floor((k - a) / W) * W * r1) : 0);
             if (!sc.loop && el.duration && j >= Math.round(el.duration * sr)) break;
             media[k] = j; spanOf[k] = i;
         }
@@ -143,6 +148,7 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
     };
 
     let stoppedSince = null;
+    const lagTrace = [];   // [context s, lag in samples] of each window sc.lagTolMs let through
     for (let w0 = 0; w0 + W <= len; w0 += W) {
         const a = w0 / sr, b = (w0 + W) / sr;
         let errMax = 0, refPeak = 0, outPeak = 0, refSs = 0, outSs = 0, running = true;
@@ -173,6 +179,23 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
         if (!firstSound.has(si) && outPeak >= SILENT) firstSound.set(si, since);
         if (errMax <= TOL) { flush(); continue; }
 
+        // a scenario whose clocks disagree allows the sound that far off the
+        // picture, as a whole-sample shift of an exact copy, and no further
+        if (sc.lagTolMs && outPeak >= SILENT) {
+            const lagT = bestLag(out[0], expected[0], w0, W, Math.round(sc.lagTolMs / 1000 * sr), true);
+            if (lagT !== null && lagT.err <= TOL) {
+                lagTrace.push([a, lagT.lag]);
+                flush(); continue;
+            }
+            // a correction: the crossfade at a junction where the chain moved
+            // by a few samples mixes two exact copies that far apart, so every
+            // sample lies between the two (within TOL)
+            const between = betweenCopies(out[0], expected[0], w0, W, Math.round(sc.lagTolMs / 1000 * sr), 16);
+            if (between !== null) {
+                lagTrace.push([a, between]);
+                flush(); continue;
+            }
+        }
         let label = null, detail = '';
         if (outPeak < SILENT) label = 'silent';
         else {
@@ -211,6 +234,13 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
         }
     });
 
+    // how far the sound sat off the picture: the largest per-second median
+    // of the lags let through. One window at a tone's gate edge fits nearly
+    // any lag; a second's median does not move for it.
+    let lagMaxMs = 0;
+    const perS = new Map();
+    lagTrace.forEach(([t, l]) => { const k = Math.floor(t); if (!perS.has(k)) perS.set(k, []); perS.get(k).push(Math.abs(l)); });
+    perS.forEach((v) => { v.sort((x, y) => x - y); const m = v[Math.floor(v.length / 2)] / sr * 1000; if (m > lagMaxMs) lagMaxMs = m; });
     const starts = el.timeline.filter(s => s.fromMs < endMs).map((s, i) => {
         const f = firstSound.get(el.timeline.indexOf(s));
         return s.reason + ' ' + (f === undefined ? 'never' : f.toFixed(2) + ' s');
@@ -220,7 +250,9 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
         problems,
         kinds,
         expected,
-        summary: 'sound after ' + starts.join(', ') + (problems.length ? '; ' + problems.length + ' problem' + (problems.length > 1 ? 's' : '') : ''),
+        lagMaxMs,
+        lagTrace,
+        summary: 'sound after ' + starts.join(', ') + (sc.lagTolMs ? ', off the picture by at most ' + lagMaxMs.toFixed(2) + ' ms' : '') + (problems.length ? '; ' + problems.length + ' problem' + (problems.length > 1 ? 's' : '') : ''),
     };
 }
 
@@ -271,12 +303,35 @@ function fadeOf(out, exp, w0, W) {
 }
 
 // the lag (samples, positive: output late) that best explains window w0..w0+W
-function bestLag(o, e, w0, W, maxLag) {
+// The larger |lag| of two copies of e, lags within maxLag and at most
+// maxApart samples apart, such that every sample of o in the window lies
+// between them (within TOL); null if no pair does.
+function betweenCopies(o, e, w0, W, maxLag, maxApart) {
+    const at = (L, k) => (k - L >= 0 && k - L < e.length ? e[k - L] : 0);
+    for (let L1 = -maxLag; L1 <= maxLag; L1++) {
+        for (let L2 = L1 + 1; L2 <= Math.min(maxLag, L1 + maxApart); L2++) {
+            let ok = true;
+            for (let k = w0; k < w0 + W; k++) {
+                if (k - L1 < 0 || k - L1 >= e.length || k - L2 < 0 || k - L2 >= e.length) continue;
+                const a = at(L1, k), b = at(L2, k);
+                if (o[k] < Math.min(a, b) - TOL || o[k] > Math.max(a, b) + TOL) { ok = false; break; }
+            }
+            if (ok) return Math.max(Math.abs(L1), Math.abs(L2));
+        }
+    }
+    return null;
+}
+
+// inRange: compare only samples whose lagged reference lies inside the run,
+// for the lag-tolerant judging at the run's last window, where a lag reads
+// past the end of the rendered reference (taken as silence otherwise)
+function bestLag(o, e, w0, W, maxLag, inRange) {
     let best = null;
     for (let L = -maxLag; L <= maxLag; L++) {
         let err = 0;
         for (let k = w0; k < w0 + W; k++) {
             const j = k - L;
+            if (inRange && (j < 0 || j >= e.length)) continue;
             const ev = j >= 0 && j < e.length ? e[j] : 0;
             const d = Math.abs(o[k] - ev);
             if (d > err) { err = d; if (best && err > best.err) break; }

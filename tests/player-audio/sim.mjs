@@ -301,32 +301,37 @@ export class SimElement {
         this.listeners = {};
         this.timeline = [];   // { fromMs, toMs, media0, reason, run } spans where the picture runs
         this.run = 0;         // which encoder run's timeline the picture shows (live restarts)
+        // media seconds per context second while playing: 1 - 17e-6 is a
+        // context clock 17 ppm fast against the picture (an iPhone,
+        // measured 2026-12-12). playbackRate stays 1, as the element's own
+        // rate does in a browser; this is the two clocks disagreeing.
+        this.rate = 1;
     }
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
     removeEventListener(type, fn) { const l = this.listeners[type]; if (l) { const i = l.indexOf(fn); if (i >= 0) l.splice(i, 1); } }
     dispatch(type) { (this.listeners[type] || []).slice().forEach(fn => fn({ type, target: this })); }
     _raw() {
         if (this.paused || this.seeking || this._since === null) return this._pos;
-        return this._pos + (this.clock.now - this._since) / 1000;
+        return this._pos + (this.clock.now - this._since) / 1000 * this.rate;
     }
     get currentTime() {
         let t = this._raw();
         while (this.loop && isFinite(this.duration) && t >= this.duration) {
             // the element's own loop rewind, at the moment the media ran out:
             // no seeking or seeked events, as WebKit does it
-            const wrapMs = this._since + (this.duration - this._pos) * 1000;
+            const wrapMs = this._since + (this.duration - this._pos) / this.rate * 1000;
             const s = this.timeline[this.timeline.length - 1];
             if (s && s.toMs === Infinity) s.toMs = wrapMs;
             this._pos = 0;
             this._since = wrapMs;
-            this.timeline.push({ fromMs: wrapMs, toMs: Infinity, media0: 0, reason: 'loop', run: this.run });
-            t = (this.clock.now - wrapMs) / 1000;
+            this.timeline.push({ fromMs: wrapMs, toMs: Infinity, media0: 0, reason: 'loop', run: this.run, rate: this.rate });
+            t = (this.clock.now - wrapMs) / 1000 * this.rate;
         }
         if (!this.loop && isFinite(this.duration) && t > this.duration) t = this.duration;
         return t;
     }
     set currentTime(v) { this.seek(v); }
-    _openSpan(reason) { this.timeline.push({ fromMs: this.clock.now, toMs: Infinity, media0: this._pos, reason, run: this.run }); }
+    _openSpan(reason) { this.timeline.push({ fromMs: this.clock.now, toMs: Infinity, media0: this._pos, reason, run: this.run, rate: this.rate }); }
     _closeSpan() { const s = this.timeline[this.timeline.length - 1]; if (s && s.toMs === Infinity) s.toMs = this.clock.now; }
     play() {
         if (!this.paused) return Promise.resolve();
@@ -389,7 +394,7 @@ export class SimElement {
         this.currentTime;   // let a pending loop rewind register
         for (let i = this.timeline.length - 1; i >= 0; i--) {
             const s = this.timeline[i];
-            if (ms >= s.fromMs && ms < s.toMs) return s.media0 + (ms - s.fromMs) / 1000;
+            if (ms >= s.fromMs && ms < s.toMs) return s.media0 + (ms - s.fromMs) / 1000 * (s.rate || 1);
         }
         return null;
     }

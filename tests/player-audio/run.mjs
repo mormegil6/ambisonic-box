@@ -692,6 +692,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         if (gate) gate.setValueAtTime(0, 0);
         const el = L ? new SimElement(clock, Infinity, false)
             : new SimElement(clock, sc.duration || fx.segs[fx.segs.length - 1].t + fx.segs[fx.segs.length - 1].d, !!sc.loop);
+        if (sc.clockRate) el.rate = sc.clockRate;
         if (L) el._pos = L.onAirS - L.delayS;
         else if (sc.startAt) el._pos = sc.startAt;
         // decode latency: serial, like the one decoder the browser has
@@ -1016,6 +1017,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
                 expected: out, summary: since === null ? 'never handed over' : 'handed over ' + since.toFixed(2) + ' s after the play' };
         } else verdict = judge({ sc, fx: L ? { runs: fxs } : fx, el, out, sr: SR, playAtMs: playAt, endMs,
             fallback: gate ? { gate, silent: sc.fallbackSilent ? sc.fallbackSilent(fx) : [] } : null });
+        if (process.env.PA_LAGTRACE && verdict.lagTrace) fs.writeFileSync(process.env.PA_LAGTRACE + '-' + sc.name + '.json', JSON.stringify(verdict.lagTrace));
         // NEVER DECODE AGAIN WHAT HAS FAILED TO DECODE. A decoder given the
         // same bytes fails the same way, so once a decode has failed (on its
         // bytes, not by a fault the scenario injected into a decoder given

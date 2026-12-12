@@ -38,6 +38,11 @@
 // may be wrong. A failure beyond its bound fails the suite (run.mjs,
 // beyondExpected). The bounds below were measured on hoast360 14a0ccc,
 // except where a scenario says otherwise.
+// clockRate: media seconds the picture moves per context second (sim.mjs,
+// SimElement.rate), for clocks that disagree; lagTolMs: how far the sound may
+// then sit off the picture, as a whole-sample shift of an exact copy or a
+// crossfade between two such copies (judge.mjs), and the run prints the
+// largest per-second median of that lag.
 // signal: 'tones' (default) or 'bursts', the clip that thuds when a segment
 // is decoded cold (make-fixture.sh). placement: 'container' (default) or
 // 'manifest', where the reference puts each sample (run.mjs). mainThread:
@@ -221,11 +226,44 @@ const longTasks = (fromS, toS, everyS, durS) => {
     return out;
 };
 
+// the drift scenarios: the chain must follow by fine corrections alone
+function driftCheck({ counters }) {
+    const p = [];
+    if (!(counters.fine > 0)) p.push('no fine correction was made');
+    if (counters.steps) p.push(counters.steps + ' drift step(s) of up to 5 ms were made');
+    if (counters.resyncs) p.push(counters.resyncs + ' resync(s)');
+    return p;
+}
+
 export const SCENARIOS = [
     {
         name: 'baseline',
         what: 'a fast network and nothing in the way: every sample must be the stream\'s own',
         runS: 20,
+    },
+    // The two clocks disagree: the audio context runs off the picture's clock,
+    // as an iPhone's ran 17 ppm fast (measured 2026-12-12, 18.9 ms in 18 min).
+    // 70 ppm here so that 38 s show it: 2.7 ms by the end, which the 20 ms
+    // deadband alone never touched. The sound may sit up to 1.5 ms off the
+    // picture while the first corrections are still behind the 12 s of chain
+    // already scheduled, and the junctions it moves at are crossfades of two
+    // copies a few samples apart (judge.mjs, betweenCopies); no 5 ms step and
+    // no resync may happen.
+    {
+        name: 'clock-fast',
+        what: 'the audio context runs 70 ppm fast against the picture',
+        runS: 38,
+        clockRate: 1 - 70e-6,
+        lagTolMs: 1.5,
+        check: driftCheck,
+    },
+    {
+        name: 'clock-slow',
+        what: 'the audio context runs 70 ppm slow against the picture',
+        runS: 38,
+        clockRate: 1 + 70e-6,
+        lagTolMs: 1.5,
+        check: driftCheck,
     },
     {
         name: 'late-in-time',
