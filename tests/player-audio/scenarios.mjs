@@ -243,27 +243,66 @@ export const SCENARIOS = [
     },
     // The two clocks disagree: the audio context runs off the picture's clock,
     // as an iPhone's ran 17 ppm fast (measured 2026-12-12, 18.9 ms in 18 min).
-    // 70 ppm here so that 38 s show it: 2.7 ms by the end, which the 20 ms
-    // deadband alone never touched. The sound may sit up to 1.5 ms off the
+    // 40 ppm here, within the 50 ppm audio clocks keep to, so that 38 s show
+    // it: 1.5 ms by the end, which the 20 ms deadband alone never touched.
+    // The sound may sit up to 1 ms off the
     // picture while the first corrections are still behind the 12 s of chain
     // already scheduled, and the junctions it moves at are crossfades of two
     // copies a few samples apart (judge.mjs, betweenCopies); no 5 ms step and
     // no resync may happen.
     {
         name: 'clock-fast',
-        what: 'the audio context runs 70 ppm fast against the picture',
+        what: 'the audio context runs 40 ppm fast against the picture',
         runS: 38,
-        clockRate: 1 - 70e-6,
-        lagTolMs: 1.5,
+        clockRate: 1 - 40e-6,
+        lagTolMs: 1,
         check: driftCheck,
     },
     {
         name: 'clock-slow',
-        what: 'the audio context runs 70 ppm slow against the picture',
+        what: 'the audio context runs 40 ppm slow against the picture',
         runS: 38,
-        clockRate: 1 + 70e-6,
-        lagTolMs: 1.5,
+        clockRate: 1 + 40e-6,
+        lagTolMs: 1,
         check: driftCheck,
+    },
+    // The clocks disagree and the chain is disturbed (found by the review of
+    // hoast360 7d99928). A segment 9 s late holds the junction while the
+    // pump runs on; corrections made meanwhile piled up on that one junction,
+    // past the 1 ms the crossfade allows its partner, and the chunk joined
+    // with a hard 56-sample gap (clock fast) or overlap (clock slow). A
+    // decoder outage has the chain cut back to its gap afterwards
+    // (_cutChainAtGap), which dropped the corrections made since but left
+    // them in the anchor, about 1 ms for the rest of the run.
+    {
+        name: 'clock-fast-late-segment',
+        what: 'the audio context runs 40 ppm fast, and segment 10 arrives 9 s after it was asked for',
+        runS: 40,
+        clockRate: 1 - 40e-6,
+        lagTolMs: 1,
+        plan: only({ 10: () => ({ ms: 9000 }) }),
+        check: driftCheck,
+    },
+    {
+        name: 'clock-slow-late-segment',
+        what: 'the audio context runs 40 ppm slow, and segment 10 arrives 9 s after it was asked for',
+        runS: 40,
+        clockRate: 1 + 40e-6,
+        lagTolMs: 1,
+        plan: only({ 10: () => ({ ms: 9000 }) }),
+        check: driftCheck,
+    },
+    {
+        name: 'clock-fast-decoder-outage',
+        what: 'the audio context runs 40 ppm fast, and the decoder fails on good bytes between 4 s and 12 s',
+        runS: 40,
+        clockRate: 1 - 40e-6,
+        // nothing is placed through the outage, so nothing can be corrected:
+        // the offset reaches 1.0 ms at 30 s before one correction per chunk
+        // takes it back (measured on the fix); a lost correction would add to it
+        lagTolMs: 1.5,
+        decodeFault: (n, a, atS) => atS > 4 && atS < 12,
+        check: (r) => [...driftCheck(r), ...outageCheck({ handovers: 0, recoveries: 0, minProbes: 1, maxProbes: 2 })(r)],
     },
     {
         name: 'late-in-time',
