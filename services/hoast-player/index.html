@@ -367,7 +367,10 @@
         // keeps the container logs (LOG_RETENTION_DAYS), watchSize otherwise.
         // The guest paragraphs, alerts included, appear only where the guest
         // endpoint is enabled, the alerts one only where alerts are set up.
-        // The right to object is its own paragraph (GDPR Art. 21(4)).
+        // The right to object is its own paragraph (GDPR Art. 21(4)). required
+        // answers Art. 13(2)(e): whether the data must be given, and what
+        // happens if it is not; requiredGuest adds the sender's side where
+        // the guest endpoint is enabled.
         var PRIVACY_DEFAULT = {
             en: {
                 title: 'Privacy',
@@ -380,6 +383,8 @@
                 report: 'If you report a stream, your IP address is recorded with the report, so that the report button cannot be abused, under the same {RETENTION_DAYS}-day rule.',
                 alerts: 'The operator is told about guest sessions and reports through an external messaging service. In those messages an address appears only as its network part and a stream name only as its first and last character.',
                 basis: 'The legal basis is the controller\'s legitimate interest in running the service, keeping it secure and moderating what is broadcast on it (Art. 6(1)(f) GDPR).',
+                required: 'Giving this data is not required by law or by a contract, but the service cannot work without it: the server cannot send the stream to a browser without its address.',
+                requiredGuest: 'Giving this data is not required by law or by a contract, but the service cannot work without it: the server cannot send the stream to a browser without its address, or receive a broadcast without the sender\'s address and stream name.',
                 object: 'You have the right to object at any time, on grounds relating to your particular situation, to the processing of your data based on that legitimate interest.',
                 rights: 'You can ask the controller for access to your data, for its correction or erasure, or for its processing to be restricted. You also have the right to lodge a complaint with a data protection supervisory authority.'
             },
@@ -394,6 +399,8 @@
                 report: 'Je\u015bli zg\u0142osisz transmisj\u0119, Tw\u00f3j adres IP zostanie zapisany wraz ze zg\u0142oszeniem, aby nie mo\u017cna by\u0142o nadu\u017cywa\u0107 przycisku zg\u0142osze\u0144, i podlega tej samej zasadzie {RETENTION_DAYS} dni.',
                 alerts: 'Operator otrzymuje powiadomienia o sesjach go\u015bci i zg\u0142oszeniach przez zewn\u0119trzny komunikator. W tych wiadomo\u015bciach adres pojawia si\u0119 tylko jako jego cz\u0119\u015b\u0107 sieciowa, a nazwa transmisji tylko jako jej pierwszy i ostatni znak.',
                 basis: 'Podstaw\u0105 przetwarzania jest prawnie uzasadniony interes administratora: prowadzenie us\u0142ugi, dbanie o jej bezpiecze\u0144stwo i moderowanie nadawanych tre\u015bci (art. 6 ust. 1 lit. f RODO).',
+                required: 'Podanie tych danych nie jest wymogiem ustawowym ani umownym, ale bez nich us\u0142uga nie mo\u017ce dzia\u0142a\u0107: serwer nie mo\u017ce wys\u0142a\u0107 transmisji do przegl\u0105darki bez jej adresu.',
+                requiredGuest: 'Podanie tych danych nie jest wymogiem ustawowym ani umownym, ale bez nich us\u0142uga nie mo\u017ce dzia\u0142a\u0107: serwer nie mo\u017ce wys\u0142a\u0107 transmisji do przegl\u0105darki bez jej adresu ani odebra\u0107 transmisji bez adresu nadawcy i nazwy transmisji.',
                 object: 'Masz prawo w ka\u017cdej chwili wnie\u015b\u0107 sprzeciw wobec przetwarzania Twoich danych na podstawie tego prawnie uzasadnionego interesu, z przyczyn zwi\u0105zanych z Twoj\u0105 szczeg\u00f3ln\u0105 sytuacj\u0105.',
                 rights: 'Mo\u017cesz za\u017c\u0105da\u0107 od administratora dost\u0119pu do swoich danych, ich sprostowania lub usuni\u0119cia albo ograniczenia ich przetwarzania. Przys\u0142uguje Ci te\u017c prawo wniesienia skargi do organu nadzorczego ds. ochrony danych osobowych.'
             }
@@ -431,12 +438,13 @@
             function pick(o) { return o ? (o[lang] || o.en || '') : ''; }
             var paras = [pick(bp.controller) || t.controller,
                          pv.log_days ? t.watchDays : t.watchSize, t.counts, t.browser];
-            if (ep.state && ep.state !== 'off') {
+            var guestOn = ep.state && ep.state !== 'off';
+            if (guestOn) {
                 paras.push(t.guest, t.report);
                 if (pv.telegram) paras.push(t.alerts);
             }
             if (pick(bp.recipients)) paras.push(pick(bp.recipients));
-            paras.push(t.basis, t.object, t.rights + (pick(bp.authority) ? ' ' + pick(bp.authority) : ''));
+            paras.push(t.basis, guestOn ? t.requiredGuest : t.required, t.object, t.rights + (pick(bp.authority) ? ' ' + pick(bp.authority) : ''));
             box.textContent = '';
             paras.forEach(function (block) {
                 var p = document.createElement('p');
