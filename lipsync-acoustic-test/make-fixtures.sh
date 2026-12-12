@@ -21,14 +21,14 @@
 # units of 1/1000 s, media times in track units of 1/15360 s; -1 is an empty edit).
 set -euo pipefail
 cd "$(dirname "$0")" || exit 1
-mk() { # name flashStart beepStart [x264 args]
-  local name=$1 v0=$2 b0=$3 xargs=${4:-}
+mk() { # name flashStart beepStart [x264 args] [seconds]
+  local name=$1 v0=$2 b0=$3 xargs=${4:-} secs=${5:-44}
   rm -rf "fx-$name"; mkdir "fx-$name"
   # shellcheck disable=SC2086 # $xargs is a list of x264 options and must split
   ffmpeg -hide_banner -loglevel error -y \
     -f lavfi -i "color=c=black:s=960x480:r=30,format=yuv420p,drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='gte(t+0.000001,$v0)*lt(mod(t-$v0+0.000001,4),0.5)'" \
     -f lavfi -i "aevalsrc='sin(2*PI*1000*t)*gte(t+0.000001,$b0)*lt(mod(t-$b0+0.000001,4),0.5)':s=48000,pan=16c|c0=c0" \
-    -t 44 -map 0:v -map 1:a \
+    -t "$secs" -map 0:v -map 1:a \
     -c:v libx264 $xargs -preset veryfast -g 60 -keyint_min 60 -sc_threshold 0 -pix_fmt yuv420p \
     -c:a libopus -mapping_family 255 -b:a 1536k \
     -f dash -seg_duration 2 -dash_segment_type mp4 -use_template 1 -use_timeline 1 \
@@ -40,6 +40,10 @@ setlist() { # name "dur:media_time,..."
   rm "fx-$1/init-stream0.orig.m4s"
 }
 mk nob  2.7 2.7 "-bf 0"
+# nob, 304 s long (76 pairs): long enough to see whether the offset drifts or only walks through the refresh phase
+mk nob300 2.7 2.7 "-bf 0" 304
+# nob, 1264 s long (316 pairs): a 20-minute run, to see whether the drift seen over 5 minutes is bounded
+mk nob1260 2.7 2.7 "-bf 0" 1264
 mk ctrl 2.7 2.7
 mk trim 3.2 2.7 "-bf 0"
 setlist trim "0:7680"

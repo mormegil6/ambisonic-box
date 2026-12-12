@@ -1,0 +1,21 @@
+<!doctype html><title>click (iPhone)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{height:100%;margin:0;background:#000}</style><body>
+<script>
+// Sound-card skew test: 20 bursts, 1 s apart, the SAME samples on the left and the right channel (a 2 ms
+// Hann-windowed noise burst, fixed seed). The phone's DAC clocks both channels together, so with one channel in
+// Maya input 2 and the other in input 3, the lag between the two recorded bursts is the card's own skew between
+// those inputs; recording again with the plugs swapped cancels any left/right difference of the phone itself.
+window.__log = [];
+document.addEventListener('click', async () => {
+  const c = new AudioContext(); await c.resume();
+  const sr = c.sampleRate, n = Math.round(sr * 0.002), buf = c.createBuffer(2, n, sr);
+  let x = 12345; const rnd = () => { x = (x * 1103515245 + 12345) % 2147483648; return x / 2147483648 * 2 - 1; };
+  const L = buf.getChannelData(0), R = buf.getChannelData(1);
+  for (let i = 0; i < n; i++) { const v = 0.5 * rnd() * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))); L[i] = v; R[i] = v; }
+  const T0 = c.currentTime + 1.0;
+  for (let k = 0; k < 20; k++) { const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination); s.start(T0 + k); }
+  window.__log.push({ sr, ol: c.outputLatency, bl: c.baseLatency, ch: c.destination.channelCount });
+  while (c.currentTime < T0 + 20.5) await new Promise(r => setTimeout(r, 50));
+  window.__done = true;
+}, { once: true });
+</script>
