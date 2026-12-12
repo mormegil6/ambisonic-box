@@ -150,7 +150,7 @@ The `projection` field at the end of the link says how the picture is laid out: 
 
 Your encoder sends AAC audio and H.264 video (H.265 also works over SRT, on the default direct route; from x265, send closed GOPs with `open-gop=0`, because Safari cannot decode x265's default open-GOP stream, while Apple's hardware encoder needs no change). From the `earshot` service on, the programme audio is Opus and is never downmixed: the channel count that arrives is the count delivered, 16 for 3rd order (ACN/SN3D) and 4 for 1st. Over SRT the tracks go straight to `earshot`, which joins them and encodes Opus in one pass, so the audio is compressed once on the way in.
 
-**Video codec.** `docker-compose.yml`'s `FFMPEG_FLAGS` fallback sets it, currently **H.264 passthrough** (`-c:v copy`): the picture goes out as the encoder sent it. VP9 is the codec policy, shipped as an opt-in line in [`.env.example`](.env.example) rather than as the running default, because at 4K on a 2012 Mac Mini it costs roughly fifteen times the CPU of passthrough. `docker compose config | grep FFMPEG_FLAGS` shows what yours runs.
+**Video codec.** `docker-compose.yml`'s `FFMPEG_FLAGS` fallback sets it, currently **H.264 passthrough** (`-c:v copy`): the picture goes out as the encoder sent it. VP9 is the codec policy, shipped as an opt-in line in [`.env.example`](.env.example) rather than as the running default, because at 4K on a 2012 Mac Mini it costs roughly fifteen times the CPU of passthrough (measured with FFmpeg 7.1, the image up to v1.5.x). `docker compose config | grep FFMPEG_FLAGS` shows what yours runs.
 
 ## Measurements
 

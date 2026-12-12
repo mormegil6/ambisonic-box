@@ -76,7 +76,7 @@ channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3[
 # channel_layout=ambisonic 3 it outputs an unnamed "16 channels", which the
 # encoder refuses (measured on 9.1, 2026-12-12). No -ac 16:
 # on 9.1 that means the 9.1.6 layout, so ffmpeg would remix the sound field
-# into it. (On FFmpeg 7.1 the opposite held: -ac 16 was needed, or the PCE came
-# out malformed.)
+# into it. (On FFmpeg 7.1 the opposite held for this aeval graph: -ac 16 was
+# needed, or the PCE came out malformed.)
 # NB: word-splitting of this string is intentional at the call site.
 DEMO_ENC="-c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 1M -g 60 -keyint_min 60 -c:a aac -strict -2 -b:a 512k -movflags +faststart"

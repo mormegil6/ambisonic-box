@@ -293,8 +293,8 @@ services:
     logging: *bounded-logs
 
   loop-source:
-    # reuses the earshot image: Envelop's PCE-aware ffmpeg guarantees the
-    # 16-ch AAC headers earshot decodes, with the same multi-arch story.
+    # reuses the earshot image: its FFmpeg 9.1 encodes the 16-ch AAC (tagged
+    # ambisonic 3) that earshot decodes, with the same multi-arch story.
     # Entrypoint logic lives in services/loop-source/ (mounted): demo-content
     # policy (synthesise a spherical placeholder when demo.mp4 is missing,
     # fetch the VOD masters from the pinned release), then the -c copy loop.

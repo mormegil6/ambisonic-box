@@ -29,7 +29,7 @@ docker run --rm -v "$PWD/content:/content" --entrypoint ffmpeg \
   /content/demo.mp4
 ```
 
-Do not add `-ac 16`: on FFmpeg 9.1 it means the `9.1.6` layout, which has an LFE channel, and ffmpeg remixes the sound field into it without any error. With your own ffmpeg instead of the image, the tag depends on its release, as [`scripts/merge-obs-tracks.sh`](../scripts/merge-obs-tracks.sh) explains: FFmpeg 7.0 to 8.1 take only `hexadecagonal` (write `-af "channelmap=channel_layout=hexadecagonal"` instead), 9.1 takes only `ambisonic 3` (the line above), and 9.0 takes neither, so it cannot write this file at all. `earshot` decodes either tag with the channels in their original order.
+Do not add `-ac 16`: on FFmpeg 9.1 it means the `9.1.6` layout, which has an LFE channel, and ffmpeg remixes the sound field into it without any error. With your own ffmpeg instead of the image, the tag depends on its release, as [`scripts/merge-obs-tracks.sh`](../scripts/merge-obs-tracks.sh) explains: FFmpeg 7.0 to 8.1 take only `hexadecagonal` (write `-af "channelmap=channel_layout=hexadecagonal"` instead and add `-ac 16`, which on those releases means hexadecagonal), 9.1 takes only `ambisonic 3` (the line above), and 9.0 takes neither, so it cannot write this file at all. `earshot` decodes either tag with the channels in their original order.
 
 ## The GOP constraint
 
