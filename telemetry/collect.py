@@ -65,6 +65,25 @@ VODCSV = DATA/"vod_analytics.csv"   # 24h-window gauge rows, one per fresh poll
 IRSTATE = DATA/"renderer_state.json"   # rolling 24h renderer-start dedup, hashed
 IR_WINDOW_S = 86400                 # 24 h, a gauge like the VOD arrivals tile
 
+# alert_state.json is read, changed and rewritten by the collector loop
+# (evaluate_alerts, auto_idle) and by other threads (idle_state from
+# _resume_after_guest, which HTTP handlers, the guest_tick timer and the
+# handover thread all call), so every read-change-write of it is one
+# _state_lock section (idle_state, evaluate_alerts' final write; auto_idle's
+# increment goes through idle_state(add_idle=)) and writes through
+# _atomic_write. Without both, an update made in between was
+# lost, and a thread that read the file mid-write saw it empty and wrote back
+# a state without the delivered-alert latch, so the alert went out again.
+# A leaf lock: nothing else is acquired while holding it, so it may be taken
+# under _guest_lock or _owner_lock without adding a lock-order edge.
+_state_lock = threading.Lock()
+
+def _state_read():
+    try:
+        return json.loads(STATE.read_text())
+    except Exception:
+        return {}
+
 
 def run(cmd, t=12):
     """(ok, stdout). ok is False when the command could not be run at all or
@@ -83,6 +102,21 @@ def sh(cmd, t=12):
 
 def now_iso():
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+def _atomic_write(path, text):
+    """Replace path with text so that no reader ever sees it empty or half
+    written: write a temporary file beside it, fsync it, rename it over.
+    Path.write_text truncates first, and a thread reading in that window got
+    an empty file, parsed it as {} and could write that back. The fsync makes
+    the rename carry the new contents through a power cut rather than a
+    zero-length file. Writers of one file still need that file's lock: the
+    rename makes each write whole, not a read-change-write sequence."""
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
 
 def docker_ps(include_stopped=False):
     """Compose-managed containers. include_stopped adds `-a`.
@@ -135,6 +169,75 @@ def svc_label(row):
             return kv.split("=", 1)[1]
     return row.get("Names", "")
 
+# Docker's own defaults for a healthcheck that names no interval or timeout
+# (daemon/health.go: defaultProbeInterval, defaultProbeTimeout). Its default
+# start_period is 0 s, which needs no constant.
+DOCKER_HC_INTERVAL_S = 30
+DOCKER_HC_TIMEOUT_S = 30
+
+def _health_timing(ids):
+    """{full container id: (started_at epoch, start_period s, interval s,
+    timeout s)} for the given containers, from one `docker inspect`.
+    Config.Healthcheck holds the image's HEALTHCHECK merged with compose's, so
+    a healthcheck set in a Dockerfile is seen too; a container with none gets
+    Docker's defaults, which only _starting_is_down reads. A container docker
+    cannot answer for is left out, and the caller then treats its "starting"
+    as down."""
+    ids = [i for i in ids if i and all(c in "0123456789abcdef" for c in i)]
+    if not ids:
+        return {}
+    out = sh("docker inspect --format '{{.Id}} {{.State.StartedAt}} {{json .Config.Healthcheck}}' "
+             + " ".join(ids))
+    timing = {}
+    for line in out.splitlines():
+        try:
+            cid, started, hc = line.split(" ", 2)
+            t0 = datetime.fromisoformat(started.replace("Z", "+00:00")).timestamp()
+            hc = json.loads(hc) or {}
+            timing[cid] = (t0, (hc.get("StartPeriod") or 0) / 1e9,
+                           (hc.get("Interval") or 0) / 1e9 or DOCKER_HC_INTERVAL_S,
+                           (hc.get("Timeout") or 0) / 1e9 or DOCKER_HC_TIMEOUT_S)
+        except Exception:
+            continue
+    return timing
+
+def _starting_is_down(timing, now):
+    """Whether a container in health "starting" counts as down for the alert.
+
+    Counting every "starting" as down sent a false "service(s) unhealthy"
+    after every boot (the Mac Mini, 2026-12-10, 24 s after booting): each
+    container passes through "starting" on its way up.
+
+    What Docker does (daemon/health.go): a container stays "starting" until a
+    check passes ("healthy") or `retries` consecutive counted failures make it
+    "unhealthy". A failure counts only if its check STARTED at or after
+    start_period. Inside start_period checks run every start_interval; from
+    then on every interval, timed from the end of the previous check, and a
+    check is cut off as failed at timeout. So the latest moment by which a
+    counted check has finished:
+      start_period 0: the first check starts one interval after the start and
+        counts, so start + interval + timeout;
+      start_period > 0: the last check inside the period may start just before
+        it ends and run a full timeout, then the next (counted) check starts an
+        interval later and runs up to a timeout, so start + start_period +
+        interval + 2 x timeout.
+    Past that a container still "starting" has run a counted check and not
+    passed it, so it is down. Before that it is not failing yet.
+
+    The times are wall clock (docker reports only State.StartedAt). A clock
+    stepped forward after the start (NTP on a host without a real-time clock)
+    makes a starting container look older and count down early; DEBOUNCE
+    needs a second poll a full INTERVAL later, by which a container that
+    comes up has.
+    With no timing (docker inspect failed) the answer is down, as before: a
+    probe that failed must not hide a service that never comes up.
+    """
+    if timing is None:
+        return True
+    t0, start_period, interval, timeout = timing
+    grace = start_period + interval + timeout + (timeout if start_period > 0 else 0)
+    return now - t0 >= grace
+
 def services(ps):
     rows = []
     for r in ps:
@@ -160,7 +263,19 @@ def services(ps):
                   "unhealthy" if "(unhealthy)" in status else
                   "starting" if "starting" in status else "")
         rows.append({"name": name, "state": state, "health": health,
-                     "healthy": state == "running" and health not in ("unhealthy", "starting")})
+                     "healthy": state == "running" and health not in ("unhealthy", "starting"),
+                     "_id": r.get("ID", "")})
+    # "starting" is down only once the container has had its chance (see
+    # _starting_is_down). Asked of docker only for the rows that need it, so a
+    # settled stack costs no extra call.
+    starting = [x for x in rows if x["state"] == "running" and x["health"] == "starting"]
+    timing = _health_timing([x["_id"] for x in starting])
+    now = time.time()
+    for x in starting:
+        t = next((v for k, v in timing.items() if x["_id"] and k.startswith(x["_id"])), None)
+        x["healthy"] = not _starting_is_down(t, now)
+    for x in rows:
+        x.pop("_id", None)
     # A service compose declares but docker knows nothing about - never created,
     # or `docker rm`'d - produces no row above at all, so it would still be
     # invisible even with -a. Synthesise one so it reads as down rather than as
@@ -731,25 +846,27 @@ def live_probe():
                         "telegram": bool(BOT and CHAT)}}
 
 
-def idle_state(**set_):
-    """Read, and optionally update, the persisted idle bookkeeping.
+def idle_state(add_idle=None, **set_):
+    """Read, and optionally update, the persisted idle bookkeeping. add_idle
+    adds to the idle total inside the same locked step, and the returned
+    total is the new one.
 
     Persisted rather than held in memory because the counter used to live in a
     module global: every telemetry restart silently restarted the countdown, so
     a few redeploys could keep the box encoding indefinitely with nobody
     watching, and the operator had no way to see how far along the timer was.
     """
-    try:
-        st = json.loads(STATE.read_text())
-    except Exception:
-        st = {}
-    if set_:
-        for k, v in set_.items():
-            st["_" + k] = v
-        try:
-            STATE.write_text(json.dumps(st))
-        except Exception:
-            pass
+    with _state_lock:
+        st = _state_read()
+        if add_idle is not None:
+            set_["idle_accum"] = st.get("_idle_accum", 0.0) + add_idle
+        if set_:
+            for k, v in set_.items():
+                st["_" + k] = v
+            try:
+                _atomic_write(STATE, json.dumps(st))
+            except Exception:
+                pass
     return st.get("_last_viewer"), st.get("_idle_accum", 0.0)
 
 
@@ -787,13 +904,12 @@ def auto_idle(strm, watchers):
     if now - _last_start[0] < START_GRACE_S:
         idle_state(idle_accum=0.0)
         return
-    _, accum = idle_state()
-    accum += INTERVAL
+    # One locked step: a read here and a write back later would overwrite a
+    # reset that _resume_after_guest makes from another thread in between.
+    _, accum = idle_state(add_idle=INTERVAL)
     if accum >= IDLE_STOP_MIN * 60:
         idle_state(idle_accum=0.0)
         source_stop("idle")
-    else:
-        idle_state(idle_accum=accum)
 
 
 # --------------------------------------------------------------------------
@@ -876,6 +992,13 @@ GUESTCSV = DATA/"guest_sessions.csv"
 # session log: rows persist as pseudonymised statistics, addresses and the
 # stream name are cut once past the window.
 REPORTCSV = DATA/"guest_reports.csv"
+# One lock per guest CSV, held by its appender and by the retention redaction,
+# which reads the whole file and replaces it. Without it a row appended
+# between that read and the replace was lost (or written to the replaced
+# file and lost with it). Leaf locks: nothing is acquired while holding them,
+# so _guest_log may take its lock with _guest_lock already held.
+_guestcsv_lock = threading.Lock()
+_reportcsv_lock = threading.Lock()
 REPORT_IP_MAX = 3            # accepted reports per reporter IP...
 REPORT_IP_WINDOW_S = 1800    # ...per this window
 REPORT_COOLDOWN_S = 900      # one alert per session per this window
@@ -1465,34 +1588,37 @@ def mask_name(name):
     return name[0] + "***" + name[-1] if len(name) > 3 else "***"
 
 
-def _redact_csv(path, ip_cols, name_cols=()):
+def _redact_csv(path, lock, ip_cols, name_cols=(), min_fields=0):
     """Shared redactor: past the retention window, address columns are cut to
     their network part and name columns masked; rows stay as pseudonymised
-    statistics."""
+    statistics. Rows with fewer than min_fields columns are left untouched.
+    Holds the file's lock from the read to the replace, so a row its appender
+    writes meanwhile waits and lands in the new file."""
     try:
-        if not path.exists():
-            return
-        cutoff = time.time() - GUEST_RETENTION_S
-        rows = path.read_text().splitlines()
-        out, changed = [], 0
-        for r in rows:
-            p = r.split(",")
-            try:
-                old = datetime.fromisoformat(p[0]).timestamp() < cutoff
-            except Exception:
-                old = False
-            if old:
-                for c in ip_cols:
-                    if len(p) > c and p[c] not in ("-", "") and not p[c].endswith((".x", "::x")):
-                        p[c] = anon_ip(p[c]); changed += 1
-                for c in name_cols:
-                    if len(p) > c and mask_name(p[c]) != p[c]:
-                        p[c] = mask_name(p[c]); changed += 1
-            out.append(",".join(p))
+        with lock:
+            if not path.exists():
+                return
+            cutoff = time.time() - GUEST_RETENTION_S
+            rows = path.read_text().splitlines()
+            out, changed = [], 0
+            for r in rows:
+                p = r.split(",")
+                if len(p) >= min_fields:
+                    try:
+                        old = datetime.fromisoformat(p[0]).timestamp() < cutoff
+                    except Exception:
+                        old = False     # unparseable timestamp: leave untouched
+                    if old:
+                        for c in ip_cols:
+                            if len(p) > c and p[c] not in ("-", "") and not p[c].endswith((".x", "::x")):
+                                p[c] = anon_ip(p[c]); changed += 1
+                        for c in name_cols:
+                            if len(p) > c and mask_name(p[c]) != p[c]:
+                                p[c] = mask_name(p[c]); changed += 1
+                out.append(",".join(p))
+            if changed:
+                _atomic_write(path, "\n".join(out) + "\n")
         if changed:
-            tmp = path.with_suffix(".csv.tmp")
-            tmp.write_text("\n".join(out) + "\n")
-            tmp.replace(path)
             print(f"{path.name}: redacted {changed} field(s) past retention", flush=True)
     except Exception:
         pass
@@ -1503,36 +1629,10 @@ def _guest_log_expire_ips():
     mask the stream name; the rows themselves stay as pseudonymised
     statistics (timestamp, masked name, network part, country, duration, end
     reason, viewer counts). Cheap: a few KB once per collect cycle."""
-    _redact_csv(REPORTCSV, [2, 4], [1])   # publisher ip, reporter ip; name
-    try:
-        if not GUESTCSV.exists():
-            return
-        cutoff = time.time() - GUEST_RETENTION_S
-        rows = GUESTCSV.read_text().splitlines()
-        out, changed = [], 0
-        for r in rows:
-            p = r.split(",")
-            # rows are ts,name,addr,cc,dur,reason,peak,mean (legacy rows lack
-            # cc, and rows written before viewer attribution lack peak/mean)
-            if len(p) >= 5:
-                try:
-                    old = datetime.fromisoformat(p[0]).timestamp() < cutoff
-                except Exception:
-                    old = False     # unparseable timestamp: leave untouched
-                if old and p[2] not in ("-", "") and not p[2].endswith((".x", "::x")):
-                    p[2] = anon_ip(p[2])
-                    changed += 1
-                if old and mask_name(p[1]) != p[1]:
-                    p[1] = mask_name(p[1])
-                    changed += 1
-            out.append(",".join(p))
-        if changed:
-            tmp = GUESTCSV.with_suffix(".csv.tmp")
-            tmp.write_text("\n".join(out) + "\n")
-            tmp.replace(GUESTCSV)
-            print(f"guest log: redacted {changed} field(s) past retention", flush=True)
-    except Exception:
-        pass
+    _redact_csv(REPORTCSV, _reportcsv_lock, [2, 4], [1])   # publisher ip, reporter ip; name
+    # session rows are ts,name,addr,cc,dur,reason,peak,mean (legacy rows lack
+    # cc, and rows written before viewer attribution lack peak/mean)
+    _redact_csv(GUESTCSV, _guestcsv_lock, [2], [1], min_fields=5)
 
 
 def _guest_log(reason):
@@ -1548,7 +1648,7 @@ def _guest_log(reason):
         cc = geo_cc(_guest.get("addr") or "")
         peak = _guest_view["peak"]
         mean = round(_guest_view["sum"] / _guest_view["n"], 1) if _guest_view["n"] else 0
-        with open(GUESTCSV, "a") as f:
+        with _guestcsv_lock, open(GUESTCSV, "a") as f:
             f.write(f"{now_iso()},{_guest.get('name')},{_guest.get('addr')},{cc},{dur},{reason},{peak},{mean}\n")
     except Exception:
         pass
@@ -2899,11 +2999,9 @@ def _bans_read():
     return rows
 
 def _bans_write(rows):
-    tmp = BANSCSV.with_suffix(".csv.tmp")
-    tmp.write_text("".join(
+    _atomic_write(BANSCSV, "".join(
         f'{r["banned_at"]},{r["ip"]},{r["cc"]},{r["expires_at"]},{r["reason"]},{r["state"]}\n'
         for r in rows))
-    tmp.replace(BANSCSV)
 
 def _ban_blocks(ip):
     """The enforcement rule, all three conditions explicit."""
@@ -3117,7 +3215,7 @@ def guest_report(reporter_ip, reporter_cc):
     pub_cc = geo_cc(addr or "")
     rep_cc = reporter_cc or geo_cc(reporter_ip or "")
     try:
-        with open(REPORTCSV, "a") as f:
+        with _reportcsv_lock, open(REPORTCSV, "a") as f:
             f.write(f"{now_iso()},{name},{addr},{pub_cc},{reporter_ip},{rep_cc},{1 if alert else 0}\n")
     except Exception:
         pass
@@ -3617,12 +3715,29 @@ def publisher_label():
     return "an unidentified source"      # reads correctly in "... publishing but ..."
 
 
+# Set once the first evaluate_alerts of this process has saved its counts.
+_alerts_started = [False]
+
 def evaluate_alerts(s):
-    try:
-        state = json.loads(STATE.read_text())
-    except Exception:
-        state = {}
+    # Read without _state_lock: the keys this function owns are written only
+    # by itself, from the one collector thread, and _atomic_write means the
+    # read never sees a partial file. The lock is taken for the write below.
+    state = _state_read()
     counts, fired = state.get("_counts", {}), state.get("_fired", {})
+    # STALE COUNTS. A count saved by the previous telemetry process can
+    # describe a stack that no longer exists: a count taken while the
+    # containers were stopping for a reboot made the first poll after boot
+    # reach DEBOUNCE at once and fire (the Mac Mini's false "service(s)
+    # unhealthy" 24 s after booting on 2026-12-10). Proving that saved counts
+    # still apply would take the boot id, the clock (a Pi 4 has no real-time
+    # clock) and every container's start time, and all they can save is one
+    # poll: DEBOUNCE is counted in polls. So the first poll of each process
+    # starts the counts afresh, always, and a real fault is reported at most
+    # one poll later than if telemetry had not restarted. Only the first poll:
+    # later polls carry their counts as before. The latch (_fired) is kept: it
+    # records what the operator has been told, which a restart does not change.
+    if not _alerts_started[0]:
+        counts = {}
     since, worst = state.get("_since", {}), state.get("_worst", {})
     active = []
     down = [f"{x['name']} ({x.get('health') or x.get('state') or 'down'})"
@@ -3712,14 +3827,17 @@ def evaluate_alerts(s):
         if cond and counts[key] >= DEBOUNCE:
             active.append(key)
     # Sends can take a while, and idle_state() writes this same file from
-    # other threads, so re-read it and replace only this function's keys.
-    try:
-        cur = json.loads(STATE.read_text())
-    except Exception:
-        cur = {}
-    cur.update(_pub_since=_pub_since, _counts=counts, _fired=fired,
-               _since=since, _worst=worst, _ended=ended)
-    STATE.write_text(json.dumps(cur))
+    # other threads, so re-read it under the lock and replace only this
+    # function's keys. The sends above stay outside the lock, so a slow
+    # Telegram never holds up idle_state.
+    with _state_lock:
+        cur = _state_read()
+        cur.update(_pub_since=_pub_since, _counts=counts, _fired=fired, _since=since,
+                   _worst=worst, _ended=ended)
+        _atomic_write(STATE, json.dumps(cur))
+    # Only now: a first poll that raised before this point has not replaced
+    # the old counts on disk, so the next poll must drop them again.
+    _alerts_started[0] = True
     return active
 
 CSV_METHOD_MARK = "methodology-change-2026-08-07-viewers-require-segments"

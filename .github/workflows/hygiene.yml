@@ -75,6 +75,9 @@ jobs:
       - name: guest logs past the retention window, and what an alert sends
         run: python3 tests/telemetry/test_retention.py
 
+      - name: no boot-time unhealthy alert, and no lost write to alert state or the guest logs
+        run: python3 tests/telemetry/test_health_and_state_writes.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'
