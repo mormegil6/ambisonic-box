@@ -30,11 +30,15 @@ const REPO = path.resolve(HERE, '..', '..');
 const PLAYER = path.join(REPO, 'hoast360');
 const SR = 48000;
 const CHS = [0, 1, 2, 3];   // channels rendered and compared
-// live fixtures: one length for every live scenario, so they share one build
-const LIVE_FIRST_RUN_S = 90, LIVE_SECOND_RUN_S = 40, LIVE_SECOND_RUN_OFFSET_S = 7.3;
+// live fixtures: one length for every live scenario, so they share one build.
+// A run after a restart starts at its own point of the signal, so the sound
+// of one run is never the sound of another at the same media time.
+const LIVE_FIRST_RUN_S = 90, LIVE_SECOND_RUN_S = 40, LIVE_RESTART_OFFSETS_S = [7.3, 13.1];
+// live.restartAtS: one restart (a number) or several (an array)
+const restartsOf = (L) => (L.restartAtS == null ? [] : [].concat(L.restartAtS));
 // A scenario that takes longer than this in real time fails: a feed that
 // re-arms a timer for the moment it is already at never lets the simulated
-// clock move. The slowest scenario takes about 2 s.
+// clock move. The slowest scenarios take about 3 s.
 const WALL_LIMIT_S = 60;
 
 function args() {
@@ -79,8 +83,8 @@ function fixtureSpecs(sc) {
     const signal = sc.signal || 'tones';
     if (!sc.live) return [{ addressing: sc.addressing || 'timeline', signal, secs: 40, offset: 0 }];
     const specs = [{ addressing: 'timeline', signal, secs: LIVE_FIRST_RUN_S, offset: 0 }];
-    if (sc.live.restartAtS != null)
-        specs.push({ addressing: 'timeline', signal, secs: LIVE_SECOND_RUN_S, offset: LIVE_SECOND_RUN_OFFSET_S });
+    restartsOf(sc.live).forEach((at, k) =>
+        specs.push({ addressing: 'timeline', signal, secs: LIVE_SECOND_RUN_S, offset: LIVE_RESTART_OFFSETS_S[k] }));
     return specs;
 }
 
@@ -538,6 +542,107 @@ function dashAudioLoader(clock, el, fx, plan, mp, attempts, log) {
     });
 }
 
+// dash.js loading the audio of a live stream on the Chromium route: the
+// segments its manifest lists from the playhead on, up to AHEAD_S past it,
+// in order. The manifest is the last one dash.js has read and applied
+// (appliedAt(): the clock ms of that read, from dashManifestRefresh), so
+// after an encoder restart it goes on loading the old run's segments until
+// it applies a manifest of the new run; without dashManifestRefresh, what
+// the origin lists now. An old run's segment comes from the origin while
+// the new run has not written over its name. Each request carries
+// availabilityStartTime as dash.js 4.7.4 sets it on a FragmentRequest (a
+// Date: the run's availabilityStartTime plus the segment's end, for an
+// availabilityTimeOffset of 0, _calcAvailabilityTimeFromPresentationTime).
+// A new run brings that run's init; its segments start at zero, so nothing
+// more is loaded until the picture seeks there. initFor(k, bytes): the init
+// run k delivers (another one stands for a restart whose init differs), or
+// null for none: dash.js appending the init it holds in its cache.
+function liveDashAudioLoader(clock, el, live, plan, mp, attempts, log, initFor, appliedAt) {
+    const AHEAD_S = 20;
+    let run = -1, upTo = null, busy = false, gen = 0;
+    function load() {
+        const at = appliedAt ? appliedAt() : clock.now;
+        if (at === null) return;
+        const L = live.listed('1', at);
+        if (!L) return;
+        if (L.run !== run) {
+            run = L.run;
+            const init = initFor(run, live.get('init-stream1.m4s'));
+            if (init) mp.emit('fragmentLoadingCompleted', {
+                request: { mediaType: 'audio', type: 'InitializationSegment', representationId: '1' },
+                response: init.buffer.slice(init.byteOffset, init.byteOffset + init.byteLength),
+            });
+        }
+        if (busy) return;
+        if (upTo === null) upTo = el.currentTime;
+        const s = L.segs.find((x) => x.t + x.d > upTo + 1e-6);
+        if (!s || s.t > el.currentTime + AHEAD_S) return;
+        busy = true;
+        const g = gen;
+        const name = 'chunk-stream1-' + String(s.n).padStart(5, '0') + '.m4s';
+        const n = (attempts.get(name) || 0) + 1;
+        attempts.set(name, n);
+        const p = plan(name, n, 'http://fixture/' + name) || { ms: 30 };
+        log.push({ atMs: clock.now, path: name, query: '', attempt: n, plan: p, by: 'dash.js', run: L.run });
+        const ast = new Date(Date.parse(L.ast) + (s.t + s.d) * 1000);
+        const body = live.get(name);
+        clock.setTimeout(() => {
+            busy = false;
+            if (g !== gen) { load(); return; }
+            if (body) {
+                mp.emit('fragmentLoadingCompleted', {
+                    request: { mediaType: 'audio', type: 'MediaSegment', startTime: s.t, duration: s.d, representationId: '1',
+                               url: 'http://fixture/' + name, availabilityStartTime: ast },
+                    response: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
+                });
+                upTo = s.t + s.d;
+            }
+            load();
+        }, p.ms);
+    }
+    clock.setInterval(load, 100);
+    el.addEventListener('seeked', () => { gen++; busy = false; upTo = el.currentTime; load(); });
+}
+
+// dash.js's refresh of a live manifest (live.dashMpd: { everyS, fromS,
+// applyMs }): it reads the manifest once as the feed is attached (its load
+// before playback), then every everyS seconds from context second fromS,
+// and each time fires 'manifestLoaded' with the parsed manifest, in which
+// availabilityStartTime is a Date, as dash.js 4.7.4's ManifestModel does.
+// Only what the feed reads of it is given: type and availabilityStartTime.
+// Its streams take the manifest applyMs later (0 by default): dash.js 4.7.4
+// fires the event, then synchronises its clock and only after that
+// (STREAMS_COMPOSED) loads by the new manifest. Its requests do not pass the
+// scenario's plan and are not counted in the origin's mpdLog, which stays
+// the feed's own reads. Returns the log of what it fired, { atMs, ast, run },
+// and the clock ms of the read its streams have taken (appliedAt).
+function dashManifestRefresh(clock, live, mp, opt) {
+    const log = [];
+    let applied = null;
+    const read = () => {
+        const ast = live.astAt(clock.now);
+        if (ast === null) return;
+        const at = clock.now;
+        log.push({ atMs: at, ast, run: live.runAt(at) });
+        mp.emit('manifestLoaded', { type: 'manifestLoaded', data: { type: 'dynamic', availabilityStartTime: new Date(ast) } });
+        if (opt.applyMs) clock.setTimeout(() => { applied = at; }, opt.applyMs);
+        else applied = at;
+    };
+    read();
+    clock.setTimeout(() => { read(); clock.setInterval(read, opt.everyS * 1000); }, (opt.fromS || 0) * 1000);
+    return { log, appliedAt: () => applied };
+}
+
+// The init bytes with mvhd's creation_time changed: an encoder that writes
+// the moment it started into its init writes another one on each start.
+function initWrittenLater(bytes) {
+    const b = Buffer.from(bytes);
+    const at = b.indexOf('mvhd');
+    if (at < 0) throw new Error('no mvhd in the init');
+    b.writeUInt32BE((b.readUInt32BE(at + 8) + 1) >>> 0, at + 8);   // version 0: creation_time after version and flags
+    return b;
+}
+
 async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
     const fx = fxs[0];
     const clock = new Clock();
@@ -553,8 +658,8 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
     const plan = sc.plan ? sc.plan(fx) : () => null;
     const L = sc.live || null;
     const live = L ? makeLiveServer(clock, fxs.map((f, i) => ({
-        fromMs: i === 0 ? -L.onAirS * 1000 : L.restartAtS * 1000, files: f.files, mpd: f.mpd })),
-        { windowSegs: L.windowSegs || 100 }) : null;
+        fromMs: i === 0 ? -L.onAirS * 1000 : restartsOf(L)[i - 1] * 1000, files: f.files, mpd: f.mpd })),
+        { windowSegs: L.windowSegs || 100, stale: L.stale || {}, ast: L.ast || (() => null), fixedAst: !!L.fixedAst, noPub: !!L.noPub }) : null;
     globalThis.fetch = makeFetch(clock, live || fx.files, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, fetchLog, attempts);
     const quiet = console.log, warn = console.warn, dbg = console.debug, err = console.error;
     const feedLog = [];
@@ -626,7 +731,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         };
         const logged = (rec, p) => {
             decodeLog.push(rec);
-            return p.then(v => v, e => {
+            return p.then(v => { rec.doneAtMs = clock.now; return v; }, e => {
                 rec.failedAtMs = clock.now;
                 rec.damaged = !!(e && e.damaged); rec.predecessor = !!(e && e.predecessor);
                 throw e;
@@ -851,7 +956,14 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         const pump0 = feed._pump;
         feed._pump = function () { pumpLog.push(clock.now / 1000); return pump0.apply(this, arguments); };
         feed.attach(mp);
-        if (sc.native) dashAudioLoader(clock, el, fx, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog);
+        const dashMpd = L && L.dashMpd ? dashManifestRefresh(clock, live, mp, L.dashMpd) : null;
+        // every change of the feed's epoch, at its context second
+        const epochLog = [];
+        let epochSeen = feed.epoch;
+        clock.setInterval(() => { if (feed.epoch !== epochSeen) { epochSeen = feed.epoch; epochLog.push({ at: clock.now / 1000, epoch: epochSeen }); } }, 5);
+        if (sc.native && live) liveDashAudioLoader(clock, el, live, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog,
+            (k, bytes) => (k > 0 && L.cachedInit ? null : k > 0 && L.newInit ? initWrittenLater(bytes) : bytes), dashMpd ? dashMpd.appliedAt : null);
+        else if (sc.native) dashAudioLoader(clock, el, fx, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog);
         const playAt = (sc.playAt != null ? sc.playAt : 0.5) * 1000;
         clock.setTimeout(() => el.play(), playAt);
         // sc.restartGuard: from the play on, the feed believes an encoder
@@ -872,23 +984,24 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
                 }
             }, 5);
         }
-        if (L && L.restartAtS != null) {
-            // How the picture reaches the restarted encoder's timeline is
-            // dash.js's and the page's business, which the sim does not
-            // model; the scenario says which way it goes (see scenarios.mjs).
+        // How the picture reaches the restarted encoder's timeline is
+        // dash.js's and the page's business, which the sim does not
+        // model; the scenario says which way it goes (see scenarios.mjs).
+        const after = L ? [].concat(L.rejoinAfterS || 0) : [];
+        if (L) restartsOf(L).forEach((at, k) => {
             clock.setTimeout(() => {
-                if (L.rejoin === 'jump') el.jumpTo(L.rejoinTo || 0, 1);
-                else el.seek(L.rejoinTo || 0, 20, 1);
+                if (L.rejoin === 'jump') el.jumpTo(L.rejoinTo || 0, k + 1);
+                else el.seek(L.rejoinTo || 0, 20, k + 1);
                 if (L.reanchor) feed.reanchor();
                 if (L.videoInit) {
-                    const v = fxs[1].files.get('init-stream0.m4s');
+                    const v = fxs[k + 1].files.get('init-stream0.m4s');
                     mp.emit('fragmentLoadingCompleted', {
                         request: { mediaType: 'video', type: 'InitializationSegment', representationId: '0' },
                         response: v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength),
                     });
                 }
-            }, (L.restartAtS + (L.rejoinAfterS || 0)) * 1000);
-        }
+            }, (at + after[Math.min(k, after.length - 1)]) * 1000);
+        });
         const endMs = sc.runS * 1000;
         await clock.runUntil(endMs);
         const counters = feed.stats().counters;
@@ -951,7 +1064,8 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
                 + ' of what a segment record\'s phase requires (see _recordFault in the feed)');
         // what the run must also have done, beyond the sound (live window slides and the like)
         if (sc.check) checkProblems.push(...(sc.check({ counters, fetchLog, decodeLog, mpdLog: live ? live.mpdLog : [],
-            handovers, recoveries, statusLog, degradedAt, pumpLog, timeline: el.timeline }) || []));
+            handovers, recoveries, statusLog, degradedAt, pumpLog, timeline: el.timeline,
+            epochLog, dashMpdLog: dashMpd ? dashMpd.log : [] }) || []));
         if (checkProblems.length) {
             verdict.problems.push(...checkProblems);
             if (verdict.kinds) verdict.kinds.push(...checkProblems.map(() => ({ label: 'check', ms: 0 })));

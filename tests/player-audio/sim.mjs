@@ -26,11 +26,14 @@
 // real time: a dynamic manifest whose SegmentTimeline grows at the live edge
 // and slides a fixed window, segments that 404 until they are written and
 // after they leave the window, and encoder restarts that start a new run with
-// its numbering and timeline from zero. What it does not model: dash.js's own
-// live logic (where it joins, catch-up by playbackRate, how it moves the
-// element onto a restarted timeline; a scenario says that explicitly),
-// availabilityStartTime and wall-clock timing, Periods, and a segment read
-// while it is still being written.
+// its numbering and timeline from zero, each with an availabilityStartTime of
+// its own (or all with the first run's, fixedAst, so that only the timeline
+// shows the restart). What it does not model: dash.js's own live logic (where it joins,
+// catch-up by playbackRate, how it moves the element onto a restarted
+// timeline; a scenario says that explicitly, and run.mjs gives dash.js's
+// manifest refresh a fixed pace where a scenario asks for it), wall-clock
+// timing (nothing is timed from availabilityStartTime), Periods, and a
+// segment read while it is still being written.
 
 // ---- virtual clock ---------------------------------------------------------
 
@@ -492,10 +495,28 @@ export function makeFetch(clock, files, plan, log, attempts = new Map()) {
 // opened. The manifest lists the newest windowSegs written segments of each
 // representation (ffmpeg's -window_size), and a segment stays on the origin
 // for keepSegs more (ffmpeg's -extra_window_size, 5 by default). A new run
-// replaces the old one whole: its manifest numbers from 1 and its timeline
-// starts at 0 again, as earshot's does when the publisher reconnects.
-// mpdLog records the audio startNumber of every manifest served.
-export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5 } = {}) {
+// replaces the old one in the manifest: its manifest numbers from 1 and its
+// timeline starts at 0 again, as earshot's does when the publisher
+// reconnects. Its segments go into the same directory under the same names,
+// so an old run's segment stays on the origin until the new run writes the
+// same number.
+// Every manifest carries publishTime, the moment it was written, as ffmpeg's
+// dash muxer writes it on each live write, and availabilityStartTime, which
+// it sets once per run, at the run's first packet (libavformat/dashenc.c in
+// 7.1): the first run's is SIM_AST, and each later run's is that much later
+// as the run started after the first. The clock's zero is one day after
+// SIM_AST. fixedAst: every run keeps the first run's availabilityStartTime,
+// as an origin that does not mark a new run would, so that only the
+// timeline can show a restart. stale: { readNo: ageMs }, that read of the
+// manifest answers with the copy written ageMs earlier (a cache or a second
+// origin behind), publishTime included. ast(readNo): another
+// availabilityStartTime for that read, or null for the usual one. noPub:
+// no publishTime, as a packager that does not write it. mpdLog records
+// the audio startNumber of every manifest served; astAt(ms) gives the
+// availabilityStartTime of the run on the origin at clock ms, for a
+// client that has read the manifest then (run.mjs, dash.js's own refresh).
+const SIM_AST = '1970-01-01T00:00:00Z', SIM_CLOCK_ZERO_MS = 86400000;
+export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5, stale = {}, ast = () => null, fixedAst = false, noPub = false } = {}) {
     const re = /(<Representation\s+id="([^"]+)"[\s\S]*?<SegmentTemplate\s)([^>]*?)(>\s*<SegmentTimeline>)([\s\S]*?)(<\/SegmentTimeline>)/g;
     const parsed = runs.map((run) => {
         const reps = new Map();
@@ -514,50 +535,83 @@ export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5 } =
         }
         return { ...run, reps };
     });
-    const current = () => {
+    const current = (now = clock.now) => {
         let r = null;
-        for (const run of parsed) if (run.fromMs <= clock.now) r = run;
+        for (const run of parsed) if (run.fromMs <= now) r = run;
         return r;
     };
-    // indices of the written segments of one representation, oldest first
-    const written = (run, rep) => {
+    const astOf = (run) => new Date(Date.parse(SIM_AST) + (fixedAst ? 0 : run.fromMs - parsed[0].fromMs)).toISOString();
+    // indices of the segments of one representation written by the time
+    // now, oldest first
+    const written = (run, rep, now = clock.now) => {
         const out = [];
-        rep.segs.forEach((s, i) => { if (run.fromMs + (s.t + s.d) / rep.ts * 1000 <= clock.now) out.push(i); });
+        rep.segs.forEach((s, i) => { if (run.fromMs + (s.t + s.d) / rep.ts * 1000 <= now) out.push(i); });
         return out;
     };
     const mpdLog = [];
-    function manifest(run) {
+    let reads = 0;
+    function manifest() {
+        const readNo = ++reads;
+        const asOf = clock.now - (stale[readNo] || 0);
+        const run = current(asOf);
+        if (!run) return undefined;
         let audioStart = null;
         let xml = run.mpd.replace(re, (all, head, id, attrs, open, body, close) => {
             const rep = run.reps.get(id);
-            const w = written(run, rep).slice(-windowSegs);
+            const w = written(run, rep, asOf).slice(-windowSegs);
             if (!w.length) return head + attrs + open + close;
             const first = rep.segs[w[0]];
             if (/mimeType="audio/.test(all)) audioStart = first.n;
             const lines = w.map((i, k) => '<S ' + (k === 0 ? 't="' + rep.segs[i].t + '" ' : '') + 'd="' + rep.segs[i].d + '" />');
             return head + attrs.replace(/startNumber="\d+"/, 'startNumber="' + first.n + '"') + open + lines.join('') + close;
         });
-        xml = xml.replace(/type="static"/, 'type="dynamic" availabilityStartTime="1970-01-01T00:00:00Z" minimumUpdatePeriod="PT2S"'
+        const published = new Date(Date.parse(SIM_AST) + SIM_CLOCK_ZERO_MS + asOf).toISOString();
+        xml = xml.replace(/type="static"/, 'type="dynamic" availabilityStartTime="' + (ast(readNo) || astOf(run)) + '"'
+            + (noPub ? '' : ' publishTime="' + published + '"') + ' minimumUpdatePeriod="PT2S"'
             + ' timeShiftBufferDepth="PT' + windowSegs * 2 + 'S"')
             .replace(/\s+mediaPresentationDuration="[^"]*"/, '');
-        mpdLog.push({ atMs: clock.now, audioStart });
+        mpdLog.push({ atMs: clock.now, audioStart, readNo, asOfMs: asOf });
         return Buffer.from(xml);
     }
     return {
         mpdLog,
+        astAt(ms) { const run = current(ms); return run ? astOf(run) : null; },
+        // the index in runs of the run on the origin at clock ms
+        runAt(ms) { const run = current(ms); return run ? parsed.indexOf(run) : -1; },
+        // what the manifest lists for representation id at clock ms (now
+        // when not given): the run (its index in runs), its
+        // availabilityStartTime and its window, { n, t, d } in seconds
+        listed(id, ms = clock.now) {
+            const run = current(ms);
+            if (!run) return null;
+            const rep = run.reps.get(id);
+            return { run: parsed.indexOf(run), ast: astOf(run), segs: written(run, rep, ms).slice(-windowSegs)
+                .map((i) => ({ n: rep.segs[i].n, t: rep.segs[i].t / rep.ts, d: rep.segs[i].d / rep.ts })) };
+        },
         get(path) {
             const run = current();
             if (!run) return undefined;
-            if (path === 'manifest.mpd') return manifest(run);
+            if (path === 'manifest.mpd') return manifest();
             const m = /^chunk-stream(\w+)-(\d+)\.m4s$/.exec(path);
             if (!m) return run.files.get(path);
-            const rep = run.reps.get(m[1]);
-            if (!rep) return undefined;
-            const w = written(run, rep);
-            const i = rep.segs.findIndex((s) => s.n === +m[2]);
-            const oldest = w.length - windowSegs - keepSegs;
-            if (i < 0 || w.indexOf(i) < 0 || w.indexOf(i) < oldest) return undefined;
-            return run.files.get(path);
+            // the newest run that has this segment on the origin: the
+            // current one, or an earlier one whose file the later runs have
+            // not written over (all runs write into one directory under the
+            // same names, as earshot's do; a run's own deletions stop when it
+            // does, as ffmpeg's dash muxer deletes only what it wrote)
+            for (let k = parsed.indexOf(run); k >= 0; k--) {
+                const r = parsed[k];
+                const rep = r.reps.get(m[1]);
+                if (!rep) continue;
+                const endMs = k + 1 < parsed.length ? Math.min(clock.now, parsed[k + 1].fromMs) : clock.now;
+                const w = written(r, rep, endMs);
+                const i = rep.segs.findIndex((s) => s.n === +m[2]);
+                const at = w.indexOf(i);
+                if (i < 0 || at < 0) continue;
+                if (at < w.length - windowSegs - keepSegs) return undefined;
+                return r.files.get(path);
+            }
+            return undefined;
         },
     };
 }

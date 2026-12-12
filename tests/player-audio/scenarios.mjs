@@ -45,13 +45,23 @@
 // callback runs lateMs late, and nothing runs inside a long task (context
 // seconds). live: a live stream instead of the VOD clip, { onAirS (how long
 // the encoder has run when the page opens), delayS (how far behind the edge
-// the picture starts), windowSegs, and for an encoder restart restartAtS,
-// rejoinAfterS, rejoin ('seek' with events or 'jump' without), rejoinTo
+// the picture starts), windowSegs, and for an encoder restart restartAtS
+// (one context second, or an array of them for several restarts, each run
+// starting at its own point of the signal), rejoinAfterS (after each; an
+// array gives one per restart), rejoin ('seek' with events or 'jump' without), rejoinTo
 // (media time on the new timeline), reanchor (the page calls
 // feed.reanchor(), as its in-place recovery does), videoInit (dash.js
-// delivers the new run's video init) }. check({ counters, fetchLog, mpdLog })
+// delivers the new run's video init), stale ({ readNo: ageMs }: that read of the manifest answers with a copy
+// written ageMs earlier), ast (readNo => another availabilityStartTime
+// for that read, or null), fixedAst (every run keeps the first run's
+// availabilityStartTime; by default each run's is its own, as earshot's),
+// noPub (no publishTime), and dashMpd ({ everyS, fromS, applyMs }: dash.js
+// refreshes the manifest every everyS seconds from context second fromS and
+// fires 'manifestLoaded', and loads by it applyMs later, run.mjs) }. check({ counters, fetchLog, mpdLog })
 // returns problems beyond the sound, also given decodeLog (every decode
-// asked for, run.mjs), and what the feed told the page: handovers (each
+// asked for, with doneAtMs once it has landed, run.mjs), epochLog (each
+// change of the feed's epoch, { at, epoch }), dashMpdLog (each
+// 'manifestLoaded' fired, { atMs, ast, run }), and what the feed told the page: handovers (each
 // onDegrade, { at, reason, h: { atCtx, fadeS } }), recoveries (each
 // onRecover, { at, h }), statusLog (each onStatus, the status with its
 // context second at), degradedAt, pumpLog (the context second of every
@@ -166,6 +176,44 @@ const outageCheck = (want) => ({ handovers, recoveries, statusLog, fetchLog, dec
 // a fixed pseudo-random sequence, so a failure can be run again exactly
 function lcg(seed) { let s = seed >>> 0; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 
+// The live restart scenarios: how soon after the picture reaches a new run
+// its sound must start. Measured at 0.08 s with the new run's opening
+// decoded ahead (hoast360 working tree of 2026-12-11), against 0.51 s when it
+// was decoded only after the move; the default for a seek is 1.5 s. The
+// bound is the worst case of the timing, not the measured value: the new
+// run's second segment is written 2 s before the picture moves (the picture
+// is 6 s behind the new edge, segments are 2 s), the manifest is read every
+// 2 s (PT2S), so it can be found as late as the move itself, and then a
+// download (40 ms), a decode behind its predecessor (240 ms) and the start
+// lead (80 ms) make 0.36 s. With the restart at 14.5 s instead of 15 s it
+// measured 0.29 s.
+const RESTART_SEEK_LIMIT_S = 0.4;
+// The feed took each restart for one, and nothing else for one.
+const epochCheck = (want) => ({ counters }) => (counters.epochBumps === want ? []
+    : ['the feed counted ' + counters.epochBumps + ' encoder restart(s), not ' + want]);
+// A decode was on its way when the feed first read the manifest after the
+// restart at restartS (the read that shows the restart): asked for before
+// that read and landing after it (decodeLog's doneAtMs, run.mjs).
+const decodeAcrossReadCheck = (restartS) => ({ decodeLog, mpdLog }) => {
+    const read = mpdLog.find(m => m.atMs >= restartS * 1000);
+    if (!read) return ['the manifest was not read after the restart'];
+    return decodeLog.some(d => d.atMs < read.atMs && d.doneAtMs != null && d.doneAtMs > read.atMs) ? []
+        : ['no decode was on its way when the restart was read at ' + (read.atMs / 1000).toFixed(2) + ' s; the scenario did not test what it is for'];
+};
+// The manifest reads the feed sent itself (dash.js's own do not pass
+// through the fetch the scenario plans), in context seconds.
+const feedReads = (fetchLog) => fetchLog.filter(f => f.path === 'manifest.mpd').map(f => f.atMs / 1000);
+// One read of the manifest at or after atS never answers; every other read
+// is answered as usual.
+const oneReadHangs = (atS) => () => { let hung = false; return (p) => (p === 'manifest.mpd' && !hung && performance.now() >= atS * 1000 ? (hung = true, { hang: true }) : null); };
+// The feed counted no restart and handed nothing over.
+const noRestartNoHandover = (a) => [...epochCheck(0)(a), ...(a.handovers.length ? ['the feed handed the sound over: ' + a.handovers.map(h => h.reason).join('; ')] : [])];
+// Where the feed's sound comes back after live-manifest-outage-long's
+// outage, media seconds, measured as OUTAGE_BACK_BY_S above (a regression
+// bound): the manifest answers again at context 70 s (media 79.5 s), the
+// next read on the backoff (5 s apart by then) comes at 73.3 s, and the
+// sound starts at context 74.49 s (media 83.99 s).
+const MANIFEST_BACK_BY_S = 84.0;
 // long tasks of durS every everyS seconds from fromS to toS (context seconds)
 const longTasks = (fromS, toS, everyS, durS) => {
     const out = [];
@@ -470,17 +518,26 @@ export const SCENARIOS = [
         holes: (fx) => [span(fx, 5)],
     },
     {
-        // OPEN: the start rule (3.5 s decoded in a row) holds the sound back
-        // for 12 s on a device this slow, because its lead grows only 0.25 s
-        // a second; starting with one chunk's decode time in hand would play
-        // from about 6 s with nothing lost. Which rule to keep is not decided.
+        // The start rule on a slow device (decided 2026-12-12). The rule
+        // (3.5 s decoded in a row) holds the sound back for 11.7 s on a
+        // device this slow, because its lead grows only 0.25 s a second, and
+        // then plays it whole. A run started with one segment's measured
+        // decode time in hand (plus the junction's margin) sounds from 6.1 s,
+        // but segment 6 arrives at media 8.0 (2.0 s before it plays), the
+        // decoder is busy, and its decode lands at media 10.6: that run is
+        // silent for 1.25 s from media 10.0. The same rule made
+        // damaged-once-slow-device silent for 1.55 s from media 8.0. With two
+        // segments' decode time in hand the rule asks for 3.5 s again here.
+        // Segment 7 is decoded before segment 6 arrives, so cold. The fixed
+        // rule stays: dash.js, Shaka Player and ExoPlayer all start on a
+        // fixed threshold, no standard sets one, and the earlier start
+        // costs gaps the fixed rule does not have.
         name: 'slow-decode-late',
-        open: 'the start rule on a slow device: not decided',
-        bound: { kinds: { 'late start': { n: 1, ms: 3720 }, silent: { n: 7, ms: 540 }, wrong: { n: 1, ms: 10 }, quiet: { n: 1, ms: 10 } } },
-        what: 'one decode takes 1 s and segment 6 arrives 2.5 s before it plays',
+        what: 'one decode takes 1 s and segment 6 arrives about 2 s before it plays',
         runS: 22,
         decodeMs: 1000,
-        startLimitS: 8,
+        startLimitS: 12.4,
+        coldFrom: (fx) => [fx.segs[6].t],
         plan: (fx) => only({ 6: () => ({ ms: (fx.segs[5].t + 0.5 - 2.5) * 1000 }) })(),
     },
     {
@@ -1022,41 +1079,515 @@ export const SCENARIOS = [
             return p;
         },
     },
+    // An encoder restart starts the stream's timeline and numbering again
+    // from zero, with a byte-identical audio init. Until the picture leaves
+    // the old run it plays from its buffer, and the sound must stay the old
+    // run's; once it moves, nothing of the old run may play on the new
+    // timeline. Three causes made these fail until hoast360's fix: a video
+    // init cleared the manifest snapshot before the re-read, so the restart
+    // was never seen on that path; chunks of the old run at the same media
+    // times were decoded and scheduled on the new timeline, and made the
+    // junction jump a false hole; and the manifest was re-read at most every
+    // 5 s although it declares minimumUpdatePeriod PT2S. The picture's move
+    // to 0 follows an iPhone (Safari, the stack's own encoder restarted):
+    // dash.js seeked to 0. The feed now has the new run's opening decoded
+    // before the picture gets there, so its sound starts 0.08 s after the
+    // seek (the 'jump' variant's first sound reads 0.00 s: the old run's
+    // 20 ms fade-out after the jump counts as sound).
     {
-        // Three causes, each confirmed on a patched copy (all three together
-        // make it pass): a video init clears the manifest snapshot before the
-        // re-read, so the rebase test never sees the old one and the epoch
-        // does not change; chunks of the old run at the same media times are
-        // still decoded and scheduled, and make the junction jump a false
-        // hole; and the manifest is re-read at most every 5 s although it
-        // declares minimumUpdatePeriod PT2S, which is too slow for a picture
-        // 6 s behind the new edge.
         name: 'live-restart-seek',
         what: 'the encoder restarts at 15 s; 6 s later the picture seeks to the new timeline and dash.js loads its video init',
         runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
         live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, videoInit: true },
-        xfail: { wp: 'new', why: 'no epoch change on a restart, old-run chunks played on the new timeline, manifest re-read too rarely' },
-        bound: { kinds: { quiet: { n: 6, ms: 230 }, silent: { n: 8, ms: 540 }, wrong: { n: 7, ms: 70 }, shifted: { n: 25, ms: 40 }, loud: { n: 4, ms: 170, over: 15.03 } }, cleanBeforeS: 21 },
+        check: epochCheck(1),
     },
     {
         name: 'live-restart-reanchor',
         what: 'the encoder restarts at 15 s; 6 s later the source is re-attached in place (no seek events, the page calls reanchor)',
         runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
         live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'jump', rejoinTo: 0, reanchor: true, videoInit: true },
-        xfail: { wp: 'new', why: 'as live-restart-seek, and a further 0.6 s of wrong or missing sound just after the jump' },
-        bound: { kinds: { silent: { n: 10, ms: 540 }, wrong: { n: 8, ms: 70 }, quiet: { n: 6, ms: 230 }, shifted: { n: 25, ms: 40 }, loud: { n: 4, ms: 170, over: 15.03 } }, cleanBeforeS: 21 },
+        check: epochCheck(1),
     },
     {
         // Whether dash.js delivers a new video init after an encoder restart
-        // is not known here. Without one the feed keeps the old run's
-        // snapshot and re-reads the manifest only when the playhead nears
-        // that snapshot's end, which a playhead moved back to 0 never does.
+        // is not established, so the feed finds the restart in the manifest
+        // itself: availabilityStartTime changes (earshot's does, and the
+        // simulated origin's), or the timeline's numbering goes back. Here
+        // availabilityStartTime stays as it was, so the timeline alone
+        // shows the restart. This one found the feed silent for
+        // good: the manifest read just after the restart lists no segment
+        // yet, and a timeline with no entries was taken for an @duration
+        // grid with no duration, which stopped every later read.
         name: 'live-restart-no-init',
-        open: 'whether the feed must notice a restart without a video init: depends on dash.js',
-        bound: { kinds: { 'late start': { n: 1, ms: 7060 }, silent: { n: 13, ms: 540 }, loud: { n: 4, ms: 170, over: 15.03 }, wrong: { n: 6, ms: 70 }, shifted: { n: 21, ms: 40 }, quiet: { n: 3, ms: 230 } }, cleanBeforeS: 21 },
-        what: 'the encoder restarts at 15 s; 6 s later the picture seeks to the new timeline, with no new video init',
+        what: 'the encoder restarts at 15 s, availabilityStartTime unchanged; 6 s later the picture seeks to the new timeline, with no new video init',
         runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, fixedAst: true },
+        check: epochCheck(1),
+    },
+    {
+        // An old-run decode on its way when the manifest first shows the
+        // restart: the decode of the old run's last segment starts at 14.54 s
+        // and lands at 15.50 s, and the manifest read that shows the restart
+        // lands at 15.23 s (decodes of 0.6 s, 0.96 s behind a predecessor,
+        // and manifest responses of 0.46 s, which put that read there; the
+        // check below fails if a change of timing moves it out). The decode
+        // lands with the epoch changed while the picture still shows the
+        // old run, so its sound is the picture's and must play; nothing of
+        // the old run may play once the picture has moved. The start after
+        // the move measured 0.20 s. It keeps the default bound (1.5 s): the
+        // worst case of RESTART_SEEK_LIMIT_S's reckoning here, with the
+        // manifest answering 0.46 s late and this device's 0.96 s decode,
+        // comes to about 1.5 s.
+        name: 'live-restart-mid-decode',
+        what: 'as live-restart-no-init on a device whose decode takes 0.6 s, so an old-run decode is on its way when the restart is found',
+        runS: 32,
+        decodeMs: 600,
+        // a regression bound: measured 3.96 s (hoast360 working tree of
+        // 2026-12-11), the first start waiting for MIN_START_AHEAD_S of
+        // sound decoded at 0.6 s a segment and 0.96 s a pair
+        startLimitS: 4,
+        plan: () => (p) => (p === 'manifest.mpd' ? { ms: 460 } : null),
         live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0 },
+        check: (a) => [...epochCheck(1)(a), ...decodeAcrossReadCheck(15)(a)],
+    },
+    {
+        // A second restart 4 s after the picture reached the first new run,
+        // before that run's window has slid: both runs number from 1 with
+        // the same times, and availabilityStartTime is left unchanged here,
+        // so only the newest segment number going back shows it (with it
+        // changed, as on earshot, live-restart-unslid). The picture then plays the first new run at 4 to 10 s
+        // while the next one starts again from 0, so the runs the feed
+        // holds share media times (the newest run's opening, fetched ahead,
+        // against the chunks around the playhead). The picture reaches the
+        // first new run 8 s after its restart, so that it can play that run
+        // for 6 s after the second restart without passing the end of what
+        // the run ever published (its last segment ends at the restart and
+        // is never written, and no client could have it).
+        name: 'live-restart-twice',
+        what: 'the encoder restarts at 15 s and again at 27 s, before the first new run\'s window slides, availabilityStartTime unchanged; the picture seeks to each new timeline 8 s and 6 s later',
+        runS: 40,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: [15, 27], rejoinAfterS: [8, 6], rejoin: 'seek', rejoinTo: 0, fixedAst: true },
+        check: epochCheck(2),
+    },
+    {
+        // The picture stays on the old run for 6 s after the feed has read
+        // the restart, and meanwhile dash.js makes a 20 ms seek over a gap
+        // (GapController does) at media 25, after that read. The seek is no
+        // move to the new run: the old run's sound must go on until the
+        // picture is there. The feed took any seek after the restart for
+        // the move, dropped the old run's sound, and was silent for 4.6 s
+        // in 8 runs of up to 540 ms, with 0.51 s to its first sound after
+        // the real move (hoast360 working tree of 2026-12-11, before the
+        // fix).
+        name: 'live-restart-gap-seek',
+        what: 'as live-restart-seek, and dash.js seeks 20 ms over a gap at media 25 on the old run, after the feed has read the restart',
+        runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        actions: [{ at: 25, seek: 25.02 }],
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, videoInit: true },
+        check: epochCheck(1),
+    },
+    {
+        // A viewer scrubs 3 s back on the old run after the feed has read
+        // the restart; dash.js still holds that stretch and plays it with
+        // no download.
+        name: 'live-restart-scrub-back',
+        what: 'as live-restart-no-init, and the viewer seeks back 3 s on the old run at media 26, after the feed has read the restart',
+        runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        actions: [{ at: 26, seek: 23 }],
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    {
+        // The Chromium route: dash.js loads the audio, and refreshes the
+        // manifest every 2 s, as it does on every live stream (dashMpd). The
+        // new run's availabilityStartTime in a manifest dash.js has loaded
+        // has the feed read the manifest, which shows the restart; the init
+        // differs too (here by its creation time). The new run's chunks come
+        // under a new epoch, and the picture's seek to 0 takes them.
+        name: 'chromium-live-restart',
+        what: 'the Chromium route; the encoder restarts at 15 s with an init that differs, and 6 s later the picture seeks to the new timeline',
+        native: true,
+        runS: 32,
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, newInit: true, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: epochCheck(1),
+    },
+    {
+        // as chromium-live-restart with a byte-identical init, as ffmpeg
+        // writes it. The init tells nothing, and the feed used to read no
+        // manifest on this route: the old run's chunks it still held
+        // (RING_BACK_S keeps 30 s behind the playhead) were taken for the
+        // new run's at the same times, and played on the new timeline
+        // (quiet, silent, loud, wrong and shifted sound from 27 s, hoast360
+        // 14a0ccc and the working tree of 2026-12-11 before the fix). It now
+        // learns of the restart from the manifest dash.js has loaded
+        // (_onManifestLoaded).
+        name: 'chromium-live-restart-same-init',
+        what: 'the Chromium route; the encoder restarts at 15 s with the same init, and 6 s later the picture seeks to the new timeline',
+        native: true,
+        runS: 32,
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: epochCheck(1),
+    },
+    {
+        // As chromium-live-restart-same-init, but dash.js appends the new
+        // run's init from its cache (BufferController.appendInitSegmentFromCache,
+        // keyed by representation id, which the restarted encoder keeps), so
+        // the feed hears of no init for the new run. When the picture moved
+        // to the new run the feed deleted the old run's init and had none
+        // left: silent from the seek on (review of 2026-12-12). Chromium sent
+        // a fresh init in every real run measured; this covers the case where
+        // it does not.
+        name: 'chromium-live-restart-cached-init',
+        what: 'the Chromium route; the encoder restarts at 15 s, dash.js appends the init from its cache, and 6 s later the picture seeks to the new timeline',
+        native: true,
+        runS: 32,
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, dashMpd: { everyS: 2, fromS: 1.05 }, cachedInit: true },
+        check: epochCheck(1),
+    },
+    {
+        // The real stack's window: 100 segments, so the old run's has not
+        // slid at the restart, and both runs number from 1 with segment n
+        // at (n - 1) * 2 s. The new run's availabilityStartTime is 15 s
+        // later than the old one's, as earshot's is (ffmpeg's dash muxer
+        // sets it at the run's first packet).
+        name: 'live-restart-unslid',
+        what: 'the real stack\'s unslid 100-segment window; the encoder restarts at 15 s with a new availabilityStartTime, and 6 s later the picture seeks to 0 on the new timeline',
+        runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    {
+        // dash.js refreshes the manifest every 2 s and tells the page
+        // ('manifestLoaded'); its refresh at 15.05 s is the first to carry
+        // the new run's availabilityStartTime, and the feed reads the
+        // manifest at once (_onManifestLoaded), 1.2 s before its own refresh
+        // was due (its last own read was sent at 14.29 s, at PT2S).
+        name: 'live-restart-dash-first',
+        what: 'as live-restart-unslid, with dash.js\'s manifest refresh 50 ms after the restart: the feed finds the restart from it, before its own refresh',
+        runS: 32,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: (a) => {
+            const p = epochCheck(1)(a);
+            const firstNew = a.dashMpdLog.find(d => d.run === 1);
+            const bump = a.epochLog[0];
+            if (!firstNew || !bump) return [...p, 'dash.js never loaded the new run\'s manifest, or the feed never took the restart'];
+            const seen = firstNew.atMs / 1000;
+            const own = feedReads(a.fetchLog).filter(t => t < seen);
+            const due = own.length ? own[own.length - 1] + 2 : Infinity;   // the feed's own refresh, at PT2S
+            if (bump.at - seen > 0.1) p.push('the feed took the restart ' + (bump.at - seen).toFixed(3) + ' s after dash.js loaded its manifest at ' + seen.toFixed(2) + ' s');
+            if (bump.at >= due) p.push('the feed took the restart at ' + bump.at.toFixed(2) + ' s, no sooner than its own refresh was due (' + due.toFixed(2) + ' s)');
+            return p;
+        },
+    },
+    {
+        // The picture moves soon after dash.js has the new run's manifest:
+        // 2 s after the first refresh that lists a segment of the new run,
+        // landing at 0, 4.1 s behind the new run's edge. The feed has found
+        // the restart from dash.js's refresh at 15.05 s and fetched the new
+        // run's opening as it is written. (Landed 2.6 s behind the edge,
+        // each segment is written 0.6 s before the picture plays it, less
+        // than the feed's poll, download, decode and the junction's wait
+        // margin, HOLE_WAIT_SLACK_S, together, and up to 80 ms go missing
+        // at segment joins. dash.js itself, made to land 1 to 3 s behind the
+        // edge in Chromium on the local stack, rebuffered 2 to 4 times.)
+        name: 'live-restart-early-rejoin',
+        what: 'as live-restart-unslid; the picture moves to 0 on the new run 4.1 s after the restart, 2 s after dash.js\'s first manifest listing a segment of it',
+        runS: 40,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 4.1, rejoin: 'seek', rejoinTo: 0, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: epochCheck(1),
+    },
+    {
+        // as live-restart-early-rejoin on the Chromium route, with the same
+        // init, landing 2.6 s behind the new edge (dash.js loads each segment
+        // before the picture plays it on this route)
+        name: 'chromium-live-restart-early-rejoin',
+        what: 'the Chromium route, the same init; the picture moves to 1.5 s on the new run 4.1 s after the restart, 2.6 s behind its edge',
+        native: true,
+        runS: 40,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 4.1, rejoin: 'seek', rejoinTo: 1.5, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: epochCheck(1),
+    },
+    {
+        // dash.js fires 'manifestLoaded' with the new run's manifest, and
+        // the feed reads the manifest and takes the restart within a fetch,
+        // but dash.js loads by the new manifest only after its clock sync
+        // (STREAMS_COMPOSED), 400 ms here; meanwhile it loads the old run's
+        // segments from the manifest it had, and a load already on its way
+        // lands after the feed has taken the restart. An audio load sent
+        // from 13 s until just after the restart (15.05 s) takes 2.5 s, so
+        // one is (dash.js sends one every 2 s once its buffer is full,
+        // AHEAD_S in run.mjs), and the picture plays the old run until that
+        // segment, the last one dash.js loaded of it, is nearly over, and
+        // then moves. The feed filed a dash.js chunk under the run it had
+        // taken last, so that old-run chunk went to the new run: 2 s of
+        // silence in the old run's playout under a picture still
+        // playing it (the working tree of 2026-12-11 before the fix). It now
+        // reads the run from the request's availabilityStartTime.
+        name: 'chromium-live-restart-old-run-in-flight',
+        what: 'the Chromium route, the same init; dash.js loads by the new manifest 400 ms after it fires it, an old-run load lands after the feed took the restart, and the picture plays the old run out through that segment, then moves to 12 s on the new run 21.4 s after the restart, as its buffer of the old run ends',
+        native: true,
+        plan: () => (p) => (/^chunk-stream1-/.test(p) && performance.now() >= 13000 && performance.now() < 15050 ? { ms: 2500 } : null),
+        runS: 45,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 21.4, rejoin: 'seek', rejoinTo: 12, dashMpd: { everyS: 2, fromS: 1.05, applyMs: 400 } },
+        check: (a) => {
+            const p = epochCheck(1)(a);
+            const bump = a.epochLog[0];
+            if (!bump) return p;
+            const across = a.fetchLog.some(f => f.by === 'dash.js' && f.run === 0 && f.atMs < bump.at * 1000 && f.atMs + f.plan.ms > bump.at * 1000);
+            if (!across) p.push('no load of the old run by dash.js was on its way when the feed took the restart at ' + bump.at.toFixed(2) + ' s; the scenario did not test what it is for');
+            return p;
+        },
+    },
+    {
+        // What dash.js 4.7.4 does (the working tree's patch keeps it):
+        // after an encoder restart it plays out the old run's buffer, 8 to
+        // 14 s of it (Chromium on the local stack, an iPhone), then seeks
+        // onto the new run 9 to 11 s behind its edge (Chromium). The feed
+        // had fetched the old run 12 s ahead of the playhead (HORIZON_S)
+        // when it read the restart, then only the new run's opening, and it
+        // dropped the old run's downloads still on their way: the last 0.3 s
+        // of the playout was silent (the working tree of 2026-12-11 before
+        // the fix; hoast360 14a0ccc played the playout whole here, and the
+        // sound after the move 1.28 s late, then wrong). The
+        // move lands past the new run's opening (NEW_RUN_OPENING_S), so its
+        // sound waits for a download and a decode behind its predecessor,
+        // as RESTART_SEEK_LIMIT_S reckons: 0.36 s.
+        name: 'live-restart-late-rejoin',
+        what: 'as live-restart-unslid; the picture plays the old run 14 s after the restart, then moves to 4 s on the new run, 10 s behind its edge',
+        runS: 40,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 14, rejoin: 'seek', rejoinTo: 4, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: epochCheck(1),
+    },
+    {
+        // A segment of the old run's playout arrives damaged after the feed
+        // has taken the restart (dash.js's refresh at 15.05 s shows it), and
+        // the picture plays it before it moves. The download again was
+        // thrown away because a newer run had been read meanwhile, and the
+        // damaged bytes were decoded again, a 2 s hole under the picture
+        // (the working tree of 2026-12-11 before the fix). The origin still
+        // serves the old run's segment under that name: the new run has
+        // written about one segment by then.
+        name: 'live-restart-old-run-damaged',
+        what: 'as live-restart-unslid; segment 20 of the old run (media 38 to 40 s) is garbage on its first fetch, after the restart was read, and the picture plays it before it moves to 4 s on the new run 16 s after the restart',
+        runS: 40,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        plan: () => only({ 20: (a) => (a === 1 ? garbageOf(20) : { ms: 40 }) })(),
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 16, rejoin: 'seek', rejoinTo: 4, dashMpd: { everyS: 2, fromS: 1.05 } },
+        check: (a) => {
+            const p = [...epochCheck(1)(a), ...refetchCheck(20, 2, [])(a)];
+            const bump = a.epochLog[0];
+            const first = fetchesOf(a.fetchLog, 20)[0];
+            if (bump && first && first.atMs < bump.at * 1000)
+                p.push('segment 20 was first asked for at ' + (first.atMs / 1000).toFixed(2) + ' s, before the feed took the restart at ' + bump.at.toFixed(2) + ' s; the scenario did not test what it is for');
+            return p;
+        },
+    },
+    {
+        // The picture stops on the old run with its buffer intact, a pause
+        // of 30 s at media 25 just after the restart, and plays on from it
+        // before it moves. While it is paused the feed reads nothing, and
+        // the read after the play lists the new run up to 30 s, past the
+        // old playhead. Taken from the playhead, that was the move: the new
+        // run's sound played under the old run's picture from 46.76 s, loud,
+        // wrong and shifted (the working tree of 2026-12-11 before its
+        // review).
+        name: 'live-restart-pause-old-run',
+        what: 'as live-restart-unslid; the viewer pauses at media 25 for 30 s just after the restart, plays on the old run, and the picture moves to 0 at 58 s',
+        runS: 60,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        actions: [{ at: 25, pauseFor: 30 }],
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 43, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    {
+        // A young old run, as repeated sender reconnects make: the restart
+        // comes 35 s into it, with the picture at media 4, and the picture
+        // waits 6 s for data on the old run before it plays on. The new
+        // run's list caught up with the stopped playhead and its sound
+        // played from 12.51 s, silent, wrong, loud and shifted (the working
+        // tree of 2026-12-11 before its review).
+        name: 'live-restart-young-stall',
+        what: 'a 20-segment window; the encoder restarts at 4 s, the picture waits 6 s for data at media 6 on the old run, and moves to 0 at 20 s',
+        runS: 34,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        actions: [{ at: 6, stallFor: 6 }],
+        live: { onAirS: 31, delayS: 30, windowSegs: 20, restartAtS: 4, rejoinAfterS: 16, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    {
+        // as live-restart-young-stall with a 10 s pause instead
+        name: 'live-restart-young-pause',
+        what: 'a 20-segment window; the encoder restarts at 4 s, the viewer pauses 10 s at media 6 on the old run, and the picture moves to 0 at 24 s',
+        runS: 34,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        actions: [{ at: 6, pauseFor: 10 }],
+        live: { onAirS: 31, delayS: 30, windowSegs: 20, restartAtS: 4, rejoinAfterS: 20, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    {
+        // The new run's availabilityStartTime is an hour before the old
+        // one's, as after the origin's clock stepped back. Taken for an
+        // older manifest, every manifest of the new run was refused: no
+        // restart was counted, the sound after the move came 1.21 s late,
+        // and quiet, loud, wrong and shifted sound followed from 27 s (the
+        // working tree of 2026-12-11 before its review).
+        name: 'live-restart-clock-back',
+        what: 'as live-restart-unslid, with the new run\'s availabilityStartTime an hour before the old one\'s',
+        runS: 34,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0,
+                ast: () => (performance.now() >= 15000 ? '1969-12-31T23:00:00Z' : null) },
+        check: epochCheck(1),
+    },
+    {
+        // One manifest read that never answers, and the encoder restarts
+        // 5 s later. The read is given up after MPD_READ_TIMEOUT_MS (10 s)
+        // and the next one shows the restart. Unbounded, it held the one
+        // read's place for good: the restart was never found, the first
+        // sound after the move came 8.56 s late, and loud, wrong and
+        // shifted sound followed (the working tree of 2026-12-11 before its
+        // review).
+        name: 'live-manifest-hang-restart',
+        what: 'a 20-segment window; the manifest read at 10 s never answers, the encoder restarts at 15 s, and the picture seeks to 0 at 21 s',
+        runS: 34,
+        seekLimitS: RESTART_SEEK_LIMIT_S,
+        plan: oneReadHangs(10),
+        live: { onAirS: 40, delayS: 30, windowSegs: 20, restartAtS: 15, rejoinAfterS: 6, rejoin: 'seek', rejoinTo: 0 },
+        check: epochCheck(1),
+    },
+    // ---- a live manifest that is not a restart ----
+    {
+        // A cache or a second origin answers the 6th read with a copy 2.5 s
+        // old, before the window has started to slide: its newest segment
+        // number is lower than the last read's, which an encoder restart
+        // before the slide also shows (live-restart-twice). Its publishTime
+        // is older too, and it is not taken. Taken, it counted as a restart
+        // and the sound went silent for good, 13 runs of up to 540 ms from
+        // 22.5 s (hoast360 working tree of 2026-12-11, before the fix).
+        name: 'live-stale-manifest',
+        what: 'no restart; the 6th manifest read answers with a copy 2.5 s old, before the window slides',
+        runS: 32,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, stale: { 6: 2500 } },
+        check: (a) => [...epochCheck(0)(a), ...(a.counters.staleManifests === 1 ? [] : ['the feed set aside ' + a.counters.staleManifests + ' older manifests, not 1'])],
+    },
+    {
+        // as live-stale-manifest, with the window sliding: the copy's first
+        // segment number is lower than the last read's
+        name: 'live-stale-manifest-slid',
+        what: 'no restart; the 2nd manifest read answers with a copy 2.5 s old, while the window slides',
+        runS: 40,
+        live: { onAirS: 60, delayS: 30, windowSegs: 20, stale: { 2: 2500 } },
+        check: (a) => [...epochCheck(0)(a), ...(a.counters.staleManifests === 1 ? [] : ['the feed set aside ' + a.counters.staleManifests + ' older manifests, not 1'])],
+    },
+    {
+        // availabilityStartTime written another way from the 2nd read (with
+        // milliseconds), then 1 ms later from the 6th. Neither is a
+        // restart. Compared as text, either counted as one and the sound
+        // went silent for good, 35 runs from 14.5 s (hoast360 working tree
+        // of 2026-12-11, before the fix).
+        name: 'live-ast-rewritten',
+        what: 'no restart; availabilityStartTime is written with milliseconds from the 2nd read, and 1 ms later from the 6th',
+        runS: 32,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100,
+                ast: (n) => (n >= 6 ? '1970-01-01T00:00:00.001Z' : n >= 2 ? '1970-01-01T00:00:00.000Z' : null) },
+        check: epochCheck(0),
+    },
+    {
+        // The manifest answers 503 for 20 s while the snapshot in hand
+        // still lists 30 s ahead of the picture. The feed reads it again on
+        // the backoff and keeps the sound. Paced by the last snapshot taken,
+        // every pump sent a read beside the backoff, the 9 failures that
+        // open the breaker piled up by 12.6 s and the sound was handed over
+        // (hoast360 working tree of 2026-12-11, before the fix); hoast360
+        // 14a0ccc reads only near the snapshot's end and hands over at
+        // 30 s, silent for 1.7 s.
+        name: 'live-manifest-outage',
+        what: 'no restart; the manifest answers 503 from 10 s to 30 s',
+        runS: 50,
+        plan: () => (p) => (p === 'manifest.mpd' && performance.now() >= 10000 && performance.now() < 30000 ? { status: 503, ms: 40 } : null),
+        live: { onAirS: 40, delayS: 30, windowSegs: 100 },
+        check: (a) => [...epochCheck(0)(a), ...(a.handovers.length ? ['the feed handed the sound over: ' + a.handovers.map(h => h.reason).join('; ')] : [])],
+    },
+    {
+        // The manifest answers with a Wi-Fi login page (status 200, HTML)
+        // from 10 s to 16 s, as a captive portal or a proxy's error page
+        // does. That is a failed read, retried like a 503. Read as a
+        // manifest without an AdaptationSet it counted as a structural
+        // fault, the breaker opened for good at 10 s and the sound never
+        // came back while the picture did (iPhone, rf59, 2026-12-11).
+        name: 'live-manifest-portal',
+        what: 'no restart; the manifest answers with a 200 HTML page from 10 s to 16 s',
+        runS: 40,
+        plan: () => (p) => (p === 'manifest.mpd' && performance.now() >= 10000 && performance.now() < 16000
+            ? { ms: 40, bytes: Buffer.from('<html><head><title>Log in</title></head><body><p>Log in to the Wi-Fi</p></body></html>') } : null),
+        live: { onAirS: 40, delayS: 30, windowSegs: 100 },
+        check: noRestartNoHandover,
+    },
+    {
+        // as live-stale-manifest from an origin that writes no publishTime:
+        // only the list tells the copy from the manifest in hand, and its
+        // newest segment number going back looked like a restart. The copy
+        // lists 46 s of segments, where a run started since the read before,
+        // sent 2 s earlier, could have written 2 s at most, and is not taken. Taken, it was a restart
+        // the picture never moved for: one epoch bump and 0.6 s of silence
+        // from 10.27 s (the working tree of 2026-12-11 before its review).
+        name: 'live-stale-manifest-nopub',
+        what: 'no restart and no publishTime; the 6th manifest read answers with a copy 2.5 s old, before the window slides',
+        runS: 40,
+        live: { onAirS: 40, delayS: 30, windowSegs: 100, stale: { 6: 2500 }, noPub: true },
+        check: (a) => [...epochCheck(0)(a), ...(a.counters.staleManifests === 1 ? [] : ['the feed set aside ' + a.counters.staleManifests + ' older manifests, not 1'])],
+    },
+    {
+        // One manifest read that never answers. Unbounded, it held the one
+        // read's place for good: no read after it, and the sound was silent
+        // from 38.5 s, once the snapshot's list ran out (the working tree
+        // of 2026-12-11 before its review; hoast360 14a0ccc cleared its flag
+        // before each read). The feed gives the read up after
+        // MPD_READ_TIMEOUT_MS (10 s), and reads on.
+        name: 'live-manifest-hang',
+        what: 'no restart; the manifest read at 10 s never answers',
+        runS: 75,
+        plan: oneReadHangs(10),
+        live: { onAirS: 40, delayS: 30, windowSegs: 100 },
+        check: (a) => {
+            const p = noRestartNoHandover(a);
+            const reads = feedReads(a.fetchLog);
+            const hung = reads.find(t => t >= 10);
+            const next = reads.find(t => t > hung);
+            if (next === undefined || next > hung + 10 + 1) p.push('the read after the one that hung at ' + hung.toFixed(2) + ' s came ' + (next === undefined ? 'never' : 'at ' + next.toFixed(2) + ' s'));
+            if (!reads.some(t => t > 70)) p.push('the feed stopped reading the manifest');
+            return p;
+        },
+    },
+    {
+        // The manifest answers 503 for 60 s, longer than the snapshot in
+        // hand lists: its list ends at media 48 s, and the sound is lost
+        // from there until the manifest is back. The feed reads on the
+        // backoff, keeps the sound (the element path has nothing on this
+        // route) and starts again from the next good read. It used to
+        // open the breaker at 38.07 s, after the refresh failures used up
+        // the start's budget of 9, and the probe's pace kept the sound away
+        // past 80 s (review of the working tree of 2026-12-11); and with the
+        // breaker closed, the chain that had run out at media 48 s never
+        // started again (SegmentAudioFeed.js, the hole search in _schedule).
+        name: 'live-manifest-outage-long',
+        what: 'no restart; the manifest answers 503 from 10 s to 70 s, beyond what the snapshot in hand lists',
+        runS: 78,
+        plan: () => (p) => (p === 'manifest.mpd' && performance.now() >= 10000 && performance.now() < 70000 ? { status: 503, ms: 40 } : null),
+        live: { onAirS: 40, delayS: 30, windowSegs: 100 },
+        coldAfterHole: true,
+        holes: () => [[48, MANIFEST_BACK_BY_S]],
+        check: noRestartNoHandover,
     },
     // ---- the way back from the element's audio (weak point 4) ----
     {
