@@ -737,14 +737,14 @@ def source_start():
             return {"ok": True, "state": "starting"}
         if stream_state()["publishing"]:
             return {"ok": True, "state": "already_publishing"}
-        name = source_container()
-        if not name:
+        cname = source_container()
+        if not cname:
             return {"ok": False, "state": "no_source",
                     "error": f"no {SOURCE_SVC} container in project {PROJECT}"}
         _last_start[0] = time.time()
         _idle_cycles[0] = 0
-        sh(f"docker start {name}", t=30)
-        print(f"source started ({name})", flush=True)
+        sh(f"docker start {cname}", t=30)
+        print(f"source started ({cname})", flush=True)
         return {"ok": True, "state": "starting"}
 
 
@@ -753,13 +753,13 @@ def source_stop(reason="manual", kill_after_s=None):
     passes a small value because it answers a held RTMP callback with a hard
     ~10 s patience, and the owner handover passes the same 3 s; the idle stop
     and /api/stop use the default (10 s), which is fine there."""
-    name = source_container(running_only=True)
-    if not name:
+    cname = source_container(running_only=True)
+    if not cname:
         return {"ok": True, "state": "already_stopped"}
     t_opt = f"-t {int(kill_after_s)} " if kill_after_s else ""
-    sh(f"docker stop {t_opt}{name}", t=(int(kill_after_s) + 4) if kill_after_s else 40)
+    sh(f"docker stop {t_opt}{cname}", t=(int(kill_after_s) + 4) if kill_after_s else 40)
     _last_stop[0] = time.time()      # invalidates any in-flight start coalesce
-    print(f"source stopped ({name}, {reason})", flush=True)
+    print(f"source stopped ({cname}, {reason})", flush=True)
     return {"ok": True, "state": "stopped", "reason": reason}
 
 
@@ -1987,25 +1987,25 @@ def guest_publish(name, addr, projection=None):
     # IP AND are unexpired by the clock, all three explicit, so a stale
     # label after a missed sweep can never wrongly block anyone
     if _ban_blocks(addr):
-        print(f"guest publish rejected (banned): {addr}", flush=True)
+        print(f"guest publish rejected (banned): {anon_ip(addr)}", flush=True)
         return 403
     # the owner-live latch: guests stay out for the whole owner session, not
     # just at takeover (without this, a guest arriving two minutes into an
     # owner broadcast would claim the slot and race the owner at earshot)
     with _owner_lock:
         if _owner["live"]:
-            print(f"guest publish rejected (owner live): {name} from {addr}",
+            print(f"guest publish rejected (owner live): {mask_name(name)} from {anon_ip(addr)}",
                   flush=True)
             return 403
     name = _guest_sanitize(name)
     with _guest_lock:
         if _guest["state"] in ("live", "handover"):
-            print(f"guest publish rejected (busy): {name} from {addr}", flush=True)
+            print(f"guest publish rejected (busy): {mask_name(name)} from {anon_ip(addr)}", flush=True)
             return 403
         cd = _guest.get("cooldown_until")
         if cd and time.time() < cd:
             print(f"guest publish rejected (cooldown {round(cd - time.time())}s left): "
-                  f"{name} from {addr}", flush=True)
+                  f"{mask_name(name)} from {anon_ip(addr)}", flush=True)
             return 403
         if proj_err:
             # after the busy and cooldown checks on purpose: a refusal is only
@@ -2014,7 +2014,7 @@ def guest_publish(name, addr, projection=None):
             if _guest["state"] == "free":
                 _guest.update(last_end=time.time(), last_end_reason=proj_err)
                 _guest_save()
-            print(f"guest publish rejected ({proj_err}): {name} from {addr}",
+            print(f"guest publish rejected ({proj_err}): {mask_name(name)} from {anon_ip(addr)}",
                   flush=True)
             return 403
         resumed_session = _guest["state"] == "grace"
@@ -2022,8 +2022,8 @@ def guest_publish(name, addr, projection=None):
         # different address arriving during it must not inherit the session
         # (and its clock, and any pending kill) - it waits for grace to end
         if resumed_session and _guest["addr"] and addr != _guest["addr"]:
-            print(f"guest publish rejected (grace held by {_guest['addr']}): "
-                  f"{name} from {addr}", flush=True)
+            print(f"guest publish rejected (grace held by {anon_ip(_guest['addr'])}): "
+                  f"{mask_name(name)} from {anon_ip(addr)}", flush=True)
             return 403
         if not resumed_session:
             _guest_view.update(peak=0, sum=0, n=0)
@@ -2078,10 +2078,10 @@ def guest_publish(name, addr, projection=None):
             _grace_timer_arm(GUEST_GRACE_S)
         print(f"guest handover gave up after {_hand_s:.1f}s: {why} "
               f"(budget: docker stop <=3.5s + unwind {HANDOVER_S}s); "
-              f"slot in grace ({name} from {addr})", flush=True)
+              f"slot in grace ({mask_name(name)} from {anon_ip(addr)})", flush=True)
         _refresh_pub_endpoint()
         return 503
-    print(f"guest handover completed in {_hand_s:.1f}s ({name} from {addr})", flush=True)
+    print(f"guest handover completed in {_hand_s:.1f}s ({mask_name(name)} from {anon_ip(addr)})", flush=True)
     # handover complete: flip to live, but only if the slot still belongs to
     # this publish (a pusher that died mid-unwind has already moved it to
     # grace via on_publish_done; do not resurrect it)
@@ -2110,14 +2110,14 @@ def guest_publish(name, addr, projection=None):
             _guest.update(state="live", last_seen=time.time())
             _guest_save()
         else:
-            print(f"guest vanished during handover: {name}", flush=True)
+            print(f"guest vanished during handover: {mask_name(name)}", flush=True)
             return 201          # its session is already closing; nothing to hold
     if refused_for_owner:
         print(f"guest refused at flip: owner went live during handover "
-              f"({name} from {addr})", flush=True)
+              f"({mask_name(name)} from {anon_ip(addr)})", flush=True)
         _refresh_pub_endpoint()
         return 403
-    print(f"guest publishing: {name} from {addr}"
+    print(f"guest publishing: {mask_name(name)} from {anon_ip(addr)}"
           + (" (reconnect)" if resumed_session else ""), flush=True)
     # LIVE ALERT, once per session (mirrors owner_notify's "once per fresh
     # latch, not reconnects" rule): a reconnect within grace is the same
@@ -2151,7 +2151,7 @@ def guest_done(name):
             _guest.update(state="grace", grace_started=time.time())
             _guest_save()
             _grace_timer_arm(GUEST_GRACE_S)
-            print(f"guest disconnected: {name}; grace {GUEST_GRACE_S}s", flush=True)
+            print(f"guest disconnected: {mask_name(name)}; grace {GUEST_GRACE_S}s", flush=True)
     if ended:
         _resume_after_guest()
     else:
@@ -2221,7 +2221,7 @@ def gw_claim(role, name, addr, tracks, projection=None):
                 sid = uuid.uuid4().hex[:16]
                 _guest.update(direct=True, session=sid, tracks=tracks)
                 _guest_save()
-                print(f"guest claimed the DIRECT path: {name} from {addr} "
+                print(f"guest claimed the DIRECT path: {mask_name(name)} from {anon_ip(addr)} "
                       f"({tracks} track(s))", flush=True)
                 return 200, {"session": sid}
         return 409, {"retry_after_s": 2}
@@ -2433,7 +2433,7 @@ def guest_update(name):
                           last_seen=time.time(),
                           projection=_projection_check(name_proj)[0])
             _guest_save()
-            print(f"guest session adopted (no state): {name}", flush=True)
+            print(f"guest session adopted (no state): {mask_name(name)}", flush=True)
             return 200
         # grace, but a publisher is pinging: the done that opened this grace
         # raced a still-live session. Re-adopt it (same clock) so the grace
@@ -2449,7 +2449,7 @@ def guest_update(name):
                           grace_started=None,
                           start=_guest["start"] or time.time())
             _guest_save()
-            print(f"guest re-adopted from grace on update ping: {name}", flush=True)
+            print(f"guest re-adopted from grace on update ping: {mask_name(name)}", flush=True)
     return 200
 
 
@@ -3106,8 +3106,8 @@ def guest_ban():
                      "expires_at": exp.isoformat(timespec="seconds"),
                      "reason": "operator ban", "state": "active"})
         _bans_write(rows)
-    print(f"guest banned: {addr} until {exp.isoformat(timespec='seconds')} "
-          f"(session '{name}')", flush=True)
+    print(f"guest banned: {anon_ip(addr)} until {exp.isoformat(timespec='seconds')} "
+          f"(session '{mask_name(name)}')", flush=True)
     out = guest_kill()
     out["banned"] = addr
     return out
@@ -3125,7 +3125,7 @@ def guest_unban(ip):
                 r["state"] = "unbanned"; hit += 1
         if hit:
             _bans_write(rows)
-    print(f"guest unban: {ip} ({hit} row(s))", flush=True)
+    print(f"guest unban: {anon_ip(ip)} ({hit} row(s))", flush=True)
     return {"ok": bool(hit), "unbanned": hit}
 
 def _bans_lists():

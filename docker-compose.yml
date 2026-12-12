@@ -15,7 +15,8 @@ name: ambi-box
 
 # Bounded container logs for every deployment (json-file has NO limits by
 # default, so stdout grows forever). ~100 MB cap per service. Deployments
-# that make a TIME-based retention promise (the guest disclaimer's 30 days)
+# that make a TIME-based retention promise (the Privacy section's days for
+# the viewer log, LOG_RETENTION_DAYS)
 # switch the driver to journald in their override and cap retention on the
 # host; size caps alone cannot honour a days-based claim.
 x-logging: &bounded-logs

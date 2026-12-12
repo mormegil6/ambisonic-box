@@ -36,6 +36,7 @@ from gi.repository import Gst, GLib, Gio  # noqa: F401
 
 import collections
 import http.server
+import ipaddress
 import json
 import math
 import os
@@ -185,6 +186,48 @@ OWNER_MAX_S   = int(os.environ.get("SRT_OWNER_MAX_S", "86400"))
                        # overflow. 0 disables the ceiling. Guest mode never
                        # reads this (telemetry's 3 h cap fires first).
 _SECRET_RE    = re.compile(r"\b(gw|token)=[^&\s]+")   # scrub creds from logs
+# A caller's address and stream name reach this container's log only in the
+# shortened forms telemetry keeps past the retention window and sends to
+# Telegram: the network part of the address and the name's first and last
+# character. The full values are personal data, kept in telemetry's session
+# log and dashboard for GUEST_RETENTION_DAYS, which the privacy notice states;
+# a container log has no such clock (on an install without journald retention
+# it is bounded by size only), so it must not hold them at all. Both functions
+# are copies of telemetry/collect.py's anon_ip and mask_name, and
+# tests/privacy/test_log_masking.py fails if the copies drift apart.
+_REALIP_RE    = re.compile(r"\b(realip)=([^&\s]+)")
+_PUBNAME_RE   = re.compile(r"(/(?:guest|owner)/)([^?\s/]+)")
+
+
+def anon_ip(ip):
+    """The network part of an address: /24 for v4 (a.b.c.x), /48 for v6
+    (x:x:x::x). Idempotent; anything that is not an address becomes "-"."""
+    if not ip or ip in ("-", "") or ip.endswith(".x") or ip.endswith("::x"):
+        return ip
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return "-"
+    if addr.version == 4:
+        return ".".join(ip.split(".")[:3]) + ".x"
+    hexts = addr.exploded.split(":")[:3]
+    return ":".join(h.lstrip("0") or "0" for h in hexts) + "::x"
+
+
+def mask_name(name):
+    """A stream name cut to its first and last character; three characters or
+    fewer become *** outright. Idempotent."""
+    if not name or name == "-" or "***" in name:
+        return name
+    return name[0] + "***" + name[-1] if len(name) > 3 else "***"
+
+
+def scrub_line(line):
+    """A child's stderr line made fit for the log: credentials hidden, and the
+    caller's address and name in an ingest URL shortened like everywhere else."""
+    line = _SECRET_RE.sub(r"\1=***", line)
+    line = _REALIP_RE.sub(lambda m: m.group(1) + "=" + anon_ip(m.group(2)), line)
+    return _PUBNAME_RE.sub(lambda m: m.group(1) + mask_name(m.group(2)), line)
 # --- direct-to-DASH handoff (the owner route by default, and guests too when
 # GUEST_SRT_DIRECT=1; design in the deployment repo's
 # docs/srt-direct-dash-design.md). Instead of the FLV republish - whose forced
@@ -663,9 +706,11 @@ class Gateway:
                 self.pending = (ip, name, now, projection)
         if reason:
             self._memoize(ip)
-            log(f"reject {ip} ({reason})")
+            log(f"reject {anon_ip(ip)} ({reason})")
             return False
-        log(f"accept {ip} streamid={streamid!r} -> name={name}")
+        log(f"accept {anon_ip(ip)} -> name={mask_name(name)}"
+            # repr and cut: the field is still the caller's raw text here
+            + (f" projection={projection!r:.40}" if projection else ""))
         return True
 
     def on_added(self, element, sock_id, addr):
@@ -734,7 +779,7 @@ class Gateway:
             # /auth is fail-open and /api/live only reports guests), so for
             # owner the confirm can never pass and the thread must not run
             threading.Thread(target=self._watchdog, args=(s,), daemon=True).start()
-        log(f"session start: {name} from {ip} (probing stream head)")
+        log(f"session start: {mask_name(name)} from {anon_ip(ip)} (probing stream head)")
 
     def _spawn_after_probe(self, s):
         """Collect the stream head, ask ffprobe what is in it, and spawn the
@@ -778,7 +823,7 @@ class Gateway:
             # reconnect and always present a fresh head.
             what = (f"{rows} audio track(s) declared but no channel info"
                     if rows else "no audio")
-            log(f"probe: {what} in {len(head)} bytes from {s['ip']}; "
+            log(f"probe: {what} in {len(head)} bytes from {anon_ip(s['ip'])}; "
                 f"buffering more for one retry")
             deadline = time.time() + PROBE_WAIT_S
             while len(head) < PROBE_BYTES * 4 and time.time() < deadline:
@@ -807,7 +852,7 @@ class Gateway:
             else:
                 why = (f"unusable audio: {tracks} track(s) x {channels} ch; "
                        f"expected 4x4 or 1x4")
-            log(f"reject {s['ip']} ({why})")
+            log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])      # same reason as above: no free retry loop
             # Tell the arbiter WHY, out of band. This refusal happens before
             # _session_claim, so there is no session for done to reference, and
@@ -843,7 +888,7 @@ class Gateway:
             pretty = {"h264": "H.264", "hevc": "H.265"}
             why = (f"unsupported video codec '{vcodec}'; this deployment "
                    f"carries {' or '.join(pretty[c] for c in allowed)}")
-            log(f"reject {s['ip']} ({why})")
+            log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])
             self._notify_reject(why)
             self.events.put(("force_teardown",
@@ -860,7 +905,7 @@ class Gateway:
         if not why:
             why = check_frame_shape(projection, vwidth, vheight)
         if why:
-            log(f"reject {s['ip']} ({why})")
+            log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])
             self._notify_reject(why, owner_too=True)
             self.events.put(("force_teardown", "unusable projection"))
@@ -894,7 +939,7 @@ class Gateway:
                                      stdin=subprocess.PIPE,
                                      stderr=subprocess.PIPE, bufsize=0)
         except OSError as e:
-            log(f"spawn failed for {s['name']} from {s['ip']}: {e}")
+            log(f"spawn failed for {mask_name(s['name'])} from {anon_ip(s['ip'])}: {e}")
             self._memoize(s["ip"])
             self.events.put(("force_teardown", "spawn failed"))
             return None
@@ -916,7 +961,7 @@ class Gateway:
         threading.Thread(target=self._reaper, args=(s,), daemon=True).start()
         if SRT_DIRECT:
             threading.Thread(target=self._direct_latch, args=(s,), daemon=True).start()
-        log(f"session media: {s['name']} from {s['ip']} - {tracks} x {channels} ch "
+        log(f"session media: {mask_name(s['name'])} from {anon_ip(s['ip'])} - {tracks} x {channels} ch "
             f"({order} order, {vcodec} video, "
             f"projection {s['projection'] or 'not declared'}, child pid {child.pid}"
             f"{', DIRECT to earshot:' + str(DIRECT_PORTS[(tracks, vcodec)]) if SRT_DIRECT else ''})")
@@ -962,7 +1007,7 @@ class Gateway:
                 s["tracks"] = tracks
                 return True
             log(f"no GUEST_GW_SECRET: refusing the direct path for guest "
-                f"{s['name']} from {s['ip']} (cannot authenticate to the arbiter)")
+                f"{mask_name(s['name'])} from {anon_ip(s['ip'])} (cannot authenticate to the arbiter)")
             self._memoize(s["ip"])
             self.events.put(("force_teardown", "gateway cannot authenticate"))
             return False
@@ -974,7 +1019,7 @@ class Gateway:
             # is minutes of dead air on the public test point.
             with self.lock:
                 if self.session is not s or s["closing"]:
-                    log(f"claim abandoned: session for {s['ip']} ended while "
+                    log(f"claim abandoned: session for {anon_ip(s['ip'])} ended while "
                         f"waiting for the arbiter")
                     return False
             url = (f"{ARBITER_URL}/gw/session/claim"
@@ -1018,7 +1063,7 @@ class Gateway:
                     s["session"] = None
                     s["tracks"] = tracks
                     return True
-                log(f"claim refused for {s['name']} from {s['ip']} "
+                log(f"claim refused for {mask_name(s['name'])} from {anon_ip(s['ip'])} "
                     f"(HTTP {e.code}); rejecting the caller")
                 self._memoize(s["ip"])
                 self.events.put(("force_teardown", "not admitted by the arbiter"))
@@ -1030,7 +1075,7 @@ class Gateway:
                 if time.time() < deadline:
                     time.sleep(CLAIM_RETRY_S)
                     continue
-                log(f"claim unreachable for {s['name']} from {s['ip']}: {e}")
+                log(f"claim unreachable for {mask_name(s['name'])} from {anon_ip(s['ip'])}: {e}")
                 self._memoize(s["ip"])
                 self.events.put(("force_teardown", "arbiter unreachable"))
                 return False
@@ -1123,11 +1168,11 @@ class Gateway:
                     if not self._session_claim(s, s.get("tracks")):
                         verdict = "kill"
                         break
-                    log(f"direct-session re-claimed after 410: {s['name']}")
+                    log(f"direct-session re-claimed after 410: {mask_name(s['name'])}")
                 interval = DIRECT_NOTIFY_S if legacy else DIRECT_BEAT_S
                 next_beat = now + (interval if r in ("ok", "reclaim") else 5)
         if verdict == "kill":
-            log(f"direct-session ended by the arbiter: {s['name']} from {s['ip']}")
+            log(f"direct-session ended by the arbiter: {mask_name(s['name'])} from {anon_ip(s['ip'])}")
             self.events.put(("force_teardown", "ended by the arbiter"))
         # WAIT FOR THE WRITER TO ACTUALLY DIE before saying done. Telemetry
         # treats done as "the slot is free", and _resume_after_guest starts
@@ -1210,10 +1255,11 @@ class Gateway:
     def _child_log(self, s):
         for line in s["child"].stderr:
             # ffmpeg prints the full output URL on any open failure; the guest
-            # target carries ?gw=<secret> (owner: ?token=<RTMP_OWNER_KEY>), so
-            # scrub before it reaches docker logs - same care as access_log off
-            clean = _SECRET_RE.sub(r"\1=***", line.decode(errors="replace").rstrip())
-            log(f"[ffmpeg {s['name']}] {clean}")
+            # target carries ?gw=<secret> (owner: ?token=<RTMP_OWNER_KEY>) and
+            # the caller's realip= and name, so scrub before it reaches docker
+            # logs - same care as access_log off
+            clean = scrub_line(line.decode(errors="replace").rstrip())
+            log(f"[ffmpeg {mask_name(s['name'])}] {clean}")
 
     def _reaper(self, s):
         rc = s["child"].wait()
@@ -1233,7 +1279,7 @@ class Gateway:
         if self._confirm_published(s):
             s["confirmed"] = True
             return
-        log(f"watchdog: {s['name']} from {s['ip']} never became a publisher")
+        log(f"watchdog: {mask_name(s['name'])} from {anon_ip(s['ip'])} never became a publisher")
         with self.lock:
             self._memoize(s["ip"])
         self.events.put(("force_teardown", "never published"))
@@ -1284,7 +1330,7 @@ class Gateway:
         # child cannot stall event processing (a new caller can be admitted at
         # once; this child is already detached from the slot)
         threading.Thread(target=self._terminate_child, args=(s,), daemon=True).start()
-        log(f"session end: {s['name']} from {s['ip']} ({reason})")
+        log(f"session end: {mask_name(s['name'])} from {anon_ip(s['ip'])} ({reason})")
 
     def _terminate_child(self, s):
         with self.lock:
@@ -1311,7 +1357,7 @@ class Gateway:
             if stale:
                 self._reset_locked()
         if stale:
-            log(f"pending timeout: {pend[1]} from {pend[0]} never connected")
+            log(f"pending timeout: {mask_name(pend[1])} from {anon_ip(pend[0])} never connected")
             self._drop_caller()
         # owner session ceiling (see OWNER_MAX_S). The janitor tick is the
         # natural place: it runs every JANITOR_S whenever the event queue is

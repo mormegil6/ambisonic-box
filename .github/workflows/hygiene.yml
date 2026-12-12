@@ -78,6 +78,9 @@ jobs:
       - name: no boot-time unhealthy alert, and no lost write to alert state or the guest logs
         run: python3 tests/telemetry/test_health_and_state_writes.py
 
+      - name: container logs carry a sender's address and name only in the cut forms
+        run: python3 tests/privacy/test_log_masking.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'

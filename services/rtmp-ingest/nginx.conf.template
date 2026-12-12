@@ -111,7 +111,20 @@ http {
     # request line; this says the same thing without it: which callback, for
     # which publisher, and what the upstream answered ('-' when it could not
     # be reached at all).
-    log_format cbfail 'rtmp-callback-unanswered uri=$uri client=$arg_addr upstream=$upstream_status';
+    # The publisher's address appears only as its network part, as in
+    # telemetry's and the SRT gateway's logs: a guest's full address is kept in
+    # telemetry's session log for the retention window the privacy notice
+    # states, and a container log has no such clock. rtmp-auth-denied above
+    # keeps the full address on purpose: it is a failed owner-key attempt, and
+    # fail2ban bans by it.
+    map $arg_addr $arg_addr_net {
+        "~^::ffff:(?<v4m>\d+\.\d+\.\d+)\.\d+$"                   $v4m.x;
+        "~^(?<v4>\d+\.\d+\.\d+)\.\d+$"                           $v4.x;
+        "~*^(?<v6>[0-9a-f]+:[0-9a-f]+:[0-9a-f]+):"                 $v6::x;
+        "~:"                                                    v6;
+        default                                                 -;
+    }
+    log_format cbfail 'rtmp-callback-unanswered uri=$uri client=$arg_addr_net upstream=$upstream_status';
     map $status $cb_failed {
         ~^5     1;
         default 0;
