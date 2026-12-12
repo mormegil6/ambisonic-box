@@ -84,7 +84,7 @@ If setup or the first `docker compose up` fails, the exact error messages and th
 
 ### Building from source (for development)
 
-For working on the stack, or tracking `main` between releases: the published images move only when a version is tagged, while a build always matches the tree you are standing on. `./scripts/setup.sh --source` writes a `.env` that makes compose build everything from this tree; on an existing `.env`, delete its `COMPOSE_FILE` line instead. The first build compiles `earshot`'s nginx-rtmp and FFmpeg from source and leaves about 2 GB of images: minutes on a fast amd64 host, about twenty minutes on a Raspberry Pi 4. Multi-arch builds also need buildx. The commands are in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md#getting-it-running).
+For working on the stack, or tracking `main` between releases: the published images move only when a version is tagged, while a build always matches the tree you are standing on. `./scripts/setup.sh --source` writes a `.env` that makes compose build everything from this tree; on an existing `.env`, delete its `COMPOSE_FILE` line instead. The first build compiles `earshot`'s nginx-rtmp and FFmpeg from source and leaves about 2 GB of images: minutes on a fast amd64 host, about twenty minutes on a Raspberry Pi 4 (measured with the FFmpeg 7.1 image of v1.5.x and earlier). Multi-arch builds also need buildx. The commands are in [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md#getting-it-running).
 
 ## Stream your own content
 
@@ -148,7 +148,7 @@ The `projection` field at the end of the link says how the picture is laid out: 
 
 <!-- Diagram source + generator: docs/architecture/ (edit architecture.mmd, run ./build.sh). -->
 
-Your encoder sends AAC audio and H.264 video (H.265 also works over SRT, on the default direct route). From the `earshot` service on, the programme audio is Opus and is never downmixed: the channel count that arrives is the count delivered, 16 for 3rd order (ACN/SN3D) and 4 for 1st. Over SRT the tracks go straight to `earshot`, which joins them and encodes Opus in one pass, so the audio is compressed once on the way in.
+Your encoder sends AAC audio and H.264 video (H.265 also works over SRT, on the default direct route; from x265, send closed GOPs with `open-gop=0`, because Safari cannot decode x265's default open-GOP stream, while Apple's hardware encoder needs no change). From the `earshot` service on, the programme audio is Opus and is never downmixed: the channel count that arrives is the count delivered, 16 for 3rd order (ACN/SN3D) and 4 for 1st. Over SRT the tracks go straight to `earshot`, which joins them and encodes Opus in one pass, so the audio is compressed once on the way in.
 
 **Video codec.** `docker-compose.yml`'s `FFMPEG_FLAGS` fallback sets it, currently **H.264 passthrough** (`-c:v copy`): the picture goes out as the encoder sent it. VP9 is the codec policy, shipped as an opt-in line in [`.env.example`](.env.example) rather than as the running default, because at 4K on a 2012 Mac Mini it costs roughly fifteen times the CPU of passthrough. `docker compose config | grep FFMPEG_FLAGS` shows what yours runs.
 
@@ -210,7 +210,7 @@ Compose files, service configs and scripts in this repository: **Apache 2.0**. T
 | **Reference clips and media** shipped as [release assets](https://github.com/mormegil6/ambisonic-box/releases/tag/vod-clips): the `directions` and `colortones` clips, the projection test clips, the 8K 360 test card, and the caption sidecars | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** - reuse, remix and redistribute freely, including commercially, with attribution (one disclosed exception in [docs/VOD.md](docs/VOD.md#licence)) |
 | [HOAST360](https://github.com/mormegil6/hoast360) (patched fork, git submodule) | GPL-3.0-or-later |
 | [Envelop Earshot](https://github.com/EnvelopSound/Earshot) (submodule at `services/earshot/src`, tracking [a fork](https://github.com/mormegil6/Earshot)) | GPL-2.0 |
-| FFmpeg 7.1 (the release source with a one-line DASH muxer patch, built inside the `earshot` image) | GPL v3 (built with `--enable-gpl --enable-version3`). The default build (`ENABLE_NONFREE=0`) is redistributable; only an explicit `ENABLE_NONFREE=1` build carries the non-redistributable `--enable-nonfree` stamp (the switch is in [`.env.example`](.env.example)) |
+| FFmpeg 9.1 (the unmodified release source, built inside the `earshot` image) | GPL v3 (built with `--enable-gpl --enable-version3`). The default build (`ENABLE_NONFREE=0`) is redistributable; only an explicit `ENABLE_NONFREE=1` build carries the non-redistributable `--enable-nonfree` stamp (the switch is in [`.env.example`](.env.example)) |
 | [nginx-rtmp-module](https://github.com/arut/nginx-rtmp-module) | BSD-2-Clause |
 | GStreamer, libsrt and FFmpeg from Debian packages, in the `srt-gateway` image | LGPL-2.0-or-later, MPL-2.0 and GPL-2.0-or-later |
 | [Shaka Packager](https://github.com/shaka-project/shaka-packager) (built with one patch for VOD packaging, `tools` profile only, in no published image) | BSD-3-Clause |

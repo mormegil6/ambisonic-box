@@ -502,8 +502,9 @@ export function makeFetch(clock, files, plan, log, attempts = new Map()) {
 // same number.
 // Every manifest carries publishTime, the moment it was written, as ffmpeg's
 // dash muxer writes it on each live write, and availabilityStartTime, which
-// it sets once per run, at the run's first packet (libavformat/dashenc.c in
-// 7.1): the first run's is SIM_AST, and each later run's is that much later
+// it sets once per run, at the run's first packet (libavformat/dashenc.c, the
+// same in 7.1 and 9.1; 9.1's new availability_start_time_ms option, which
+// earshot does not set, would fix it instead): the first run's is SIM_AST, and each later run's is that much later
 // as the run started after the first. The clock's zero is one day after
 // SIM_AST. fixedAst: every run keeps the first run's availabilityStartTime,
 // as an origin that does not mark a new run would, so that only the

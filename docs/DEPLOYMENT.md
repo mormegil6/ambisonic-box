@@ -12,7 +12,7 @@ Raspberry Pi OS 13 (trixie), 64-bit, kernel `6.18.34+rpt-rpi-v8`.
 
 `docker buildx build --platform linux/arm64` compiles and `docker compose up` brings up all six services, but the interesting part is what was confirmed **on the device** rather than inferred from a successful build: a real RTMP publish produced a real 16-channel Opus DASH manifest, and the manifest, the live-edge behaviour and the channel count were each checked directly. The full pipeline check ([`scripts/test-pipeline.sh`](../scripts/test-pipeline.sh)) also passes on a stack running entirely from the published arm64 images.
 
-**Sustained load.** Twenty continuous minutes of real transcoding (H.264 passthrough plus the 16-channel Opus encode):
+**Sustained load.** Twenty continuous minutes of real transcoding (H.264 passthrough plus the 16-channel Opus encode), with `earshot` on FFmpeg 7.1 (releases up to v1.5.x):
 
 | Measure | Result |
 |---|---|
@@ -21,7 +21,9 @@ Raspberry Pi OS 13 (trixie), 64-bit, kernel `6.18.34+rpt-rpi-v8`.
 | Official case fan | cycled at 70 % duty, held that ceiling |
 | `vcgencmd get_throttled` | clean throughout |
 
-**Build and compile thermals** (2026-08-10, Debian 13): a cold native build takes 19m38s, of which `earshot` alone is 14m56s. A four-core compile peaks at 71.0 C, with `throttled=0x0` across all 198 samples and the clock held at 1500 MHz. That run was taken under the `gpio-fan` overlay, which drives the official case fan fully on or fully off against a single 70 C trip. The board now runs the `pwm-gpio-fan` overlay, with four speed steps from 68 C to 78 C, so these figures describe the on/off configuration and are due a re-run.
+**Build and compile thermals** (2026-08-10, Debian 13, the FFmpeg 7.1 image): a cold native build takes 19m38s, of which `earshot` alone is 14m56s. A four-core compile peaks at 71.0 C, with `throttled=0x0` across all 198 samples and the clock held at 1500 MHz. That run was taken under the `gpio-fan` overlay, which drives the official case fan fully on or fully off against a single 70 C trip. The board now runs the `pwm-gpio-fan` overlay, with four speed steps from 68 C to 78 C, so these figures describe the on/off configuration and are due a re-run.
+
+**FFmpeg 9.1** (v1.6.0) on the same board, in a same-day A-B-A against v1.5.3 on the owner SRT route (2026-12-12): `earshot` used about 4 points less of one core than on 7.1 (41 % against 45 % at 10 Mbps, 46 % against 50 % at 25 Mbps), whole-host load was unchanged, and the session still died at 45 Mbps, a limit set by the SRT gateway on both versions. The build time above is the 7.1 image's and has not been re-measured.
 
 **Guest handover** on the same board is 0.5 s median and 1.0 s worst, against a 4 s budget.
 
@@ -84,7 +86,7 @@ A hand-made `.env` also skips the owner SRT route on UDP 8891; to get that too, 
 | `VOD_ENABLED` | `0` | On-demand clips. Off by default: the stack's purpose is live. |
 | `LOG_RETENTION_DAYS` | empty | How many days the host keeps the container logs, which hold viewers' addresses. A sender's address appears there only cut to its network part, except in the two kinds of line [GUEST-ENDPOINT.md](GUEST-ENDPOINT.md) lists under Container logs. Only declares it: the bound itself is the host's (journald with `MaxRetentionSec`, see [`.env.example`](../.env.example)). The Privacy section at the bottom of every player page states the number when it is set, and otherwise says the log is kept until newer entries replace it. |
 
-Two things are deliberately not env-tunable. The programme audio is Opus at 96 kb/s per channel, carrying the channel count that arrives; the rate is set in the Earshot fork's transcode scripts ([services/earshot/README.md](../services/earshot/README.md)). And the live-edge distance: the `earshot` image build patches ffmpeg's DASH muxer to floor `suggestedPresentationDelay` at 30 s (`DASH_SPD_FLOOR` build arg), so players join about 30 s behind the live edge by design. That is the price of gap-free playback of a 16-channel live stream.
+One thing is deliberately not env-tunable: the programme audio is Opus at 96 kb/s per channel, carrying the channel count that arrives; the rate is set in the Earshot fork's transcode scripts ([services/earshot/README.md](../services/earshot/README.md)). The live-edge distance is a setting: the bundled player plays 30 s behind the live edge by design (`LIVE_DELAY_S` in `hoast360/hoast360.js`), the price of gap-free playback of a 16-channel live stream, and the manifest asks other DASH players for the same through `suggestedPresentationDelay`, which `DASH_SPD` sets (default 30 s, see [`.env.example`](../.env.example)).
 
 ## Per-host overrides
 

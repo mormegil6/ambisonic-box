@@ -172,6 +172,28 @@ if [ -n "$(git status --porcelain -- services/ 2>/dev/null)" ]; then
     exit 2
 fi
 
+# Every mutation reaches the stack through `docker compose build <service>`.
+# A service that compose pulls instead of building (docker-compose.pull.yml,
+# the default a fresh .env selects) keeps running its published image, so the
+# mutation never reaches it and every suite fails or passes for reasons that
+# have nothing to do with the entry: on 2026-12-12 a run in pull mode reported
+# all seven mutations "caught for the wrong reason". Refuse up front instead.
+unbuilt=""
+for s in $(for e in "${ENTRIES[@]}"; do IFS='|' read -r _ _ svc _ _ <<<"$e"; echo "$svc" | tr ',' '\n'; done | sort -u); do
+    if ! docker compose config "$s" 2>/dev/null | awk -v s="$s" '
+            $0 == "  " s ":" {in_s=1; next}
+            in_s && /^  [^ ]/ {in_s=0}
+            in_s && /^    build:/ {found=1}
+            END {exit !found}'; then
+        unbuilt="$unbuilt $s"
+    fi
+done
+if [ -n "$unbuilt" ]; then
+    echo "compose does not build:$unbuilt (pulled images?), so a mutation of their source would never reach the stack." >&2
+    echo "run with the stack built from this tree, e.g. COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml" >&2
+    exit 2
+fi
+
 RESTORE=()
 restore_all() {
     for f in "${RESTORE[@]}"; do

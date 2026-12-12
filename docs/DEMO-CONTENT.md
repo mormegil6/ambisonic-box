@@ -16,18 +16,20 @@ cp /path/to/your-master-h264-aac16.mp4 content/demo.mp4
 
 ## Preparing it from any 16-channel master
 
-From WebM, MOV, or WAV-plus-video, use the `earshot` image's ffmpeg, which writes correct PCE headers (build it first: `docker compose build earshot`):
+From WebM, MOV, or WAV-plus-video, use the `earshot` image's ffmpeg, which writes correct PCE headers (build it first: `docker compose build earshot`). From v1.6.0 that is FFmpeg 9.1, whose AAC encoder takes 16 channels only when they are tagged `ambisonic 3`, so the recipe retags them with a `channelmap` that copies channel 0 to 0, 1 to 1 and so on, renaming the layout and moving nothing:
 
 ```bash
 docker run --rm -v "$PWD/content:/content" --entrypoint ffmpeg \
   ambi-box-earshot:local \
   -i /content/your-master.webm \
   -c:v libx264 -preset veryfast -b:v 6M -pix_fmt yuv420p -g 50 \
-  -af "channelmap=channel_layout=hexadecagonal" \
-  -c:a aac -ac 16 -b:a 2048k \
+  -af "channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3" \
+  -c:a aac -b:a 2048k \
   -movflags +faststart \
   /content/demo.mp4
 ```
+
+Do not add `-ac 16`: on FFmpeg 9.1 it means the `9.1.6` layout, which has an LFE channel, and ffmpeg remixes the sound field into it without any error. With your own ffmpeg instead of the image, the tag depends on its release, as [`scripts/merge-obs-tracks.sh`](../scripts/merge-obs-tracks.sh) explains: FFmpeg 7.0 to 8.1 take only `hexadecagonal` (write `-af "channelmap=channel_layout=hexadecagonal"` instead), 9.1 takes only `ambisonic 3` (the line above), and 9.0 takes neither, so it cannot write this file at all. `earshot` decodes either tag with the channels in their original order.
 
 ## The GOP constraint
 

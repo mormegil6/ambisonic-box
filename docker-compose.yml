@@ -69,7 +69,7 @@ services:
       # codec: 4x4 or 1x4, H.264 or H.265; compose-internal, never published). Both SRT gateways can feed raw mpegts here instead of
       # republishing over RTMP/FLV, which deletes a 16-ch AAC re-encode and one
       # lossy audio generation. It moves CPU rather than saving it: measured
-      # back to back on the Mac Mini at 8.3 and 18.4 Mbps (2026-10-02), the
+      # back to back on the Mac Mini at 8.3 and 18.4 Mbps (2026-10-02, earshot on FFmpeg 7.1), the
       # gateway fell from 77-97 % of a core to 41-79 % while earshot rose from
       # 22-24 % to 40-43 %, the host was about as busy either way, and it ran
       # 8 to 12 C cooler.
@@ -83,7 +83,7 @@ services:
       # by earshot's rtmp-transcode.sh and direct-dash-gate.sh.
       # Default: video passthrough. This is the configuration the deployment
       # actually runs and the one the thermal numbers were measured on (39 %
-      # CPU / 57.7 C on a 2012 quad-core test host). -dash_segment_type mp4
+      # CPU / 57.7 C on a 2012 quad-core test host, FFmpeg 7.1). -dash_segment_type mp4
       # is part of that default: the segment container follows the video
       # codec's native container and audio follows video, so a manifest is
       # never mixed. Under passthrough all three tracks are fMP4 .m4s (video/mp4
@@ -113,7 +113,7 @@ services:
       # in .env.example. It is not the default because of what it costs on this
       # host: at the unscaled 4K the .env.example line would actually run, about
       # fifteen times the CPU of passthrough (522.4 % against 34.2 %, back to
-      # back on 2026-08-12) and a 100 C peak. An earlier run that reported 4K VP9
+      # back on 2026-08-12, FFmpeg 7.1) and a 100 C peak. An earlier run that reported 4K VP9
       # below realtime was not confirmed after the host was repasted, so this is
       # a cost argument, not a capability one. See README, "Video codec".
       # For the VP9 line, keep -g at segment duration x fps (-g 60 at 29.97/30,

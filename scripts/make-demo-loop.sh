@@ -10,9 +10,11 @@
 # stand-in, not the reference content; for a real demo loop prepare a proper
 # H.264 + 16-ch AAC master instead (.env.example, "Demo content").
 #
-# Uses the earshot image's ffmpeg (stock ffmpeg 4.0+ also has a PCE-capable
-# AAC encoder; the image just guarantees one without needing ffmpeg on the
-# host). Builds the image first if it is missing.
+# Uses the earshot image's ffmpeg, which needs no ffmpeg on the host. The graph
+# tags its 16 channels "ambisonic 3", which only FFmpeg 9.1 and later can
+# encode to AAC (FFmpeg#24218), so an earshot image from v1.5.x or earlier
+# (FFmpeg 7.1) is refused with a clear message rather than left to fail inside
+# the encoder. Builds the image first if it is missing.
 #
 # Usage: scripts/make-demo-loop.sh [-o OUT] [-t SECONDS] [--force]
 #   defaults: content/demo.mp4, 60 s. Durations that are multiples of 30 s
@@ -46,7 +48,14 @@ DEMO_DUR=$SECS
 . services/loop-source/demo-graph.sh
 
 docker image inspect ambi-box-earshot:local >/dev/null 2>&1 \
-    || docker compose build earshot
+    || COMPOSE_FILE=docker-compose.yml docker compose build earshot
+IMGVER=$(docker run --rm --entrypoint ffmpeg ambi-box-earshot:local -version | sed -n '1s/^ffmpeg version \([0-9]*\)\.\([0-9]*\).*/\1 \2/p')
+set -- $IMGVER
+if [ -z "${1:-}" ] || [ "$1" -lt 9 ] || { [ "$1" -eq 9 ] && [ "${2:-0}" -lt 1 ]; }; then
+    echo "[make-demo-loop] ambi-box-earshot:local has FFmpeg ${1:-?}.${2:-?}; this tree's demo graph needs 9.1 or later." >&2
+    echo "[make-demo-loop] rebuild it from this tree: COMPOSE_FILE=docker-compose.yml docker compose build earshot" >&2
+    exit 1
+fi
 
 OUTDIR=$(cd "$(dirname "$OUT")" && pwd)
 OUTNAME=$(basename "$OUT")
