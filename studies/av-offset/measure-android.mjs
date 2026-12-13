@@ -3,6 +3,7 @@
 // recording alone and nothing the browser reports is used.
 // usage: node measure-android.mjs <tag> <nob|ctrl|trim|live|elst>
 // env:   ADB_SERIAL (the phone, as `adb devices` lists it)  PI=pi-hole (ssh host)  PI_CARD=hw:3,0  PI_CH=4  DUR=40
+//          DEVTOOLS_SOCKET (default chrome_devtools_remote; on some phones only chrome_devtools_remote_<Chrome pid> answers)
 //        BUNDLE=/path/to/hoast360.bundle.js  BASE=https://stream.bmroz.eu
 // Needs: adb connected to the phone (wireless debugging, since its USB port carries the audio adapter), Chrome open on
 // the phone, and the Pi's card wired as: input 1 phone right, input 2 phone left, input 3 photodiode.
@@ -21,7 +22,7 @@ const PROXY = 8770, CDP = 9222;
 (async () => {
   const proxy = await startProxy({ port: PROXY, clip, bundle: process.env.BUNDLE || '', base: process.env.BASE });
   adb('reverse', `tcp:${PROXY}`, `tcp:${PROXY}`);              // the phone's 127.0.0.1:8770 is this Mac's proxy
-  adb('forward', `tcp:${CDP}`, 'localabstract:chrome_devtools_remote');
+  adb('forward', `tcp:${CDP}`, 'localabstract:' + (process.env.DEVTOOLS_SOCKET || 'chrome_devtools_remote'));
   const remote = `/tmp/${tag}.wav`, secs = dur + 25;
   const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} -c ${CH} -r 48000 -f S16_LE -d ${secs} ${remote}`], { stdio: 'inherit' });
   const recDone = new Promise(r => rec.on('close', r));   // set up now: the recording can end before playback does
