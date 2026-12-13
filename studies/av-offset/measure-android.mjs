@@ -26,11 +26,17 @@ const PROXY = 8770, CDP = 9222;
   const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} -c ${CH} -r 48000 -f S16_LE -d ${secs} ${remote}`], { stdio: 'inherit' });
   const recDone = new Promise(r => rec.on('close', r));   // set up now: the recording can end before playback does
   await sleep(1500);
+  // Open the page as Chrome's visible tab and find it there: the first page CDP lists can be a background tab, which
+  // never paints (with several tabs open on the OnePlus 5T every sweep step went unseen).
+  const url = `http://127.0.0.1:${PROXY}/vod/?clip=colortones&t=${Date.now()}`;
+  adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}'`, 'com.android.chrome');
+  await sleep(4000);
   const b = await chromium.connectOverCDP(`http://127.0.0.1:${CDP}`);
-  const ctx = b.contexts()[0]; const p = ctx.pages()[0] || await ctx.newPage();
+  const ctx = b.contexts()[0]; const p = ctx.pages().find(q => q.url() === url);
+  if (!p) throw new Error('the page did not open as a Chrome tab');
   const errs = [];
   try {
-    await p.goto(`http://127.0.0.1:${PROXY}/vod/?clip=colortones`, { waitUntil: 'domcontentloaded' });
+    await p.bringToFront();
     await p.waitForFunction(() => document.querySelector('video'), null, { timeout: 30000 });
     await sleep(6000);
     // A real touch on the player gives the page its user gesture, which unmuted Web Audio needs on Android.

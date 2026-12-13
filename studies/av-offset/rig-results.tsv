@@ -40,3 +40,13 @@ led2	-	LED check	-	edges=20	light_after_electrical_ms mean=0.62 min=0.55 max=0.6
 led3-soldered	-	LED check	-	edges=40	light_after_electrical_ms mean=0.59 sd=0.10 min=0.46 max=0.71 photodiode_peak=1.00	-	-
 led4-taped-a	-	LED check	-	edges=40	light_after_electrical_ms mean=0.21 sd=0.03 min=0.17 max=0.25 photodiode_peak=1.00	-	-
 led5-taped-b	-	LED check	-	edges=40	light_after_electrical_ms mean=0.22 sd=0.03 min=0.19 max=0.25 photodiode_peak=1.00	-	-
+op5t-diag-1	Chrome/159.0.0.0	diag	bare test page; OnePlus 5T 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-68.6 sd=10.4 min=-82 max=-50 centre=-65.9+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-native-2	Chrome/159.0.0.0	native	Chrome MP4 element; OnePlus 5T 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=3.0 sd=9.6 min=-13 max=16 centre=0.8+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-diag-3	Chrome/159.0.0.0	diag	bare test page; OnePlus 5T 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-57.7 sd=7.5 min=-78 max=-50 centre=-63.8+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-diag-4	Chrome/159.0.0.0	diag	bare test page; OnePlus 5T 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-71.5 sd=14.6 min=-89 max=-51 centre=-70.2+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-native-5	Chrome/159.0.0.0	native	Chrome MP4 element; OnePlus 5T 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-5.0 sd=12.9 min=-29 max=13 centre=-8.0+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-native-6	Chrome/159.0.0.0	native	Chrome MP4 element; OnePlus 5T 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=13.4 sd=10.1 min=0 max=27 centre=13.0+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+op5t-nob-1	Chrome/159.0.0.0	nob	deployed; OnePlus 5T 60 Hz; 360	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-59.4 sd=12.2 min=-86 max=-42 centre=-63.8+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+op5t-nob-2	Chrome/159.0.0.0	nob	deployed; OnePlus 5T 60 Hz; 360	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-60.8 sd=14.8 min=-84 max=-37 centre=-60.1+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+op5t-nob-3	Chrome/159.0.0.0	nob	deployed; OnePlus 5T 60 Hz; 360	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-71.4 sd=15.9 min=-98 max=-43 centre=-70.9+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+op5t-drift20-1	Chrome/159.0.0.0	nob1260	deployed; OnePlus 5T 60 Hz; 360; 20 min, drift 0.009 ms/min	rig pairs=300(beeps=300,flashes=300)	offset_ms mean=-58.7 sd=10.3 min=-97 max=-24 centre=-60.5+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
