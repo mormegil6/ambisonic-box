@@ -1,0 +1,286 @@
+// The live page: the readiness gate over the player, the Broadcast badge,
+// the start and retry buttons, and the /api/live polling behind them. Only
+// init() (called by boot() in page.js on the live page) starts anything.
+// showBuildVersion and fetchBuildVersionOnce serve the VOD page too.
+
+// The player is initialised only once the manifest advertises enough
+// media. dash.js is pinned to a 30 s live delay and throws
+// "Cannot read properties of null (reading 'range')" on a shorter
+// timeline, never recovering. Measured on a cold start: fresh segments
+// at t+6 s, but playable only from ~t+43 s. So we gate on /api/live's
+// `ready`, which also covers a visitor arriving while the stream is down.
+var gateStarted = false, gateTimer = null, probeOk = false;
+// Set when the gate is brought back after the source stopped under an
+// already-running session (on-demand idling makes that routine, not
+// exotic). Recovery then goes through a reload rather than straight
+// back into beginPlayback: hoast360.initialize() is not re-entrant.
+var gateRearmed = false;
+// /api/live failures are counted in window.gateProbeFails (pollGate's
+// catch) and acted on from the second one, so one dropped poll is
+// tolerated; the counter is never reset, so the count is cumulative
+// over the page's life rather than strictly consecutive. A rolling
+// restart of telemetry produces a 502 window of a few seconds.
+
+// The badge and dot are driven from this probe rather than the 60 s
+// status file: on-demand makes the stream's state change in seconds, and
+// a minute of lag would show LIVE over an idle player.
+// Which stream is on air, from what the arbiter knows: p.owner is its
+// owner latch, reported whether or not the guest endpoint is enabled,
+// and endpoint.state 'live'/'handover' is a guest. The demo is named
+// only while the loop is actually running or being started. Reading
+// endpoint.state alone called every owner stream 'demo' on a box with
+// guests disabled, where that state is always 'off'. A stream nobody
+// can name (the last seconds of an ended session, still fresh on
+// disk) gets no name rather than a guess.
+// English only, like the rest of the page chrome: gnLang() exists for
+// the two guest-facing panels, which address the person pushing a
+// stream, and it is reachable only from flags inside those panels. A
+// badge that is always visible must not depend on a toggle that is not.
+// 'demo' rather than 'demo loop' so the badge stays on one line.
+function sourceLabel(p) {
+    var st = p.endpoint && p.endpoint.state;
+    if (p.owner || st === 'owner') return 'owner';
+    if (st === 'live' || st === 'handover') return 'guest';
+    if (p.source_running || p.starting) return 'demo';
+    return '';
+}
+
+function setBadge(p) {
+    probeOk = true;
+    window.__LAST_P__ = p;
+    var starting = p.live || p.source_running || p.starting;
+    // WHOSE stream this is, not just that one exists. The badge read
+    // LIVE for the demo loop, a guest and an owner alike, so when the
+    // loop resumed after a guest session the picture changed while the
+    // page said the same thing, and a viewer could not tell whether
+    // they were still watching the guest. sourceLabel() above says
+    // how the three are told apart. The words themselves are decided in
+    // setBroadcastBadge (shared.js), which status.js uses too.
+    var who = (starting || p.ready) ? sourceLabel(p) : '';
+    setBroadcastBadge(p.ready, starting, who);
+    // The manifest to play comes from the probe, not a baked-in stream
+    // name, so this page serves whichever stream currently owns the box.
+    if (p.mpd) window.__MPD__ = p.mpd;
+    setGuestCell(p.endpoint);
+    // window.__LAST_P__ (set above) carries p.projection and
+    // p.projection_notice; the notice box reads them from there
+    renderProjNotice();
+}
+
+function schedule(ms) {
+    if (gateTimer) clearInterval(gateTimer);
+    gateTimer = setInterval(pollGate, ms);
+}
+
+function show(id) {
+    ['gateIdle', 'gateWait', 'gateErr'].forEach(function (k) {
+        var e = document.getElementById(k); if (e) e.hidden = (k !== id);
+    });
+    var g = document.getElementById('gate'); if (g) g.hidden = false;
+}
+
+// The server's countdown drops in ~5 s steps, because the manifest grows
+// one audio segment at a time. Shown raw it looks frozen, so the value is
+// interpolated locally between polls and only resynced when the server's
+// estimate is lower than where we have ticked to.
+var waitLeft = null, waitTicker = null, waitStartedAt = 0;
+
+function tickWait() {
+    var sub = document.getElementById('gateWaitSub');
+    if (!sub) return;
+    if (waitLeft == null) { sub.textContent = 'This usually takes about 45 seconds.'; return; }
+    waitLeft = Math.max(0, waitLeft - 1);
+    sub.textContent = waitLeft > 0
+        ? 'About ' + waitLeft + ' second' + (waitLeft === 1 ? '' : 's') + ' to go.'
+        : 'Almost there.';
+}
+
+function startWaiting() {
+    if (waitTicker) return;
+    waitStartedAt = Date.now();
+    waitTicker = setInterval(tickWait, 1000);
+}
+
+function stopWaiting() {
+    if (waitTicker) { clearInterval(waitTicker); waitTicker = null; }
+    waitLeft = null;
+}
+
+function beginPlayback() {
+    if (gateStarted) return;
+    // Belt and braces for the re-armed case. Clearing gateStarted to
+    // bring the gate back also re-opens every route into here - the
+    // stream coming back by itself would auto-play through the
+    // p.ready branch - and a second initialize() on a live instance
+    // rebuilds the XR plugin and the audio graph underneath itself.
+    // One reload is the only safe way back in.
+    if (gateRearmed) { location.reload(); return; }
+    gateStarted = true;
+    stopWaiting();
+    schedule(10000);        // keep probing, slower: the badge must stay honest
+    var g = document.getElementById('gate'); if (g) g.hidden = true;
+    // Whichever manifest the box is currently writing (from /api/live);
+    // the literal is only the fallback for a stack without telemetry.
+    var liveMpd = window.__MPD__ || "/dash/hoast_demo.mpd";
+    orderFromMpd(liveMpd).then(function (order) {
+        // The projection is read HERE, at the moment of starting, from
+        // the newest probe: the session on air when the page loaded may
+        // not be the one on air when the viewer presses play.
+        var live = window.__LAST_P__ || {};
+        hoast360.initialize(liveMpd, "/irs/", order,
+                            projectionOptions(live.projection, 'sender'));
+    });
+}
+
+// The badge used to be set inside pollGate, which only the live page runs,
+// so the VOD page never showed a version at all. Same stack, same
+// question from a visitor, so it belongs on both.
+function showBuildVersion(v) {
+    if (!v) return;
+    var bv = document.getElementById('buildVersion');
+    if (bv && bv.hidden) {
+        bv.textContent = 'Ambisonic Box ' + v;
+        bv.hidden = false;
+    }
+}
+
+// VOD polls nothing, so it reads the answer the page asked for once at
+// load (shared.js). Failure is silent on purpose: a missing badge is
+// cosmetic and must not interrupt a clip that plays.
+function fetchBuildVersionOnce() {
+    LIVE_AT_START
+        .then(function (p) { showBuildVersion(p && p.version); })
+        .catch(function () {});
+}
+
+// The first poll takes the answer the page already asked for at load
+// (LIVE_AT_START in shared.js) instead of asking again; every later poll
+// asks afresh.
+var pollGateFirst = true;
+function pollGate() {
+    var answer = pollGateFirst ? LIVE_AT_START
+        : fetch('/api/live', { cache: 'no-store' })
+            .then(function (r) { return r.json(); });
+    pollGateFirst = false;
+    answer
+        .then(function (p) {
+            setBadge(p);
+            showBuildVersion(p.version);
+            // The source can stop under a session that already started:
+            // on-demand idling does exactly that once nobody has been
+            // fetching segments for TEL_IDLE_STOP_MIN. Without this the
+            // visitor is left with a dead player and no control at all,
+            // because gateStarted latches true in beginPlayback() and
+            // gateIdle - the only thing that can bring the stream back
+            // up - is then unreachable for precisely the people who
+            // need it. The same hazard the telemetry-down branch below
+            // already guards against, on the path that is now common.
+            if (gateStarted && p.on_demand && !p.live
+                    && !p.source_running && !p.starting) {
+                gateRearmed = true;
+                gateStarted = false;
+                var g0 = document.getElementById('gate');
+                if (g0) g0.hidden = false;
+                show('gateIdle');
+                schedule(3000);
+                return;
+            }
+            if (gateStarted) return;
+            if (p.ready) {
+                stopWaiting();
+                // Straight into playback, no second button. Clicking "Start the
+                // stream" grants the document a sticky user activation, so play()
+                // is still honoured when the wait ends. Where it is not (Safari
+                // expires activation), video.js's own play button is already
+                // sitting there as the fallback, which is one familiar control
+                // rather than a second bespoke one.
+                return beginPlayback();
+            }
+            if (p.live || p.source_running || p.starting) {
+                show('gateWait');
+                startWaiting();
+                if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
+                    waitLeft = p.ready_in_s;
+                // Genuinely stuck: segments appear within ~15 s of a start and the
+                // readiness gate (telemetry's READY_S) waits for ~35 s of timeline,
+                // so 150 s is far past both.
+                if (Date.now() - waitStartedAt > 150000) {
+                    stopWaiting();
+                    var msg = document.getElementById('gateErrMsg');
+                    if (msg) msg.textContent = 'The stream is taking much longer than usual to start. It may have failed to come up.';
+                    show('gateErr');
+                }
+            } else {
+                stopWaiting();
+                show(p.on_demand ? 'gateIdle' : 'gateErr');
+            }
+        })
+        .catch(function () {
+            if (gateStarted) return;
+            // Tolerate one dropped poll before reacting; a single blip is
+            // not worth a panel change at a 3 s interval.
+            window.gateProbeFails = (window.gateProbeFails || 0) + 1;
+            if (window.gateProbeFails < 2) return;
+            if (probeOk) {
+                // It answered before, so telemetry is down rather than absent.
+                // Starting playback here would hide the gate, and with it the
+                // only control that can bring an idle stream back up, leaving
+                // the visitor pointed at a 404 manifest with no way out.
+                var m = document.getElementById('gateErrMsg');
+                if (m) m.textContent = 'The server status service is not responding, so the stream cannot be started from here just now. It usually comes back within a minute.';
+                stopWaiting();
+                show('gateErr');
+                return;
+            }
+            // Never answered at all: most likely the stack is running without
+            // telemetry, so fall back to unconditional playback as before.
+            beginPlayback();
+        });
+}
+
+function requestStart(btn) {
+    if (btn) btn.disabled = true;
+    show('gateWait');
+    startWaiting();
+    fetch('/api/start', { method: 'POST' })
+        .then(function (r) { return r.json(); })
+        .then(function (r) {
+            if (!r.ok) { show('gateErr'); return; }
+            // Recovering from an idle-out: reload instead of falling
+            // back into beginPlayback, which would call
+            // hoast360.initialize() a second time on an instance that
+            // already has an XR plugin and an audio graph. The fresh
+            // load takes the ordinary cold-start path (gateWait, then
+            // auto-play once ready), which is the tested one.
+            if (gateRearmed) location.reload();
+        })
+        .catch(function () { show('gateErr'); })
+        .then(function () { if (btn) btn.disabled = false; });
+}
+
+function init() {
+    // The HOAST360 constructor starts the probe but sets opusSupport = true;
+    // the probe's result is assigned only in initialize(), so before that
+    // this check never fires. Acting on it here rather than inside
+    // initialize() is the intent: /api/start sits behind the gate, so a
+    // visitor who can never decode the stream would otherwise ask the
+    // server for a real encode and wait 45 s to find out.
+    if (!hoast360.opusSupport) {
+        var msg = document.getElementById('gateErrMsg');
+        if (msg) msg.textContent = 'This browser cannot play the stream. It needs 16-channel Opus over Media Source Extensions, which no browser on iOS or iPadOS provides; they all share WebKit, so switching browsers there will not help. Use Firefox or a Chromium-based browser on desktop or Android.';
+        // Nothing to retry: the limitation is the engine, not the stream.
+        var retryBtn = document.getElementById('gateRetry');
+        if (retryBtn && retryBtn.parentNode) retryBtn.parentNode.hidden = true;
+        show('gateErr');
+        return;
+    }
+
+    var start = document.getElementById('gateStart');
+    if (start) start.addEventListener('click', function () { requestStart(start); });
+
+    var retry = document.getElementById('gateRetry');
+    if (retry) retry.addEventListener('click', function () { requestStart(retry); });
+
+    pollGate();
+    schedule(3000);
+}

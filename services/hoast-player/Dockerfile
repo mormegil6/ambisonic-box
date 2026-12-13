@@ -29,6 +29,8 @@ COPY services/hoast-player/vod-locations.conf /etc/nginx/vod-locations.conf.on
 COPY services/hoast-player/15-vod-enabled.sh  /docker-entrypoint.d/15-vod-enabled.sh
 
 COPY services/hoast-player/index.html /usr/share/nginx/html/index.html
+# the page's own scripts, loaded by index.html from /js/ (served like /dist/)
+COPY services/hoast-player/js/        /usr/share/nginx/html/js/
 COPY services/hoast-player/fonts/     /usr/share/nginx/html/fonts/
 # standalone capability check page (/check/): static, independent of the
 # player and the stream, so the multichannel-Opus question gets an answer

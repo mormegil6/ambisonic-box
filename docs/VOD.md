@@ -79,7 +79,7 @@ This is a player-side fix, not specific to this stack: it landed in the vendored
 
 ## Captions
 
-Each clip carries WebVTT subtitles beside its segments as `captions_<lang>.vtt`, declared per clip in the `CLIPS` table in [`services/hoast-player/index.html`](../services/hoast-player/index.html):
+Each clip carries WebVTT subtitles beside its segments as `captions_<lang>.vtt`, declared per clip in the `CLIPS` table in [`services/hoast-player/js/vod.js`](../services/hoast-player/js/vod.js):
 
 ```js
 captions: [

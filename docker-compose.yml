@@ -55,7 +55,7 @@ services:
       # and any client on the public :1935 port chooses the publish name, so
       # an interpolated name was an arbitrary-path write inside earshot.
       # Defaulted to the literal the player is hardcoded to
-      # (services/hoast-player/index.html), NOT to either key, so either
+      # (services/hoast-player/js/live.js), NOT to either key, so either
       # becomes a rotatable secret without moving the manifest URL. Validated
       # against [A-Za-z0-9_-]+ in the earshot entrypoint.
       - DASH_NAME=${DASH_NAME:-hoast_demo}

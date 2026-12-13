@@ -245,7 +245,7 @@ export const SCENARIOS = [
         runS: 20,
     },
     // The page delays the sound for a screen that shows the picture late
-    // (index.html, ?audioDelay=): every sample must be the stream's own,
+    // (js/player.js, ?audioDelay=): every sample must be the stream's own,
     // that far behind (or ahead of) the picture, across a start and two seeks.
     {
         name: 'audio-delay-later',

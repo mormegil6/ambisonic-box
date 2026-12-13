@@ -87,6 +87,9 @@ jobs:
       - name: a dead direct owner session cannot keep alive or end the owner latch after it
         run: python3 tests/telemetry/test_owner_session.py
 
+      - name: every way a guest session ends reaches the page as a code it translates
+        run: python3 tests/telemetry/test_end_codes.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 
@@ -387,6 +390,11 @@ jobs:
             exit 1
           fi
           echo "cache key $key matches the bundle"
+
+      - name: the page's own scripts carry the sha256 of their files as ?v=
+        # services/hoast-player/js/ is served the same way as /dist/, with no
+        # Cache-Control, so the same rule holds for each script the page loads
+        run: python3 tests/player-page/test_script_keys.py
 
       - name: the committed player bundle is a production build
         run: |

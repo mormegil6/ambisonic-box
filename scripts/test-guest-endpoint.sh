@@ -544,7 +544,7 @@ if wait_for "$label: mono guest live" 30 st_is live; then
     ep=$(curl -s "$TEL/api/live")
     reason=$(echo "$ep" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endpoint",{}).get("last_end_reason",""))')
     code=$(echo "$ep" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endpoint",{}).get("last_end_code") or "")')
-    # The player picks its sentence by the code (services/hoast-player/index.html,
+    # The player picks its sentence by the code (services/hoast-player/js/notices.js,
     # classify), so the code is the contract; the reason is checked only for its
     # invariant prefix, since its channel-count tail moves whenever the accepted
     # layouts change (it once said "16-channel" and broke this test).

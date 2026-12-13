@@ -49,7 +49,7 @@ for fn in ("source_stop", "telegram", "_resume_after_guest", "_refresh_pub_endpo
     setattr(tel, fn, lambda *a, **k: None)
 tel._gw_peer_role = lambda peer: "guest"     # the loopback test client is "the gateway"
 
-# The codes services/hoast-player/index.html's classify() has a sentence for.
+# The codes the player page's classify() (services/hoast-player/js/notices.js) has a sentence for.
 PAGE_CODES = {"grace_expired", "session_cap", "operator_kill", "owner_broadcast",
               "no_output", "projection", "audio_layout", "channels_unresolved"}
 
@@ -78,7 +78,7 @@ class TelemetryEndings(unittest.TestCase):
         self.assertIsNone(tel._end_code(None))
 
     def test_page_knows_every_code_it_gets_advice_for(self):
-        with open(os.path.join(REPO, "services/hoast-player/index.html"), encoding="utf-8") as f:
+        with open(os.path.join(REPO, "services/hoast-player/js/notices.js"), encoding="utf-8") as f:
             page = f.read()
         for code in PAGE_CODES:
             self.assertIn(f"code === '{code}'", page, code)

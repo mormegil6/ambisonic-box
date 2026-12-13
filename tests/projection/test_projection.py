@@ -169,9 +169,9 @@ class GatewayParsing(unittest.TestCase):
                              tel._projection_check(raw, field=True), raw)
 
     def test_the_player_page_agrees(self):
-        # services/hoast-player/index.html maps the same values to the
-        # player's own names and reads the same aliases
-        with open(os.path.join(REPO, "services/hoast-player/index.html"),
+        # the player page (services/hoast-player/js/player.js) maps the same
+        # values to the player's own names and reads the same aliases
+        with open(os.path.join(REPO, "services/hoast-player/js/player.js"),
                   encoding="utf-8") as f:
             page = f.read()
         block = re.search(r"var PROJECTIONS = \{(.*?)\n\s*\};", page, re.S).group(1)
