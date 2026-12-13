@@ -224,15 +224,24 @@ class MalformedRequest(unittest.TestCase):
                 got += chunk
         return got
 
+    def assert_400(self, got):
+        # Python 3.14 answers with a status line. Up to 3.13 (the telemetry
+        # image runs 3.13) a request it cannot read a version from is answered
+        # as HTTP/0.9: the error page alone, no status line or headers.
+        if got.startswith(b"HTTP/"):
+            self.assertRegex(got.split(b"\r\n", 1)[0], rb"^HTTP/1\.[01] 400 ")
+        else:
+            self.assertIn(b"Error code: 400", got)
+
     def test_a_bad_request_version_gets_400_and_no_traceback(self):
         got = self.raw(b"GET / FOO\r\n\r\n")
-        self.assertRegex(got.split(b"\r\n", 1)[0], rb"^HTTP/1\.[01] 400 ")
+        self.assert_400(got)
         self.assertEqual(HANDLER_ERRORS, [])
 
     def test_binary_garbage_gets_400_and_no_traceback(self):
         # the start of a TLS ClientHello sent to this plain-HTTP port
         got = self.raw(b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03 a b c\r\n\r\n")
-        self.assertRegex(got.split(b"\r\n", 1)[0], rb"^HTTP/1\.[01] 400 ")
+        self.assert_400(got)
         self.assertEqual(HANDLER_ERRORS, [])
 
 
