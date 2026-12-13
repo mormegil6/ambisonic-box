@@ -259,28 +259,32 @@ function requestStart(btn) {
 }
 
 function init() {
-    // The HOAST360 constructor starts the probe but sets opusSupport = true;
-    // the probe's result is assigned only in initialize(), so before that
-    // this check never fires. Acting on it here rather than inside
-    // initialize() is the intent: /api/start sits behind the gate, so a
-    // visitor who can never decode the stream would otherwise ask the
-    // server for a real encode and wait 45 s to find out.
-    if (!hoast360.opusSupport) {
-        var msg = document.getElementById('gateErrMsg');
-        if (msg) msg.textContent = 'This browser cannot play the stream. It needs 16-channel Opus over Media Source Extensions, which no browser on iOS or iPadOS provides; they all share WebKit, so switching browsers there will not help. Use Firefox or a Chromium-based browser on desktop or Android.';
-        // Nothing to retry: the limitation is the engine, not the stream.
-        var retryBtn = document.getElementById('gateRetry');
-        if (retryBtn && retryBtn.parentNode) retryBtn.parentNode.hidden = true;
-        show('gateErr');
-        return;
-    }
+    // Asked before Start (playabilityCheck in player.js): /api/start sits
+    // behind the gate, so a visitor whose browser can never play the stream
+    // would otherwise ask the server for a real encode and wait 45 s to find
+    // out. The buttons work at once, but a click waits for the answer.
+    var playable = playabilityCheck();
 
     var start = document.getElementById('gateStart');
-    if (start) start.addEventListener('click', function () { requestStart(start); });
+    if (start) start.addEventListener('click', function () {
+        playable.then(function (refused) { if (!refused) requestStart(start); });
+    });
 
     var retry = document.getElementById('gateRetry');
-    if (retry) retry.addEventListener('click', function () { requestStart(retry); });
+    if (retry) retry.addEventListener('click', function () {
+        playable.then(function (refused) { if (!refused) requestStart(retry); });
+    });
 
-    pollGate();
-    schedule(3000);
+    playable.then(function (refused) {
+        if (refused) {
+            var msg = document.getElementById('gateErrMsg');
+            if (msg) msg.textContent = cannotPlayMessage(refused, 'stream');
+            // Nothing to retry: the limitation is the browser, not the stream.
+            if (retry && retry.parentNode) retry.parentNode.hidden = true;
+            show('gateErr');
+            return;
+        }
+        pollGate();
+        schedule(3000);
+    });
 }

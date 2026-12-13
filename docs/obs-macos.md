@@ -89,7 +89,7 @@ The join downstream is strictly positional - track 1 becomes channels 1-4, track
 
 **First, on the box: the owner route has to exist before you can push to it.** In the stack folder run `./scripts/setup.sh` once, then `docker compose up -d`. That generates your own publish key and passphrase, enables the authenticated SRT route on UDP 8891, and prints the exact URL to paste below. It is safe to re-run and will not overwrite an existing `.env`.
 
-This is the route you want for your own broadcasts: every caller is authenticated by your key, which SRT uses as the connection's AES key, so anyone without it is refused at the handshake. The separate *guest* endpoint exists for letting **other** people push to your box, takes no password at all, and stays off unless you turn it on - see [the variant at the end of this section](#variant-the-keyless-guest-endpoint) if that is what you're after.
+This is the route you want for your own broadcasts: every caller is authenticated by your key: SRT derives from it the key that wraps the connection's encryption key, so anyone without it is refused at the handshake. The separate *guest* endpoint exists for letting **other** people push to your box, takes no password at all, and stays off unless you turn it on - see [the variant at the end of this section](#variant-the-keyless-guest-endpoint) if that is what you're after.
 
 ### Getting your passphrase
 
@@ -152,7 +152,7 @@ The URL above uses whatever address reaches your box. To stream from a different
 
 That is the whole thing: an address, a port, your key, and the stream goes. The URL has the same shape whether you reach the box over a LAN, a VPN or the open internet, so nothing about your OBS setup changes when you travel.
 
-**Why a key is enough.** SRT's passphrase is not a password checked after the request has been parsed - it is the AES key for the connection itself, so libsrt refuses the handshake before a single byte of your stream reaches the demuxer. An unauthenticated caller never gets as far as the parser. It is also less exposure than the guest endpoint on 8890, which takes no key at all.
+**Why a key is enough.** SRT's passphrase is not a password checked after the request has been parsed: the key that wraps the connection's encryption key is derived from it, so libsrt refuses the handshake before a single byte of your stream reaches the demuxer. One captured handshake lets anyone test guesses offline, so use a long random passphrase like the one `scripts/setup.sh` generates. An unauthenticated caller never gets as far as the parser. It is also less exposure than the guest endpoint on 8890, which takes no key at all.
 
 **What it costs, plainly.** The port becomes scannable, so libsrt's handshake is your pre-auth surface. `GUEST_MAX_TEMP_C` and `GUEST_MAX_MBPS` belong to the guest arbiter and do not apply to owner sessions, so nothing but you throttles a misconfigured encoder. And anyone who obtains the passphrase can broadcast on your box. Use the generated one rather than one you invented, and rotate it if a venue machine has ever held it.
 

@@ -71,6 +71,14 @@ fi
 # RTMP publish/relay log lines (which print the stream name); the token itself
 # never reaches the /auth access log: that location logs with the token-free
 # rtmpauth format and only when the publish is rejected.
+# The token goes in -rtmp_playpath rather than in the URL, because ffmpeg
+# prints the output URL whole when it cannot open it ("Error opening output
+# rtmp://...", at the warning level this runs at), which put the key in the
+# container log every time rtmp-ingest was down or refused the publish. The
+# playpath is the same string ffmpeg would cut from the URL (the part after
+# the application), so rtmp-ingest sees the same publish either way; ffmpeg
+# shows the playpath only at debug level.
 echo "[loop-source] streaming /content/demo.mp4 -> rtmp://rtmp-ingest:1935/owner/${DASH_NAME:-hoast_demo} (token auth)"
 exec ffmpeg -hide_banner -loglevel warning -re -stream_loop -1 -i /content/demo.mp4 \
-    -c copy -f flv "rtmp://rtmp-ingest:1935/owner/${DASH_NAME:-hoast_demo}?token=${LOOP_SOURCE_KEY}"
+    -c copy -f flv -rtmp_playpath "${DASH_NAME:-hoast_demo}?token=${LOOP_SOURCE_KEY}" \
+    "rtmp://rtmp-ingest:1935/owner/${DASH_NAME:-hoast_demo}"

@@ -34,13 +34,16 @@ updates:
       - dependencies
 
   # Base images move faster than anything else here, and Container Scanning
-  # only tells you a CVE exists - this is what proposes the bump.
+  # only tells you a CVE exists - this is what proposes the bump. earshot's
+  # Dockerfile is in the services/earshot/src submodule, a separate repository,
+  # so its base image has to be watched there.
   - package-ecosystem: docker
     directories:
       - /services/rtmp-ingest
       - /telemetry
       - /services/srt-gateway
       - /services/hoast-player
+      - /services/shaka
     schedule:
       interval: monthly
     commit-message:

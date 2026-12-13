@@ -8,11 +8,11 @@ tone k. This proves channel ORDER survived whatever chain produced the PCM,
 which is the property the whole exercise exists to protect.
 
 Usage: ffmpeg ... -f s16le - | check-tones.py <channels> [samplerate] [base] [step] [stagger_dB]
-With stagger_dB the level ramp is asserted too, relative to channel 0.
+With stagger_dB the level ramp is asserted too, relative to the median channel.
 Exit: 0 all channels carry their expected tone (and level), 1 a real fault,
       2 the input was not the tone ladder at all.
 """
-import sys, math, struct
+import sys, math, statistics, struct
 
 ch = int(sys.argv[1])
 sr = int(sys.argv[2]) if len(sys.argv) > 2 else 48000
@@ -20,7 +20,9 @@ base = int(sys.argv[3]) if len(sys.argv) > 3 else 200
 step = int(sys.argv[4]) if len(sys.argv) > 4 else 100
 # Optional 5th argument: dB per channel of an intended level stagger, so channel
 # k is expected k*stagger below channel 0. Omit it and levels are reported but
-# not asserted, which is how every caller behaved before 2026-08-10.
+# not asserted, which is how every caller behaved before 2026-08-10; since
+# 2026-12-13 all three harnesses (test-pipeline.sh, test-srt-ingest.sh,
+# test-obs-merge.sh) pass it.
 #
 # WHY IT EXISTS. Frequency alone catches a swap, a duplicate or a dropped
 # channel, because all three change WHICH tone lands WHERE. It cannot see a
@@ -31,14 +33,20 @@ step = int(sys.argv[4]) if len(sys.argv) > 4 else 100
 # REAPER fixture has always carried a 6 dB stagger and caught it; the synthetic
 # ladders generated every tone at one amplitude and did not.
 #
-# RELATIVE to channel 0 on purpose, never absolute dBFS: an overall gain change
-# anywhere in the chain is not the fault being hunted, and asserting absolute
-# levels would turn every encoder-setting change into a false failure.
+# RELATIVE on purpose, never absolute dBFS: an overall gain change anywhere in
+# the chain is not the fault being hunted, and asserting absolute levels would
+# turn every encoder-setting change into a false failure. The reference is the
+# MEDIAN channel, with the ramp taken out, not channel 0: measured against
+# channel 0, a gain fault on channel 0 itself shifted every expectation and
+# reported fifteen good channels as wrong.
 stagger = float(sys.argv[5]) if len(sys.argv) > 5 else 0.0
 # Measured through the real chain (16 tones, 2 dB apart, libopus mapping_family
-# 255 at 512k, decoded back): worst deviation 0.07 dB. 2 dB of tolerance is
-# about thirty times that, so this fails on a wiring fault and not on the codec.
-STAGGER_TOL_DB = 2.0
+# 255 at 512k, decoded back): worst deviation 0.07 dB. 0.5 dB is about seven
+# times that, so the codec stays well inside it, while a wrong coefficient of
+# 0.8 (1.9 dB) in a pan or join map is caught; the 2 dB used up to 2026-12-13
+# let exactly that through. Not yet measured through the AAC contribution leg
+# that the SRT and OBS-merge harnesses add before the Opus encode.
+STAGGER_TOL_DB = 0.5
 
 N = sr  # 1 s of audio: 1 Hz bins, far finer than the 100 Hz ladder spacing
 raw = sys.stdin.buffer.read(N * ch * 2)
@@ -122,24 +130,26 @@ if tonal < ch / 2:
 # not-a-ladder verdict above, so an unrelated input is never reported as a gain
 # fault - the same misdiagnosis this file already exists to prevent.
 if stagger and ok:
-    if 0 not in levels:
-        print("LEVEL CHECK SKIPPED: channel 0 was silent, so there is no reference")
+    # Each channel's level with the intended ramp taken out: all the same when
+    # every gain is right. Every channel is in `levels` here, because a silent
+    # one has already failed the check.
+    flat = {c: levels[c] + stagger * c for c in levels}
+    ref = statistics.median(flat.values())
+    worst = 0.0
+    for c in sorted(levels):
+        expected = ref - stagger * c
+        err = levels[c] - expected
+        if abs(err) > abs(worst):
+            worst = err
+        if abs(err) > STAGGER_TOL_DB:
+            print(f"  ch{c:02d} level {levels[c]:.1f} dBFS, expected {expected:.1f} "
+                  f"({stagger:g} dB/ch, from the median channel): off by {err:+.1f} dB")
+            ok = False
+    if ok:
+        print(f"  level ramp ok: {stagger:g} dB per channel held to {abs(worst):.2f} dB")
     else:
-        worst = 0.0
-        for c in sorted(levels):
-            expected = levels[0] - stagger * c
-            err = levels[c] - expected
-            if abs(err) > abs(worst):
-                worst = err
-            if abs(err) > STAGGER_TOL_DB:
-                print(f"  ch{c:02d} level {levels[c]:.1f} dBFS, expected {expected:.1f} "
-                      f"({stagger:g} dB/ch below ch00): off by {err:+.1f} dB")
-                ok = False
-        if ok:
-            print(f"  level ramp ok: {stagger:g} dB per channel held to {abs(worst):.2f} dB")
-        else:
-            print("LEVEL RAMP FAIL: tones are in the right channels at the WRONG levels, "
-                  "which is a per-channel gain fault rather than a mapping one")
+        print("LEVEL RAMP FAIL: tones are in the right channels at the WRONG levels, "
+              "which is a per-channel gain fault rather than a mapping one")
 
 print("TONE CHECK " + ("PASS" if ok else "FAIL"))
 sys.exit(0 if ok else 1)

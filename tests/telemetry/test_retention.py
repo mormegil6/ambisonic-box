@@ -125,5 +125,53 @@ class Alerts(unittest.TestCase):
         self.assertEqual(label, "guest 'k***e' from 198.51.100.x")
 
 
+class ViewersCsvMarkers(unittest.TestCase):
+    """viewers.csv is kept with no time limit, so every change to what column 2
+    counts is stamped in the file where it happened: 2026-08-07 (segments
+    only) and 2026-08-09 (served manifest polls count too)."""
+    OLD = "2026-08-06T10:00:00+02:00,3,50,1,PL:3"
+    MID = "2026-08-08T10:00:00+02:00,2,50,1,PL:2,0"
+    NEW = "2026-08-10T10:00:00+02:00,5,50,1,PL:5,1"
+
+    def write(self, lines):
+        tel.CSV.write_text("\n".join(lines) + "\n")
+
+    def lines(self):
+        return tel.CSV.read_text().splitlines()
+
+    def test_the_0809_marker_goes_above_the_first_row_under_its_rule(self):
+        self.write([self.OLD, "# " + tel.CSV_METHOD_MARK, "# old text", self.MID, self.NEW])
+        tel.csv_provenance_marker()
+        got = self.lines()
+        i = got.index("# " + tel.CSV_METHOD_MARK_0809)
+        self.assertEqual(got[i - 1], self.MID)
+        self.assertEqual(got[got.index(self.NEW) - 1][:2], "# ")
+        self.assertGreater(got.index(self.NEW), i)
+        tel.csv_provenance_marker()
+        self.assertEqual(self.lines(), got)          # idempotent
+
+    def test_never_above_the_0807_marker(self):
+        # a box that took both rules in one deploy: the 08-07 marker went in
+        # after rows already dated past 2026-08-09
+        self.write([self.OLD, self.NEW, "# " + tel.CSV_METHOD_MARK, "# old text", self.NEW])
+        tel.csv_provenance_marker()
+        got = self.lines()
+        self.assertGreater(got.index("# " + tel.CSV_METHOD_MARK_0809),
+                           got.index("# old text"))
+
+    def test_a_file_with_only_new_rows_is_not_stamped(self):
+        self.write([self.NEW, self.NEW])
+        tel.csv_provenance_marker()
+        self.assertEqual(self.lines(), [self.NEW, self.NEW])
+
+    def test_both_markers_on_a_file_that_had_neither(self):
+        self.write([self.OLD, self.NEW])
+        tel.csv_provenance_marker()
+        got = self.lines()
+        self.assertLess(got.index("# " + tel.CSV_METHOD_MARK),
+                        got.index("# " + tel.CSV_METHOD_MARK_0809))
+        self.assertEqual(sum(1 for l in got if not l.startswith("#")), 2)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

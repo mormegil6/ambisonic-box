@@ -1,4 +1,4 @@
-# Player page: its scripts' cache keys
+# Player page: its scripts' cache keys, and who it turns away
 
 The player page ([services/hoast-player/index.html](../../services/hoast-player/index.html)) loads its own code from [services/hoast-player/js/](../../services/hoast-player/js/), in the order [shared.js](../../services/hoast-player/js/shared.js) describes. nginx serves that folder with no Cache-Control, so a browser may keep an old copy of a script without asking. The `?v=` on each `<script src="/js/...">` is what makes it fetch a changed file: the first 8 hex digits of the file's sha256 (`shasum -a 256 services/hoast-player/js/live.js | cut -c1-8`, or `sha256sum` on Linux). This test fails when a key no longer matches its file.
 
@@ -13,3 +13,19 @@ It checks that:
 - the image's Dockerfile copies the folder to `/usr/share/nginx/html/js/`.
 
 The player bundle's own key (`/dist/hoast360.bundle.js?v=`, an md5) is checked by the player-key job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml), which runs this test too.
+
+## Which browsers the page turns away
+
+Before Start, the page asks whether this browser can play the stream at all, so a visitor who never could is told at once instead of after the server has spent 45 s starting it. The answer comes from the player's own Opus decode probe, and the rule is the one the player applies: a failed probe is a dead end in Chromium (unless `?wasmaudio`) and with `?legacyaudio`; every other browser, Safari on macOS and iOS included, plays the sound through the player's WASM Opus decoder.
+
+```bash
+python3 tests/player-page/test_playability.py
+```
+
+It checks that:
+
+- the rule (`cannotPlayHere` in [player.js](../../services/hoast-player/js/player.js), run in node) gives the expected answer for Chrome, Edge, Safari, Chrome on iOS and Firefox, with and without `?wasmaudio` and `?legacyaudio`;
+- live.js and vod.js do not read `hoast360.opusSupport`, which stays true until the player is initialised and so never turned anyone away;
+- the player library still decides the audio route with the conditions the rule mirrors (skipped when the `hoast360` submodule is not checked out).
+
+The player-key job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) runs it with the submodule checked out.

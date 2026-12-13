@@ -338,8 +338,8 @@ def check_host_rmem():
         f"the {LIBSRT_UDP_RCVBUF} bytes libsrt asks for on the SRT socket. The "
         f"kernel trims the request to rmem_max (socket(7)), so at high bitrates "
         f"the socket overflows (RcvbufErrors on the Udp: lines of this "
-        f"container's /proc/net/snmp) and a guest session ends as if its "
-        f"audio layout were wrong. Fix it on the host, then restart this "
+        f"container's /proc/net/snmp) and a guest session stalls with no "
+        f"playable output. Fix it on the host, then restart this "
         f"container: echo 'net.core.rmem_max="
         f"{RMEM_MAX_RECOMMENDED}' | sudo tee /etc/sysctl.d/99-ambi-box-srt-rmem.conf "
         f"&& sudo sysctl --system  (docs/DEPLOYMENT.md, SRT receive buffer)")

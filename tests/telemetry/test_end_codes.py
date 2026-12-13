@@ -183,5 +183,39 @@ class GatewayRefusals(unittest.TestCase):
         self.assertNotIn("tracks", q)
 
 
+class StallCause(unittest.TestCase):
+    """The stall guard names the SRT receive buffer only when the gateway's
+    RcvbufErrors counter grew during the session, the audio layout only when
+    it did not, and neither when the counter could not be read."""
+    SNMP = ("Ip: Forwarding DefaultTTL\nIp: 1 64\n"
+            "Udp: InDatagrams NoPorts InErrors OutDatagrams RcvbufErrors SndbufErrors InCsumErrors IgnoredMulti MemErrors\n"
+            "Udp: 9000 0 412 300 412 0 0 0 0\n"
+            "UdpLite: InDatagrams NoPorts InErrors OutDatagrams RcvbufErrors SndbufErrors InCsumErrors IgnoredMulti MemErrors\n"
+            "UdpLite: 0 0 0 0 0 0 0 0 0\n")
+
+    def test_the_counter_is_read_from_the_udp_lines(self):
+        self.assertEqual(tel.udp_rcvbuf_errors(self.SNMP), 412)
+        self.assertIsNone(tel.udp_rcvbuf_errors(""))
+        self.assertIsNone(tel.udp_rcvbuf_errors("Udp: InDatagrams\nUdp: 5\n"))
+
+    def test_a_grown_counter_names_the_receive_buffer(self):
+        detail, cause = tel.stall_cause(10, 412)
+        self.assertIn("receive buffer", detail)
+        self.assertIn("402 datagrams", cause)
+        self.assertIn("rmem_max", cause)
+        self.assertEqual(tel._end_code(f"{tel.NO_OUTPUT_PREFIX} ({detail})"), "no_output")
+
+    def test_a_still_counter_names_the_layout(self):
+        detail, cause = tel.stall_cause(412, 412)
+        self.assertIn("4 or 16 channels", detail)
+        self.assertNotIn("rmem", cause)
+
+    def test_an_unread_counter_names_both(self):
+        for before, after in ((None, 5), (5, None), (None, None)):
+            detail, cause = tel.stall_cause(before, after)
+            self.assertIn("audio layout", cause)
+            self.assertIn("DEPLOYMENT.md", cause)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

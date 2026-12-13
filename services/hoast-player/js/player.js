@@ -9,6 +9,42 @@ var hoast360 = new HOAST360();
 // made the player as tall as it is wide.
 hoast360.videoPlayer.aspectRatio('2:1');
 
+// Whether this browser can play the stream at all, asked before Start so a
+// visitor who never could is told at once instead of after a 45 s server
+// start. The HOAST360 constructor starts a real decode probe
+// (hoast360._opusProbe) but copies its answer to hoast360.opusSupport only
+// inside initialize(), so the page waits for the probe itself. A failed
+// probe is a dead end only where initialize() also gives up: in Chromium
+// (which plays the audio with its own decoder unless ?wasmaudio) and with
+// ?legacyaudio. Every other browser, Safari on macOS and iOS included, plays
+// the sound through the player's WASM Opus decoder and never needs the
+// platform's. cannotPlayHere is that rule, on its own so a test can run it
+// (tests/player-page/test_playability.py).
+function cannotPlayHere(probe, userAgent, search) {
+    if (!probe || probe.ok) return false;
+    var qp = new URLSearchParams(search);
+    if (qp.has('legacyaudio')) return true;
+    return /Chrome\//.test(userAgent) && !qp.has('wasmaudio');
+}
+// Resolves to null when the stream can play here, or to the probe's answer
+// ({ ok, stereo, diagnosis }) when it cannot.
+function playabilityCheck() {
+    var p = hoast360._opusProbe;
+    if (!p || typeof p.then !== 'function') return Promise.resolve(null);
+    return p.then(function (r) {
+        return cannotPlayHere(r, navigator.userAgent, location.search) ? r : null;
+    }, function () { return null; });
+}
+// What to tell a visitor playabilityCheck() turned away. `what` is 'stream'
+// or 'clip'.
+function cannotPlayMessage(probe, what) {
+    if (probe && probe.diagnosis === 'multichannel-only-failure')
+        return 'This browser decodes stereo Opus audio but not the multichannel Opus the ' + what
+            + ' carries. Updating the browser fixes this; Firefox and Safari also play it.';
+    return 'This browser cannot decode the Opus audio the ' + what
+        + ' carries. Use a current Firefox, Chrome, Edge or Safari.';
+}
+
 // ?audioDelay=<ms> delays the sound against the picture (negative:
 // earlier), at most 250 ms either way. It is in no menu: it is for
 // measuring a screen (the photodiode rig) and for the operator trying

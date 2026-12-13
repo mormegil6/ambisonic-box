@@ -1019,11 +1019,12 @@ _reportcsv_lock = threading.Lock()
 REPORT_IP_MAX = 3            # accepted reports per reporter IP...
 REPORT_IP_WINDOW_S = 1800    # ...per this window
 REPORT_COOLDOWN_S = 900      # one alert per session per this window
-# A stalled guest transcode (wrong audio layout, most likely stereo/mono
-# OBS) is ended automatically this long after the handover if no playable
-# segment has appeared. Deliberately NO publish cooldown afterwards: the
-# commonest cause is an innocent misconfiguration the pusher should be able
-# to fix and retry immediately.
+# A stalled guest transcode (a wrong audio layout, most likely stereo or mono
+# OBS, or at high SRT bitrates a host receive buffer too small) is ended
+# automatically this long after the handover if no playable segment has
+# appeared. Deliberately NO publish cooldown afterwards: the commonest cause
+# is an innocent misconfiguration the pusher should be able to fix and retry
+# immediately.
 GUEST_STALL_S = 45
 
 # --- resource guard: a guest must not be able to cook the host --------------
@@ -2705,8 +2706,8 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     exists for ONE reason: RTMP carries the owner key in cleartext, so a
     publish that crossed a network has spent the key in front of every hop on
     the way, and the operator should rotate it afterwards. SRT never does -
-    its passphrase is libsrt's AES key and stays on the machine - so an SRT
-    session must not raise this. Neither must the SRT gateway's own republish
+    libsrt derives the connection's key from the passphrase and never sends
+    the passphrase itself - so an SRT session must not raise this. Neither must the SRT gateway's own republish
     under SRT_DIRECT=0, which does use RTMP with the token but only over the
     docker network, hence the internal-address check rather than a flag.
     Three cases:
@@ -3217,30 +3218,88 @@ def _bans_lists():
     return {"active": active, "history": history}
 
 
+def udp_rcvbuf_errors(snmp):
+    """RcvbufErrors from the Udp: lines of a /proc/net/snmp text, or None.
+    The file gives each protocol two lines, names then values, in the same
+    order."""
+    rows = [l.split() for l in (snmp or "").splitlines() if l.startswith("Udp:")]
+    if len(rows) < 2 or "RcvbufErrors" not in rows[0]:
+        return None
+    i = rows[0].index("RcvbufErrors")
+    try:
+        return int(rows[1][i])
+    except (IndexError, ValueError):
+        return None
+
+
+def gateway_rcvbuf_errors():
+    """The guest SRT gateway's count of UDP datagrams the kernel dropped
+    because the socket's receive buffer was full, or None when it cannot be
+    read (no gateway running, docker not answering). The counter belongs to
+    the container's network namespace, so it is read inside the container;
+    docs/DEPLOYMENT.md (SRT receive buffer) describes the same read by hand."""
+    c = container_named(docker_ps(), "srt-gateway")
+    if not c:
+        return None
+    return udp_rcvbuf_errors(sh(f"docker exec {c} cat /proc/net/snmp", t=8))
+
+
+def stall_cause(before, after):
+    """(reason detail, log and alert text) for a stalled guest session, from
+    the gateway's RcvbufErrors at the start of the session and now. A stall
+    has two known causes: a layout the chain cannot carry (stereo or mono,
+    where 4 or 16 channels are required), and at high SRT bitrates a host
+    whose net.core.rmem_max is too small, so the gateway's UDP socket
+    overflows. Only the counter tells them apart; without it neither is
+    named as the cause."""
+    if before is not None and after is not None and after > before:
+        return ("the server's SRT receive buffer overflowed",
+                f"the SRT gateway's UDP receive buffer overflowed ({after - before} "
+                "datagrams dropped): raise net.core.rmem_max on the host, "
+                "docs/DEPLOYMENT.md, SRT receive buffer")
+    if before is not None and after is not None:
+        return ("ambisonic audio required: 4 or 16 channels",
+                "the SRT gateway dropped no datagrams, so most likely an audio "
+                "layout the chain cannot carry (4 or 16 channels required)")
+    return ("ambisonic audio required: 4 or 16 channels",
+            "an audio layout the chain cannot carry, or at high SRT bitrates a "
+            "host receive buffer too small (docs/DEPLOYMENT.md, SRT receive buffer)")
+
+
 def _guest_stall_arm():
     """One-shot check GUEST_STALL_S after a session goes live: if no playable
-    segment has appeared, the transcoder is stalled (in practice: the pusher
-    sent a layout the chain cannot carry - stereo or mono, where an ambisonic
-    4 or 16 channels is required) and the session would
+    segment has appeared, the transcoder is stalled and the session would
     otherwise squat the slot for the full cap with nothing playing. End it and
     surface the reason (drill finding: the commonest real failure was also the
-    most confusing, because OBS reports a successful connection)."""
+    most confusing, because OBS reports a successful connection). The cause is
+    named by stall_cause, from the gateway's receive buffer counter read now
+    and again at the check; both reads run on their own threads, because a
+    docker exec must not delay the publish callback."""
     if _stall_timer[0]:
         _stall_timer[0].cancel()
+    before = [None]
+    def baseline():
+        before[0] = gateway_rcvbuf_errors()
+    threading.Thread(target=baseline, daemon=True).start()
+    def stalled():
+        with _guest_lock:
+            if _guest["state"] != "live":
+                return False
+            age = segment_age()
+            return age is None or age >= SEG_STALE_S
     def check():
+        if not stalled():
+            return              # segments flowing; healthy session
+        detail, cause = stall_cause(before[0], gateway_rcvbuf_errors())
         with _guest_lock:
             if _guest["state"] != "live":
                 return
-            age = segment_age()
-            if age is not None and age < SEG_STALE_S:
-                return              # segments flowing; healthy session
-            _guest["terminating"] = NO_OUTPUT_PREFIX + " (ambisonic audio required: 4 or 16 channels)"
+            _guest["terminating"] = f"{NO_OUTPUT_PREFIX} ({detail})"
             _guest["kill"] = True   # dropped at the next update ping
             _guest_save()
-        print("guest transcode stalled; ending the session "
-              "(wrong audio layout is the usual cause)", flush=True)
+        print(f"guest transcode stalled; ending the session ({cause})", flush=True)
         telegram(f"guest stream '{mask_name(_guest.get('name'))}' ended automatically: "
-                 "no playable output (wrong audio layout?)")
+                 f"no playable output ({cause})")
     t = threading.Timer(GUEST_STALL_S, check)
     t.daemon = True
     t.start()
@@ -3908,56 +3967,116 @@ def evaluate_alerts(s):
     return active
 
 CSV_METHOD_MARK = "methodology-change-2026-08-07-viewers-require-segments"
+CSV_METHOD_MARK_0809 = "methodology-change-2026-08-09-viewers-count-served-manifest-polls"
+# When the 2026-08-09 rule was committed (8ce8c83a8). A deployment picked it up
+# at its next deploy, so rows from a little after this time may still follow
+# the 2026-08-07 rule; the marker says so.
+CSV_RULE_0809 = datetime.fromisoformat("2026-08-09T06:52:14+02:00")
+
+
+def _csv_row_time(line):
+    """The timestamp of a viewers.csv data row, or None for a marker or a row
+    whose first field does not parse."""
+    if not line or line.lstrip().startswith("#"):
+        return None
+    try:
+        t = datetime.fromisoformat(line.split(",", 1)[0])
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.astimezone()
 
 
 def csv_provenance_marker():
-    """Write a one-off marker row where the meaning of column 2 changed.
+    """Write a marker row where the meaning of column 2 changed, once per change.
 
-    viewers.csv is kept indefinitely as anonymised statistics and may end up
-    cited, so a silent redefinition of a column is the dangerous kind of
-    change: rows either side look identical and average together happily.
-    This is the same trap as the Phase 5 segment-duration table measured
-    through a player that no longer exists - the numbers are not wrong, they
-    just answer a question nobody can reconstruct later.
+    viewers.csv is kept indefinitely as statistics and may end up cited, so a
+    silent redefinition of a column is the dangerous kind of change: rows
+    either side look identical and average together happily. This is the same
+    trap as the Phase 5 segment-duration table measured through a player that
+    no longer exists - the numbers are not wrong, they just answer a question
+    nobody can reconstruct later.
 
-    Idempotent: keyed on the marker string, so restarts do not stack copies.
+    Column 2 changed twice. 2026-08-07: only clients fetching media segments
+    count. 2026-08-09: served manifest polls count again, because the edge
+    cache now answers segment requests and they no longer reach the log (see
+    viewers()). Both markers are idempotent, keyed on their strings, so
+    restarts do not stack copies.
     """
     try:
         if not CSV.exists():
             return
         body = CSV.read_text()
-        if CSV_METHOD_MARK in body:
-            return
-        # Only a file that actually CONTAINS pre-change rows may be stamped.
-        # Without this test a fresh deployment gets marked on its SECOND boot:
-        # first boot has no file so nothing is written, by the second the file
-        # exists full of new-format rows, and the marker would then assert a
-        # methodology change that never happened to them. A provenance line
-        # that can be wrong is worse than none, because it is trusted.
-        # Old rows are the 5-field ones; the new writer emits 6.
-        old = any(len(l.split(",")) == 5
-                  for l in body.splitlines()
-                  if l and not l.lstrip().startswith("#"))
-        if not old:
-            return
-        with open(CSV, "a") as f:
-            f.write(
-                f"# {CSV_METHOD_MARK}\n"
-                "# ABOVE this line column 2 counted any client requesting any\n"
-                "# /dash/ path, manifest polls included. An idle browser tab or a\n"
-                "# headless client therefore counted as audience for as long as it\n"
-                "# stayed open (measured 2026-08-07: one VPS client held a viewer\n"
-                "# slot for 5.5 h on 15 s of actual playback).\n"
-                "# BELOW this line column 2 counts only clients fetching\n"
-                "# chunk-stream media segments, i.e. actually playing.\n"
-                "# The two populations are NOT comparable. Do not average across\n"
-                "# this line without saying which side a figure came from.\n"
-                "# Column 6 also starts below: renderer starts, a rolling 24 h\n"
-                "# gauge of clients whose binaural decode chain initialised. It is\n"
-                "# a gauge, not an instantaneous count - do not plot it beside\n"
-                "# column 2 on one axis.\n")
+        _csv_mark_0807(body)
+        _csv_mark_0809(CSV.read_text())
     except Exception:
         pass          # provenance is important, but not worth refusing to boot
+
+
+def _csv_mark_0807(body):
+    if CSV_METHOD_MARK in body:
+        return
+    # Only a file that actually CONTAINS pre-change rows may be stamped.
+    # Without this test a fresh deployment gets marked on its SECOND boot:
+    # first boot has no file so nothing is written, by the second the file
+    # exists full of new-format rows, and the marker would then assert a
+    # methodology change that never happened to them. A provenance line
+    # that can be wrong is worse than none, because it is trusted.
+    # Old rows are the 5-field ones; the new writer emits 6.
+    old = any(len(l.split(",")) == 5
+              for l in body.splitlines()
+              if l and not l.lstrip().startswith("#"))
+    if not old:
+        return
+    with open(CSV, "a") as f:
+        f.write(
+            f"# {CSV_METHOD_MARK}\n"
+            "# ABOVE this line column 2 counted any client requesting any\n"
+            "# /dash/ path, manifest polls included. An idle browser tab or a\n"
+            "# headless client therefore counted as audience for as long as it\n"
+            "# stayed open (measured 2026-08-07: one VPS client held a viewer\n"
+            "# slot for 5.5 h on 15 s of actual playback).\n"
+            "# BELOW this line, and up to the 2026-08-09 marker, column 2\n"
+            "# counts only clients fetching chunk-stream media segments, i.e.\n"
+            "# actually playing.\n"
+            "# The two populations are NOT comparable. Do not average across\n"
+            "# this line without saying which side a figure came from.\n"
+            "# Column 6 also starts below: renderer starts, a rolling 24 h\n"
+            "# gauge of clients whose binaural decode chain initialised. It is\n"
+            "# a gauge, not an instantaneous count - do not plot it beside\n"
+            "# column 2 on one axis.\n")
+
+
+def _csv_mark_0809(body):
+    """Insert the 2026-08-09 marker above the first row written under that
+    rule, and never above the 2026-08-07 marker. Only a file holding rows from
+    before the change is stamped, for the same reason as the 08-07 marker."""
+    if CSV_METHOD_MARK_0809 in body:
+        return
+    lines = body.splitlines()
+    times = [_csv_row_time(l) for l in lines]
+    if not any(t is not None and t < CSV_RULE_0809 for t in times):
+        return
+    at = next((i for i, t in enumerate(times) if t is not None and t >= CSV_RULE_0809),
+              len(lines))
+    after_0807 = next((i + 1 for i, l in enumerate(lines) if CSV_METHOD_MARK in l), 0)
+    at = max(at, after_0807)
+    # past the 08-07 marker's own comment block
+    while at < len(lines) and lines[at].lstrip().startswith("#") and after_0807:
+        at += 1
+    mark = [
+        f"# {CSV_METHOD_MARK_0809}",
+        "# BELOW this line column 2 counts a client as watching when it",
+        "# fetched a media segment OR was served the manifest (a 200, 206 or",
+        "# 304). From 2026-08-09 the edge cache answers segment requests, so",
+        "# they no longer reach this log and a segments-only count fell to",
+        "# about one viewer per cache location. A paused player keeps polling",
+        "# the manifest, so a parked tab now counts for as long as it stays",
+        "# open. The rule was committed 2026-08-09 06:52 +02:00 and took",
+        "# effect at the deploy that followed, so the first rows below may",
+        "# still follow the 2026-08-07 rule. Do not average across this line",
+        "# without saying which side a figure came from.",
+    ]
+    _atomic_write(CSV, "\n".join(lines[:at] + mark + lines[at:]) + "\n")
 
 
 def history():
@@ -4143,6 +4262,73 @@ def _same_origin(origin, host):
     return norm(u.netloc) == norm(host)
 
 
+# The Host names the dashboard answers its POSTs and data files under, against
+# DNS rebinding: a page on attacker.example can point its own name at
+# 127.0.0.1 or a tailnet address, and its requests then reach this port as
+# same-origin, which the Origin and Fetch Metadata checks below cannot tell
+# apart from the dashboard's own. The browser still sends Host: attacker.example,
+# so refusing any Host outside a fixed list of the names this port is really
+# reached by closes it. Loopback names and the compose
+# service name always; the addresses the port is published on, read from this
+# container's own port bindings at start (serve); and TEL_ALLOWED_HOSTS from
+# .env, comma-separated, for a name the bind cannot tell us (a MagicDNS name,
+# a reverse proxy). `*` there turns the check off. Ports are ignored, so an SSH
+# tunnel to another local port still works.
+DASH_HOSTS = {"localhost", "127.0.0.1", "::1", "telemetry"} | {
+    h.strip().strip("[]").lower()
+    for h in os.environ.get("TEL_ALLOWED_HOSTS", "").split(",") if h.strip()}
+# The name the Telegram alerts link to (TEL_DASH_URL, else TEL_HOST) is by
+# definition one the dashboard is opened by, so it is allowed without being
+# listed twice.
+# Both hosts write it without a scheme (100.113.245.44:8090, a MagicDNS
+# name:8090), which urlsplit would read as a scheme, so it is parsed as a
+# network location unless it carries one.
+def _dash_url_host(u):
+    u = u.strip()
+    return urllib.parse.urlsplit(u if "://" in u else "//" + u).hostname if u else None
+
+
+DASH_HOSTS |= {h.lower() for h in (
+    _dash_url_host(os.environ.get("TEL_DASH_URL", "")),
+    os.environ.get("TEL_HOST", "").strip().strip("[]")) if h}
+
+# The two POSTs the public player proxies here with the viewer's own Host
+# (services/hoast-player/nginx.conf). They are public by design, so a rebound
+# name reaching them directly gains nothing the player page does not offer.
+PUBLIC_POSTS = ("/api/start", "/api/guest/report")
+
+
+def _bind_hosts():
+    """The host addresses this container's dashboard port is published on,
+    from its own HostConfig.PortBindings; empty when docker cannot answer or
+    the port is bound to all interfaces, which names no address."""
+    out = sh(f"docker inspect {socket.gethostname()} "
+             "--format '{{json .HostConfig.PortBindings}}'")
+    try:
+        binds = json.loads(out or "{}") or {}
+    except ValueError:
+        return set()
+    hosts = set()
+    for b in binds.get(f"{PORT}/tcp") or []:
+        ip = (b.get("HostIp") or "").strip("[]").lower()
+        if ip and ip not in ("0.0.0.0", "::"):
+            hosts.add(ip)
+    return hosts
+
+
+def _host_allowed(host):
+    """Whether a Host header names this dashboard (DASH_HOSTS). A request
+    with no Host at all passes: every browser sends one, so its absence marks
+    a script, which DNS rebinding cannot make."""
+    if "*" in DASH_HOSTS or host is None:
+        return True
+    try:
+        name = urllib.parse.urlsplit("//" + host.strip()).hostname
+    except ValueError:
+        return False
+    return bool(name) and name in DASH_HOSTS
+
+
 # The POST routes that scripts call with neither Sec-Fetch-Site nor Origin:
 # the guest suites in scripts/ end, ban and unban a session and file reports
 # with curl or urllib. No script, workflow or gateway POSTs any other route;
@@ -4205,6 +4391,9 @@ def dashboard_handler():
             # follows them out of its directory (http.server, "Security
             # considerations"), so a link in DATA pointing elsewhere is
             # refused, not followed. HEAD comes through here too.
+            if not _host_allowed(self.headers.get("Host")):
+                self.send_error(403, "Unknown host")
+                return None
             root = os.path.realpath(str(DATA))
             want = os.path.realpath(self.translate_path(self.path))
             if want != root and want not in {os.path.join(root, f) for f in DASH_FILES}:
@@ -4391,7 +4580,9 @@ def dashboard_handler():
             # browser marks as coming from another site, and outside the
             # script routes in BARE_POSTS the ones that carry no mark at all;
             # see _cross_site_refusal for the rule and its sources.
-            why = _cross_site_refusal(self.headers, bare_ok=p in BARE_POSTS)
+            why = (None if p in PUBLIC_POSTS or _host_allowed(self.headers.get("Host"))
+                   else "unknown Host")
+            why = why or _cross_site_refusal(self.headers, bare_ok=p in BARE_POSTS)
             if why:
                 print(f"refused POST {p} ({why})", flush=True)
                 return self._json(403, {"ok": False, "error": "cross-site request refused"})
@@ -4437,6 +4628,9 @@ def dashboard_handler():
 
 def serve():
     DATA.mkdir(parents=True, exist_ok=True)
+    DASH_HOSTS.update(_bind_hosts())
+    print(f"dashboard answers POSTs and data files for Host: {', '.join(sorted(DASH_HOSTS))}",
+          flush=True)
     H = dashboard_handler()
 
     # daemon_threads: a handler thread must never hold the process open at

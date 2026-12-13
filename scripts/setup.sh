@@ -4,8 +4,9 @@
 # WHY OWNER IS THE DEFAULT. If you are setting this box up, you are its owner,
 # and the stream you want to push is your own. The owner route is built for
 # exactly that: it authenticates you with a key, and that key is a real gate
-# (SRT uses it as the connection's AES key, so a caller without it is refused
-# at the handshake). The guest endpoint answers a different question - "let SOMEBODY ELSE
+# (SRT derives from it the key that wraps the connection's encryption key, so
+# a caller without it is refused at the handshake; the long random passphrase
+# is what makes it strong). The guest endpoint answers a different question - "let SOMEBODY ELSE
 # push to my box" - and because it takes no key at all it stays off until you
 # deliberately turn it on. Setting up your own box should not require opening an
 # endpoint for strangers, which is what pointing the OBS guides at the guest
@@ -308,8 +309,11 @@ YAML
       # case, not the common one, so this is not loopback.
       #
       # What actually gates this port is the passphrase, and it is a real gate:
-      # SRT uses it as the connection's AES key, so libsrt refuses the
-      # handshake before a byte is parsed. setup.sh generated a 192-bit one.
+      # SRT derives from it (PBKDF2) the key that wraps the connection's
+      # encryption key, so libsrt refuses the handshake before any of the
+      # stream is read. One captured handshake lets anyone test guesses
+      # offline, so the strength is the passphrase's own: setup.sh generated
+      # a 192-bit one.
       # Of the three contribution ports this is the best protected - 8890
       # admits guests with no key at all once GUEST_ENABLED=1.
       #
@@ -454,6 +458,24 @@ for name, svc in (c.get('services') or {}).items():
     fi
 fi
 
+# The SRT gateway's UDP receive buffer. libsrt asks for 12288000 bytes and
+# Linux trims the request to net.core.rmem_max without an error, so on a stock
+# host (212992 bytes on Ubuntu 22.04) high-bitrate SRT sessions drop datagrams
+# and die. Checked, never changed: it is a host setting and needs sudo. Only
+# where this machine is the Docker host's kernel (Linux); under Docker Desktop
+# the value that counts is inside its VM, and the gateway warns about it at start.
+rmem=$(cat /proc/sys/net/core/rmem_max 2>/dev/null || true)
+case "${rmem:-}" in
+    ''|*[!0-9]*) ;;
+    *)
+        if [ "$rmem" -lt 12288000 ]; then
+            warn ""
+            warn "net.core.rmem_max is $rmem bytes, too small for SRT at high bitrates"
+            warn "(docs/DEPLOYMENT.md, SRT receive buffer). To raise it for good:"
+            warn "  echo 'net.core.rmem_max=67108864' | sudo tee /etc/sysctl.d/99-ambi-box-srt-rmem.conf && sudo sysctl --system"
+        fi ;;
+esac
+
 # ---------------------------------------------------------------------------
 # 4. what to do next
 # ---------------------------------------------------------------------------
@@ -480,8 +502,9 @@ say "from outside: forward UDP $OWNER_PORT to this host and use your public"
 say "address. Either way the URL is otherwise identical."
 say ""
 say "That passphrase is in $ENV_FILE, which is gitignored. It is what gates the"
-say "port - SRT uses it as the connection's AES key, so a caller without it is"
-say "refused at the handshake. To narrow the bind instead, see $OVR_FILE."
+say "port: SRT derives from it the key that wraps the connection's encryption"
+say "key, so a caller without it is refused at the handshake, and a long random"
+say "passphrase like this one is what makes that strong. To narrow the bind instead, see $OVR_FILE."
 say ""
 say "Letting OTHER people push to this box is a separate, keyless route that is"
 say "off by default: set GUEST_ENABLED=1 in $ENV_FILE. Read the trade-offs first"

@@ -99,7 +99,12 @@ echo "[2/6] synthesising the OBS-shaped SRT payload (H.264 + 4x 4.0 AAC tone lad
 rm -rf "$WORK" && mkdir -p "$WORK"
 IN=()
 for i in $(seq 0 15); do
-    IN+=(-f lavfi -i "sine=frequency=$((100 + i * 100)):sample_rate=48000:duration=20")
+    # 2 dB quieter per channel, as in test-pipeline.sh: frequency proves which
+    # channel a tone landed in, the ramp that it arrived at the right level,
+    # which is the one fault a wrong coefficient in the gateway's 16-entry
+    # join map produces and frequency cannot see. check-tones.py is told the
+    # 2 dB below.
+    IN+=(-f lavfi -i "sine=frequency=$((100 + i * 100)):sample_rate=48000:duration=20,volume=-$((i * 2))dB")
 done
 FC=""
 MAPS=()
@@ -321,13 +326,13 @@ fi
 # fault; collapsing both into one message is how CI came to report a channel
 # mapping bug on 2026-08-10 for a session that was fine. Honour the distinction.
 set +e
-python3 scripts/check-tones.py 16 48000 100 100 < "$WORK/dash.pcm"
+python3 scripts/check-tones.py 16 48000 100 100 2 < "$WORK/dash.pcm"
 TONE_RC=$?
 set -e
 case "$TONE_RC" in
     0) ;;
     2) fail "decoded the WRONG STREAM, not a channel-order fault: the audio checked was not this session's tone ladder. output/ is shared with the demo loop, so the segment selection above picked the wrong chunks" ;;
-    *) fail "channel order did not survive the SRT path (DASH Opus output)" ;;
+    *) fail "channel order or per-channel level did not survive the SRT path (DASH Opus output)" ;;
 esac
 
 echo "[5/6] second concurrent caller must be rejected at the handshake"

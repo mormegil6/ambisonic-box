@@ -41,7 +41,11 @@ TEST_STREAM=pipeline-test
 PUSH_CONTAINER=ambi-box-pipeline-test-push
 PUSH_SECONDS=30
 HEALTHY_DEADLINE=120     # first `up` may also build images; polling starts after up returns
-FIRST_SEGMENT_DEADLINE=20   # expectation is <15 s from push start
+# Seconds from push start to the first manifest and chunk before the test
+# fails. The first segment came after 5 s when the script was written
+# (2026-07-02, Docker Desktop on arm64); 20 leaves room for a slow CI runner,
+# and the PASS line prints the time actually taken.
+FIRST_SEGMENT_DEADLINE=20
 STOP_PUBLISH_DEADLINE=20
 MIN_CHUNKS=5             # >=10 s of content at 2 s segments
 OUTPUT_DIR=./output
@@ -522,19 +526,38 @@ if [ -f content/demo.mp4 ] && [ "$VIDEO_CODEC" != "vp09" ]; then
                  | grep -oE '\-seg_duration[[:space:]]+[0-9.]+' | awk '{print $2}' | head -1)
     seg_target=${seg_target:-2}
     # ffprobe is not in the earshot image; ffmpeg's showinfo gives the same thing.
+    # Key frames (select's `key`, ffprobe's key_frame=1), not every I picture:
+    # an open-GOP H.264 master carries non-IDR I frames that are no place to
+    # start a segment, and counting them would read the GOP shorter than it is.
     # Take the LARGEST gap in the window: a duplicate keyframe at t=0 or an extra
     # one at a scene cut can only make a gap smaller, never larger than the GOP.
-    gop=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg ambi-box-earshot:local \
-               -hide_banner -v info -t 40 -i /c/demo.mp4 \
-               -vf "select=eq(pict_type\,I),showinfo" -an -f null - 2>&1 \
-             | grep -oE 'pts_time:[0-9.]+' | cut -d: -f2 \
-             | awk 'NR>1{d=$1-p; if(d>m) m=d} {p=$1} END{printf "%.3f", m+0}'; } || true )
+    probe=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg ambi-box-earshot:local \
+                 -hide_banner -v info -t 40 -i /c/demo.mp4 \
+                 -vf "select=eq(key\,1),showinfo" -an -f null - 2>&1; } || true )
+    gop=$(printf '%s\n' "$probe" | grep -oE 'pts_time:[0-9.]+' | cut -d: -f2 \
+          | awk 'NR>1{d=$1-p; if(d>m) m=d} {p=$1} END{printf "%.3f", m+0}')
+    # the frame rate, for "within one frame" below; ffmpeg prints it with the
+    # input's stream line
+    fps=$(printf '%s\n' "$probe" | grep -oE '[0-9.]+ fps' | head -1 | awk '{print $1}')
+    fps=${fps:-30}
     if [ -n "$gop" ] && awk -v g="$gop" 'BEGIN{exit !(g>0)}'; then
-        if awk -v g="$gop" -v s="$seg_target" 'BEGIN{exit !(g > s*1.10)}'; then
-            fail "content/demo.mp4 has a ${gop}s GOP but -seg_duration is ${seg_target}s, and the codec policy is passthrough. earshot cannot close a segment between the master's keyframes, so delivered video segments will be ${gop}s, not ${seg_target}s. Re-encode the master with -g \$(2 x fps) -keyint_min the same -sc_threshold 0"
-        else
-            log "master GOP ${gop}s fits the ${seg_target}s segment target"
-        fi
+        # The segment must be a whole number of GOPs (CLAUDE.md, "Segment
+        # duration must be an integer multiple of GOP duration"), to within one
+        # frame: at 29.97 fps a 60-frame GOP is 2.002 s against a 2 s target and
+        # is right. The muxer closes a segment at the first keyframe at or after
+        # the target, so a 1.5 s GOP gives 3 s segments and a 4 s GOP 4 s ones.
+        verdict=$(awk -v g="$gop" -v s="$seg_target" -v f="$fps" 'BEGIN{
+            fr = 1 / f; n = int(s / g + 0.5); d = s - n * g; if (d < 0) d = -d
+            k = int(s / g); if (k * g < s - fr) k++; out = k * g
+            if (g > s + fr)       printf "long %.3f", out
+            else if (d > fr)      printf "nodiv %.3f", out
+            else                  printf "ok %d", n }')
+        case "$verdict" in
+            long*|nodiv*)
+                fail "content/demo.mp4 has a ${gop}s GOP, which does not divide the ${seg_target}s -seg_duration, and the codec policy is passthrough. earshot cannot close a segment between the master's keyframes, so delivered video segments will be about ${verdict#* }s, not ${seg_target}s. Re-encode the master with -g \$(${seg_target} x fps) -keyint_min the same -sc_threshold 0" ;;
+            *)
+                log "master GOP ${gop}s divides the ${seg_target}s segment target (${verdict#ok } per segment)" ;;
+        esac
     fi
 fi
 

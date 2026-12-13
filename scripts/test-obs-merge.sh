@@ -14,10 +14,11 @@
 #          OBS is not on CoreAudio here anyway: the documented recipe picks
 #          the plain ffmpeg `aac` encoder and never aac_at, whose 4-channel
 #          output reads back scrambled (docs/obs-macos.md). Each channel
-#          carries its own tone: 200..1700 Hz, 100 Hz steps, the same ladder
-#          as test-pipeline.sh.
+#          carries its own tone: 200..1700 Hz, 100 Hz steps, each 2 dB below
+#          the one before, the same ladder as test-pipeline.sh.
 # Stage 2  merges to the 16-channel hexadecagonal master and asserts every
-#          channel's dominant tone is its own (Goertzel, check-tones.py).
+#          channel's dominant tone is its own and at its own level (Goertzel,
+#          check-tones.py).
 # Stage 3  same through the unnamed-layout path (a 12-channel trim).
 # Stage 4  first order, which the script tags 4.0: the 4-channel trim of the
 #          same recording (join path); the first-order OBS shape, one
@@ -54,7 +55,11 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 echo "[1/5] synthesising the OBS-shaped multitrack recording"
 IN=()
 for i in $(seq 0 15); do
-    IN+=(-f lavfi -i "sine=frequency=$((200 + i * 100)):sample_rate=48000:duration=20")
+    # 2 dB quieter per channel, as in test-pipeline.sh: frequency proves which
+    # channel a tone landed in, the ramp that it arrived at the right level,
+    # which is the one fault a wrong coefficient in merge-obs-tracks.sh's
+    # hand-written pan or join map produces and frequency cannot see.
+    IN+=(-f lavfi -i "sine=frequency=$((200 + i * 100)):sample_rate=48000:duration=20,volume=-$((i * 2))dB")
 done
 ffmpeg -hide_banner -loglevel error -y \
     "${IN[@]}" \
@@ -71,29 +76,30 @@ ffmpeg -hide_banner -loglevel error -y \
     || fail "synthetic input does not have the expected 2x8 shape"
 
 tone_check() { # <file> <channels> [base]
+    # every ladder here is staggered 2 dB per channel, so the level is asserted too
     ffmpeg -v error -ss 5 -i "$1" -map 0:a:0 -t 1.5 -f s16le -c:a pcm_s16le - 2>/dev/null \
-        | python3 scripts/check-tones.py "$2" 48000 "${3:-200}" 100
+        | python3 scripts/check-tones.py "$2" 48000 "${3:-200}" 100 2
 }
 
 echo "[2/5] merge to 16 ch (named hexadecagonal, join path)"
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped.mov" "$WORK/merged16.mov" --channels 16 >/dev/null 2>&1
-tone_check "$WORK/merged16.mov" 16 || fail "16-channel merge scrambled the channel order"
+tone_check "$WORK/merged16.mov" 16 || fail "16-channel merge changed the channel order or a channel's level"
 
 echo "[3/5] merge to 12 ch (unnamed layout, strip+amerge path)"
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped.mov" "$WORK/merged12.mov" --channels 12 >/dev/null 2>&1
-tone_check "$WORK/merged12.mov" 12 || fail "12-channel merge scrambled the channel order"
+tone_check "$WORK/merged12.mov" 12 || fail "12-channel merge changed the channel order or a channel's level"
 
 echo "[4/5] first order: merge to 4 ch (named 4.0) and push it through AAC"
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped.mov" "$WORK/merged4.mov" --channels 4 >/dev/null 2>&1
-tone_check "$WORK/merged4.mov" 4 || fail "4-channel merge (join path) scrambled the channel order"
+tone_check "$WORK/merged4.mov" 4 || fail "4-channel merge (join path) changed the channel order or a channel's level"
 # One 4-channel track, tagged <layout>, 7 s: enough, since tone_check reads
 # 1.5 s from 5 s in and --push runs at -re. channelmap tags it positionally.
 first_order_track() { # <layout> <out>
     ffmpeg -hide_banner -loglevel error -y \
         -f lavfi -i "sine=frequency=200:sample_rate=48000:duration=7" \
-        -f lavfi -i "sine=frequency=300:sample_rate=48000:duration=7" \
-        -f lavfi -i "sine=frequency=400:sample_rate=48000:duration=7" \
-        -f lavfi -i "sine=frequency=500:sample_rate=48000:duration=7" \
+        -f lavfi -i "sine=frequency=300:sample_rate=48000:duration=7,volume=-2dB" \
+        -f lavfi -i "sine=frequency=400:sample_rate=48000:duration=7,volume=-4dB" \
+        -f lavfi -i "sine=frequency=500:sample_rate=48000:duration=7,volume=-6dB" \
         -f lavfi -i "testsrc2=size=640x320:rate=30:duration=7" \
         -filter_complex "[0:a][1:a][2:a][3:a]amerge=inputs=4,channelmap=map=0|1|2|3:channel_layout=$1[t1]" \
         -map 4:v -map "[t1]" \
@@ -103,18 +109,18 @@ first_order_track() { # <layout> <out>
 }
 first_order_track 4.0 "$WORK/obs-shaped-1oa.mov"
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped-1oa.mov" "$WORK/merged4-1oa.mov" >/dev/null 2>&1
-tone_check "$WORK/merged4-1oa.mov" 4 || fail "first-order merge (single-track path) scrambled the channel order"
+tone_check "$WORK/merged4-1oa.mov" 4 || fail "first-order merge (single-track path) changed the channel order or a channel's level"
 # --push hands its URL to ffmpeg with -f flv, so a file path writes the same
 # FLV the ingest would receive.
 ./scripts/merge-obs-tracks.sh "$WORK/obs-shaped-1oa.mov" --push "$WORK/push4.flv" >/dev/null 2>&1 \
     || fail "the first-order --push encode failed"
-tone_check "$WORK/push4.flv" 4 || fail "first-order --push AAC encode scrambled the channel order"
+tone_check "$WORK/push4.flv" 4 || fail "first-order --push AAC encode changed the channel order or a channel's level"
 LAYOUT=$(ffprobe -v error -select_streams a:0 -show_entries stream=channel_layout \
                  -of default=noprint_wrappers=1:nokey=1 "$WORK/push4.flv")
 [ "$LAYOUT" = "4.0" ] || fail "first-order --push is tagged '$LAYOUT', expected 4.0"
 first_order_track quad "$WORK/quad-1oa.mov"
 ./scripts/merge-obs-tracks.sh "$WORK/quad-1oa.mov" "$WORK/merged4-quad.mov" >/dev/null 2>&1
-tone_check "$WORK/merged4-quad.mov" 4 || fail "a quad-tagged first-order track lost its channel order in the merge"
+tone_check "$WORK/merged4-quad.mov" 4 || fail "a quad-tagged first-order track lost its channel order or a channel's level in the merge"
 
 if [ "$E2E" -eq 0 ]; then
     echo "PASS (offline stages; rerun with --e2e and the stack up for the pipeline stage)"
@@ -176,7 +182,7 @@ grep -q 'AudioChannelConfiguration[^/]*value="16"' "output/${DASH_NAME}.mpd" \
 # -c:v copy default, WebM under the VP9 opt-in), and ffmpeg probes by content
 cat "$INIT" "$CHUNK" > "$WORK/dash-audio"
 ffmpeg -v error -i "$WORK/dash-audio" -ss 0.2 -t 1.5 -f s16le -c:a pcm_s16le - 2>/dev/null \
-    | python3 scripts/check-tones.py 16 \
-    || fail "channel order did not survive the pipeline (DASH Opus output)"
+    | python3 scripts/check-tones.py 16 48000 200 100 2 \
+    || fail "channel order or per-channel level did not survive the pipeline (DASH Opus output)"
 
 echo "PASS (offline + e2e: 16 discrete ordered channels from OBS-shaped input to DASH Opus)"

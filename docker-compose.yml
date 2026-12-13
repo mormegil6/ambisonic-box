@@ -1,15 +1,20 @@
 # HOA 360° livestream stack - dev/local compose.
 #
 # Live path:  loop-source (or OBS ME) ──rtmp──▶ rtmp-ingest ──rtmp──▶ earshot
-#             earshot transcodes to 16-ch Opus + video per FFMPEG_FLAGS (H.264 passthrough default, VP9 opt-in) and writes
-#             live DASH into the dash-output volume ──▶ hoast-player serves it.
+#             SRT senders ──srt──▶ srt-gateway ──mpegts──▶ earshot (direct, the default)
+#             earshot encodes the ambisonic programme to Opus (16 channels at
+#             3rd order, 4 at 1st), adds a silent stereo keep-alive track,
+#             handles video per FFMPEG_FLAGS (H.264 passthrough default, VP9
+#             opt-in) and writes live DASH into the dash-output volume
+#             ──▶ hoast-player serves it.
 # shaka is a `tools`-profile utility (offline VOD packaging), NOT in the live
 # path - it cannot ingest a 16-channel live stream.
 #
-# The RTMP contribution leg is H.264 + 16-ch AAC (PCE) by protocol necessity;
-# from earshot's transcode onward audio is always 16-ch Opus and the DASH
-# container follows the video codec: fMP4 .m4s for BOTH tracks under the
-# passthrough default, all-WebM under VP9. Never mixed. See .env.example.
+# The RTMP contribution leg is H.264 + AAC (PCE) by protocol necessity; from
+# earshot's transcode onward the programme audio is always Opus and the DASH
+# container follows the video codec: fMP4 .m4s for ALL THREE tracks (video,
+# programme, keep-alive) under the passthrough default, all-WebM under VP9.
+# Never mixed. See .env.example.
 
 name: ambi-box
 
@@ -469,6 +474,8 @@ services:
       - TUNNEL_METRICS_URL=${TUNNEL_METRICS_URL:-}
       - VOD_PROBE_URL=${VOD_PROBE_URL:-}
       - CF_ACCOUNT_ID=${CF_ACCOUNT_ID:-}
+      # extra Host names the dashboard answers under (.env.example)
+      - TEL_ALLOWED_HOSTS=${TEL_ALLOWED_HOSTS:-}
     volumes:
       # read health/logs, and start/stop the loop source for on-demand idling
       - /var/run/docker.sock:/var/run/docker.sock
@@ -488,9 +495,13 @@ services:
     # is the real privilege here - socket access is the daemon's authority,
     # not a kernel capability, so cap_drop and read_only cannot touch it.
     # A `:ro` mount would not help either (the client needs write to talk at
-    # all), and docker-socket-proxy does not either: giving telemetry the
-    # CONTAINERS+POST it needs for start/stop also permits
-    # POST /containers/create, which takes an arbitrary bind mount. What
+    # all). A switch-style proxy (Tecnativa's docker-socket-proxy) does not
+    # either: giving telemetry the CONTAINERS+POST it needs for start/stop
+    # also permits POST /containers/create, which takes an arbitrary bind
+    # mount. A proxy that filters by method and path regular expression
+    # (wollomatic/socket-proxy) could narrow it to start, stop, restart and
+    # exec on the stack's own containers; none is used here, and exec into
+    # earshot would still run any command there. What
     # actually bounds this is keeping :8090 off every network but the
     # tailnet, which the deployment override and the tailnet ACL do.
     cap_drop: [ALL]

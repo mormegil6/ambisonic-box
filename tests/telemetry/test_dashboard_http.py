@@ -4,7 +4,9 @@
 A POST that a browser marks as sent from another site is refused (OWASP CSRF
 Prevention Cheat Sheet, Fetch Metadata headers, with the Origin fallback);
 the guest scripts, which send neither header, still get through on the routes
-they call, and a POST with neither header is refused everywhere else. GET
+they call, and a POST with neither header is refused everywhere else. A Host
+the dashboard is not reached by (DNS rebinding) changes nothing and reads no
+data file, outside the two public routes the player proxies. GET
 serves the dashboard page, stats.json and viewers.csv and nothing else from
 the data directory: no guest or report records, no salted state, no
 directory listing, no symlink out of the directory.
@@ -28,7 +30,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 TMP = tempfile.mkdtemp(prefix="dash-test-")
 DATA = os.path.join(TMP, "data")
 os.makedirs(DATA)
-os.environ.update(TEL_DATA=DATA, TEL_DASH=TMP, GUEST_ENABLED="1")
+os.environ.update(TEL_DATA=DATA, TEL_DASH=TMP, GUEST_ENABLED="1",
+                  TEL_ALLOWED_HOSTS="dash.example, [fd00::5]")
 
 spec = importlib.util.spec_from_file_location("collect", os.path.join(REPO, "telemetry/collect.py"))
 tel = importlib.util.module_from_spec(spec)
@@ -39,6 +42,12 @@ for fn in ("source_start", "source_stop", "guest_kill", "guest_ban", "guest_unba
            "tunnel_probe", "vod_origin_probe", "restart_services"):
     setattr(tel, fn, (lambda name: lambda *a, **k: CALLED.append(name) or {"ok": True})(fn))
 tel.guest_report = lambda *a: (CALLED.append("guest_report"), (200, {"ok": True}))[1]
+
+# serve() adds the addresses the port is published on, read from docker
+# inspect; here the answer for a loopback bind plus a tailnet one.
+BINDS = '{"8090/tcp":[{"HostIp":"127.0.0.1","HostPort":"8090"},{"HostIp":"100.64.0.1","HostPort":"8090"}]}'
+tel.sh = lambda cmd, t=12: BINDS if "PortBindings" in cmd else ""
+tel.DASH_HOSTS.update(tel._bind_hosts())
 
 PUBLIC = {"index.html": "<html>dashboard</html>", "stats.json": "{}", "viewers.csv": "t,v\n"}
 PRIVATE = {"guest_sessions.csv": "ip\n198.51.100.7\n", "guest_reports.csv": "ip\n",
@@ -204,6 +213,79 @@ class ServedFiles(unittest.TestCase):
     def test_api_live_still_answers(self):
         tel.live_probe = lambda: {"live": False}
         self.assertEqual(request("GET", "/api/live")[0], 200)
+
+
+class RebindHost(unittest.TestCase):
+    """DNS rebinding: a page whose own name now resolves to this port sends
+    requests the browser treats as same-origin, with Host: its own name. Only
+    the names the port is really reached by may change anything or read the
+    data files."""
+    REBOUND = "attacker.example:8090"
+
+    def setUp(self):
+        CALLED.clear()
+
+    def test_the_alert_link_is_allowed_with_or_without_a_scheme(self):
+        # both hosts write TEL_DASH_URL with no scheme
+        for url, host in (("100.113.245.44:8090", "100.113.245.44"),
+                          ("box.tail0.ts.net:8090", "box.tail0.ts.net"),
+                          ("http://box.tail0.ts.net:8090/", "box.tail0.ts.net"),
+                          ("", None)):
+            self.assertEqual(tel._dash_url_host(url), host, url)
+
+    def test_a_rebound_page_cannot_post(self):
+        for headers in ({"Sec-Fetch-Site": "same-origin", "Origin": "http://" + self.REBOUND},
+                        {"Origin": "http://" + self.REBOUND}):
+            for path in ("/api/stop", "/api/restart?svc=x", "/api/guest/kill", "/api/guest/ban",
+                         "/api/guest/unban?ip=1.2.3.4", "/api/probe"):
+                st, body, _ = request("POST", path, headers, host=self.REBOUND)
+                self.assertEqual(st, 403, (path, body))
+        self.assertEqual(CALLED, [])
+
+    def test_a_rebound_page_cannot_read_the_data_files(self):
+        for path in ("/", "/index.html", "/stats.json", "/viewers.csv"):
+            for method in ("GET", "HEAD"):
+                st, body, _ = request(method, path, host=self.REBOUND)
+                self.assertEqual(st, 403, (method, path))
+                self.assertNotIn(b"t,v", body)
+
+    def test_the_names_it_is_reached_by_pass(self):
+        # loopback through an SSH tunnel on another port, the bind address
+        # from docker inspect, and the names in TEL_ALLOWED_HOSTS
+        for host in ("localhost:18090", "127.0.0.1:8090", "[::1]:8090", "100.64.0.1:8090",
+                     "dash.example", "DASH.example:8090", "[fd00::5]:8090"):
+            self.assertEqual(request("GET", "/viewers.csv", host=host)[0], 200, host)
+        st, body, _ = request("POST", "/api/stop", {"Origin": "http://dash.example:8090"},
+                              host="dash.example:8090")
+        self.assertEqual(st, 200, body)
+
+    def test_the_public_routes_keep_the_viewers_host(self):
+        # hoast-player proxies these with the browser's own Host
+        st, body, _ = request("POST", "/api/start",
+                              {"Sec-Fetch-Site": "same-origin", "Origin": "https://player.example"},
+                              host="player.example")
+        self.assertEqual(st, 200, body)
+        tel.live_probe = lambda: {"live": False}
+        self.assertEqual(request("GET", "/api/live", host="player.example")[0], 200)
+
+    def test_a_bind_to_all_interfaces_names_no_host(self):
+        try:
+            tel.sh = lambda cmd, t=12: '{"8090/tcp":[{"HostIp":"0.0.0.0","HostPort":"8090"},{"HostIp":"::","HostPort":"8090"}],"9/tcp":[{"HostIp":"192.0.2.9"}]}'
+            self.assertEqual(tel._bind_hosts(), set())
+            tel.sh = lambda cmd, t=12: ""
+            self.assertEqual(tel._bind_hosts(), set())
+        finally:
+            tel.sh = lambda cmd, t=12: BINDS if "PortBindings" in cmd else ""
+
+    def test_a_star_turns_the_check_off(self):
+        tel.DASH_HOSTS.add("*")
+        try:
+            self.assertTrue(tel._host_allowed(self.REBOUND))
+        finally:
+            tel.DASH_HOSTS.discard("*")
+        self.assertFalse(tel._host_allowed(self.REBOUND))
+        self.assertFalse(tel._host_allowed("127.0.0.1.attacker.example"))
+        self.assertTrue(tel._host_allowed(None))
 
 
 class MalformedRequest(unittest.TestCase):

@@ -64,7 +64,7 @@ The image needs only the docker **CLI** (talks to the socket) - no docker engine
 
 ## Guest session log: retention and geolocation
 
-`guest_sessions.csv` rows are kept indefinitely as anonymised statistics (timestamp, sanitised stream name, country, duration, end reason), the same shape as the viewer stats (counts and countries, never identifiers). The IP column is truncated to its network prefix (a.b.c.x for v4, /48 for v6) after `GUEST_RETENTION_DAYS` (default 30), keeping repeat-network patterns visible without keeping the address, which is what the guest-endpoint notice on the player page refers to with its retention line (the `{RETENTION_DAYS}` placeholder).
+`guest_sessions.csv` holds one row per session: time, stream name, source address, country, duration, end reason and viewer counts. After `GUEST_RETENTION_DAYS` (default 30) the address is cut to its network part (a.b.c.x for v4, /48 for v6) and the stream name to its first and last character (`k***e`; three characters or fewer become `***`), and the row is then kept with no time limit. That remainder is pseudonymised, not anonymous, and is still personal data ([GUEST-ENDPOINT.md](../docs/GUEST-ENDPOINT.md) gives the reason). The guest-endpoint notice on the player page states the same retention (the `{RETENTION_DAYS}` placeholder) and calls the remainder pseudonymised.
 
 Country is resolved locally at session end from the DB-IP country-lite database (fetched once into the data volume at start, fail-soft to `--` offline; refresh by deleting `dbip-country-lite.csv.gz` from the volume). Guest IPs are never sent to any online lookup service.
 

@@ -3,15 +3,19 @@
 #
 # Encodes one segment of a source at a list of CRF values and reports the
 # resulting video bitrate + size, plus the delivery bitrate once the 16-channel
-# Opus track (1024 kbit/s, mapping_family 255) is added. This regenerates the
-# data behind the capture-bound quality finding in the publication notes ("Perceived quality is capture-bound,
-# not bitrate-bound"), so the raw encodes never need to be kept: run it, read the
-# table, record the conclusion in the publication notes (kept outside the repo permanently; findings are cited via the published papers), delete the out-dir.
+# Opus programme (1536 kbit/s, 96 per channel, mapping_family 255, as earshot
+# encodes it) is added. This regenerates the data behind the finding that
+# perceived quality is capture-bound, not bitrate-bound, so the raw encodes
+# never need to be kept: run it, read the table, record the conclusion,
+# delete the out-dir.
 #
 # Perceptual assessment is manual and in the target player, in the viewport (a
 # viewer sees ~1/8 of the equirect frame magnified) - not a VMAF number. The
 # capture-bound quality finding was "no perceptible difference across CRF 21-27; the limiting
 # artefacts are stitching seams and sensor noise, which no bitrate removes".
+# That judgement was made by a single observer, so it is an informal
+# assessment in the sense of ITU-R BT.500-15 section 2.5.1, which asks for at
+# least 15 observers in a formal one.
 #
 # Usage: scripts/crf-sweep.sh <source> [out-dir] [crf-list] [encoder] [scale] [seconds] [start]
 #   defaults: out=./crf-sweep  crf="21 23 25 27"  encoder=libx264
@@ -28,7 +32,7 @@ ENC="${4:-libx264}"
 SCALE="${5:-4096:2048}"
 SECS="${6:-60}"
 SS="${7:-0}"
-OPUS_KBPS=1024                 # 16-ch Opus, mapping_family 255 (rationale in the publication notes)
+OPUS_KBPS=1536                 # 16-ch Opus at 96 kbit/s per channel, mapping_family 255, as earshot encodes it
 
 case "$ENC" in
   libx264|libx265) PRESET="-preset medium" ;;

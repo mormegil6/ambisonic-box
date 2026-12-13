@@ -132,15 +132,6 @@ function initVod() {
   var g = document.getElementById('gate'); if (g) g.hidden = true;
   var hint = document.getElementById('hint'); if (hint) hint.textContent = 'Drag to look around; use headphones for the spatial audio. The clip loops.';
 
-  if (!hoast360.opusSupport) {
-    var msg = document.getElementById('gateErrMsg');
-    if (msg) msg.textContent = 'This browser cannot play the clip. It needs 16-channel Opus over Media Source Extensions, which no browser on iOS or iPadOS provides. Use Firefox or a Chromium-based browser on desktop or Android.';
-    ['gateIdle', 'gateWait'].forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = true; });
-    var err = document.getElementById('gateErr'); if (err) err.hidden = false;
-    if (g) g.hidden = false;
-    return;
-  }
-
   // vodBase must be known before the manifest URL is built. brand.json
   // is same-origin and tiny, so the wait is milliseconds; the 1.5 s
   // backstop means a missing or broken brand file can never block VOD
@@ -217,14 +208,28 @@ function initVod() {
     setTimeout(showVodDownloads, 1200);
     setTimeout(showVodDownloads, 3000);
   }
-  if (BRAND_DATA) { startClip(); }
-  else {
-    BRAND_JSON
-      .then(function (b) { if (b) BRAND_DATA = b; })
-      .catch(function () {})
-      .then(startClip);
-    setTimeout(startClip, 1500);
-  }
+  // The clip is loaded only once the browser is known to play it
+  // (playabilityCheck in player.js, the same check as the live page's).
+  playabilityCheck().then(function (refused) {
+    if (refused) {
+      var msg = document.getElementById('gateErrMsg');
+      if (msg) msg.textContent = cannotPlayMessage(refused, 'clip');
+      ['gateIdle', 'gateWait'].forEach(function (id) { var e = document.getElementById(id); if (e) e.hidden = true; });
+      var retryRow = document.getElementById('gateRetry');
+      if (retryRow && retryRow.parentNode) retryRow.parentNode.hidden = true;
+      var err = document.getElementById('gateErr'); if (err) err.hidden = false;
+      if (g) g.hidden = false;
+      return;
+    }
+    if (BRAND_DATA) { startClip(); }
+    else {
+      BRAND_JSON
+        .then(function (b) { if (b) BRAND_DATA = b; })
+        .catch(function () {})
+        .then(startClip);
+      setTimeout(startClip, 1500);
+    }
+  });
 }
 
 // Loop the VOD. HTMLMediaElement.loop is unreliable through videojs-dash's

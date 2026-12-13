@@ -172,9 +172,12 @@ http {
         # checked in this same owner application on the public :1935 port, so
         # it is a real secret as well, accepted only with the loop's own stream
         # name, DASH_NAME (see the token check in /auth and entrypoint.sh):
-        #   rtmp://<host>:1935/owner/${RTMP_OWNER_KEY}
-        #   rtmp://<host>:1935/owner/<anything>?token=${RTMP_OWNER_KEY}
-        #   rtmp://<host>:1935/owner/<anything>?token=${LOOP_SOURCE_KEY}   (loop-source only)
+        #   rtmp://<host>:1935/owner/<RTMP_OWNER_KEY>
+        #   rtmp://<host>:1935/owner/<anything>?token=<RTMP_OWNER_KEY>
+        #   rtmp://<host>:1935/owner/<anything>?token=<LOOP_SOURCE_KEY>   (loop-source only)
+        # (Never write the dollar-brace form of a key in a comment here: the
+        # entrypoint's envsubst fills it in comments too, and the rendered
+        # config would carry the real key in plain text twice over.)
         # An owner may add the picture's projection at the end of the stream
         # key, the way an SRT sender adds it to the streamid:
         #   <key>,projection=180-3d
