@@ -1,25 +1,39 @@
 tag	browser	clip	player	pairs	offset_ms	right_vs_left	feed_shift
-a6-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-65.0 sd=8.1 min=-72 max=-47	right_vs_left_dB=-0.1	feed_shift=0
-a7-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-56.8 sd=6.5 min=-66 max=-45	right_vs_left_dB=-0.1	feed_shift=0
-a8-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-64.1 sd=2.9 min=-67 max=-56	right_vs_left_dB=-0.1	feed_shift=0
-dg1-s25-ol	diag-ol	diag		rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-50.2 sd=24.3 min=-87 max=-17	right_vs_left_dB=-0.1	feed_shift=None
-dg1-s25-ts	diag-ts	diag		rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-49.2 sd=24.1 min=-79 max=-16	right_vs_left_dB=-0.1	feed_shift=None
+a6-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-62.5 sd=8.5 min=-69 max=-45 centre=-57.1+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+a7-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-54.3 sd=6.8 min=-63 max=-43 centre=-52.9+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+a8-s25-nob	Chrome/158.0.0.0	nob	deployed	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-61.6 sd=3.1 min=-64 max=-54 centre=-58.9+-3.1	right_vs_left_dB=-0.1	feed_shift=0
+dg1-s25-ol	diag-ol	diag		rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-47.7 sd=25.6 min=-85 max=-15 centre=-55.0+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
+dg1-s25-ts	diag-ts	diag		rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-46.7 sd=25.4 min=-77 max=-13 centre=-44.8+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=None
 ec2-s25	Chrome/158.0.0.0	round trip	-	clicks=10	round_trip_ms mean=146.1 sd=2.8 min=142 max=150 (reported input 40 + output 21 = 61)	-	-
-m1-chrome-nob	Chrome/157.0.8103.81	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=11)	offset_ms mean=-61.4 sd=3.9 min=-70 max=-52	right_vs_left_dB=0.0	feed_shift=0
-m2-chrome-nob	Chrome/157.0.8103.81	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-63.0 sd=3.7 min=-72 max=-55	right_vs_left_dB=0.0	feed_shift=0
-m3-safari-nob	Safari/27.2	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-46.6 sd=8.3 min=-70 max=-36	right_vs_left_dB=0.0	feed_shift=0
-m3-firefox-nob	Firefox/161.0	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-61.1 sd=11.7 min=-78 max=-45	right_vs_left_dB=0.0	feed_shift=None
-mn1-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-40.5 sd=15.5 min=-60 max=-12	right_vs_left_dB=0.1	feed_shift=None
-mn2-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-36.4 sd=31.6 min=-64 max=54	right_vs_left_dB=0.1	feed_shift=None
-mn1-safari	Safari/27.2	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-60.9 sd=5.0 min=-63 max=-45	right_vs_left_dB=0.1	feed_shift=None
-md1-chrome-ol	Chrome/157.0.8103.81 diag-ol	diag	bare page; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-62.3 sd=14.0 min=-83 max=-45	right_vs_left_dB=0.1	feed_shift=None
-md1-chrome-ts	Chrome/157.0.8103.81 diag-ts	diag	bare page; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-57.8 sd=13.7 min=-82 max=-28	right_vs_left_dB=0.1	feed_shift=None
-as-native-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-16.8 sd=4.2 min=-23 max=-10	right_vs_left_dB=-0.1	feed_shift=None
-as-native-safari	Safari/27.2	native.mp4	browser's own playback; ASUS VA24EQSB 75 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-22.0 sd=4.3 min=-29 max=-16	right_vs_left_dB=-0.1	feed_shift=None
-as-player-chrome	Chrome/157.0.8103.81	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-68.9 sd=14.0 min=-83 max=-45	right_vs_left_dB=-0.1	feed_shift=0
-as-player-chrome2	Chrome/157.0.8103.81	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-80.0 sd=9.8 min=-90 max=-59	right_vs_left_dB=-0.1	feed_shift=0
-as-player-safari2	Safari/27.2	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-36.5 sd=8.6 min=-49 max=-24	right_vs_left_dB=-0.1	feed_shift=0
-as-diag-ts	Chrome/157.0.8103.81 diag-ts	diag	bare page; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-36.6 sd=4.2 min=-41 max=-29	right_vs_left_dB=-0.1	feed_shift=None
+m1-chrome-nob	Chrome/157.0.8103.81	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=11)	offset_ms mean=-58.9 sd=4.1 min=-67 max=-50 centre=-58.6+-0.0 RANGE>T	right_vs_left_dB=0.0	feed_shift=0
+m2-chrome-nob	Chrome/157.0.8103.81	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-60.5 sd=4.0 min=-69 max=-52 centre=-60.6+-0.0 RANGE>T	right_vs_left_dB=0.0	feed_shift=0
+m3-safari-nob	Safari/27.2	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-44.1 sd=8.8 min=-68 max=-34 centre=-38.4+-3.9	right_vs_left_dB=0.0	feed_shift=0
+m3-firefox-nob	Firefox/161.0	nob	deployed; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-58.6 sd=12.3 min=-75 max=-42 centre=-46.1+-4.3	right_vs_left_dB=0.0	feed_shift=None
+mn1-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-38.0 sd=16.4 min=-57 max=-10 centre=-15.0+-3.2	right_vs_left_dB=0.1	feed_shift=None
+mn2-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-33.9 sd=33.3 min=-61 max=56 centre=-31.2+-8.3	right_vs_left_dB=0.1	feed_shift=None
+mn1-safari	Safari/27.2	native.mp4	browser's own playback; MacBook Pro built-in 120 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-58.4 sd=5.3 min=-61 max=-43 centre=-51.6+-0.0 RANGE>T	right_vs_left_dB=0.1	feed_shift=None
+md1-chrome-ol	Chrome/157.0.8103.81 diag-ol	diag	bare page; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-59.8 sd=14.8 min=-81 max=-42 centre=-49.5+-3.3	right_vs_left_dB=0.1	feed_shift=None
+md1-chrome-ts	Chrome/157.0.8103.81 diag-ts	diag	bare page; MacBook Pro built-in 120 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-55.3 sd=14.5 min=-80 max=-25 centre=-44.2+-0.0 RANGE>T	right_vs_left_dB=0.1	feed_shift=None
+as-native-chrome	Chrome/157.0.8103.81	native.mp4	browser's own playback; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=11,flashes=10)	offset_ms mean=-14.3 sd=4.4 min=-21 max=-8 centre=-14.3+-1.7	right_vs_left_dB=-0.1	feed_shift=None
+as-native-safari	Safari/27.2	native.mp4	browser's own playback; ASUS VA24EQSB 75 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-19.5 sd=4.5 min=-27 max=-13 centre=-20.0+-1.7	right_vs_left_dB=-0.1	feed_shift=None
+as-player-chrome	Chrome/157.0.8103.81	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-66.4 sd=14.8 min=-81 max=-42 centre=-61.4+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+as-player-chrome2	Chrome/157.0.8103.81	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-77.5 sd=10.3 min=-87 max=-56 centre=-71.7+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+as-player-safari2	Safari/27.2	nob	deployed; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-34.0 sd=9.1 min=-47 max=-21 centre=-34.1+-0.0 RANGE>T	right_vs_left_dB=-0.1	feed_shift=0
+as-diag-ts	Chrome/157.0.8103.81 diag-ts	diag	bare page; ASUS VA24EQSB 75 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-34.1 sd=4.4 min=-39 max=-27 centre=-32.8+-2.3	right_vs_left_dB=-0.1	feed_shift=None
+iosb-native-3	Safari/18.7.9	native.mp4	browser's own playback; iPhone XS 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-17.3 sd=4.4 min=-25 max=-10 centre=-17.5+-1.0	right_vs_left_dB=-0.3	feed_shift=None
+iosb-native-4	Safari/18.7.9	native.mp4	browser's own playback; iPhone XS 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-18.6 sd=4.6 min=-25 max=-11 centre=-17.9+-1.0	right_vs_left_dB=-0.3	feed_shift=None
+iosb-native-5	Safari/18.7.9	native.mp4	browser's own playback; iPhone XS 60 Hz	rig pairs=11(beeps=11,flashes=11)	offset_ms mean=-18.4 sd=4.6 min=-25 max=-10 centre=-17.6+-1.0	right_vs_left_dB=-0.3	feed_shift=None
+iosb-diag-1	Safari/18.7.9 diag-ios	diag	bare page; iPhone XS 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-41.3 sd=4.2 min=-52 max=-38 centre=-45.4+-1.4	right_vs_left_dB=-0.3	feed_shift=None
+iosb-diag-2	Safari/18.7.9 diag-ios	diag	bare page; iPhone XS 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-41.7 sd=5.2 min=-53 max=-38 centre=-45.4+-1.0	right_vs_left_dB=-0.3	feed_shift=None
+iosb-diag-6	Safari/18.7.9 diag-ios	diag	bare page; iPhone XS 60 Hz	rig pairs=10(beeps=10,flashes=10)	offset_ms mean=-41.2 sd=4.3 min=-53 max=-39 centre=-46.0+-1.0	right_vs_left_dB=-0.3	feed_shift=None
+iosf-360-1	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; 360	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=-49.3 sd=4.9 min=-57 max=-43 centre=-50.1	-	-
+iosf-360-2	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; 360	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=-49.2 sd=4.9 min=-57 max=-43 centre=-50.0	-	-
+iosf-360-3	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; 360	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=-50.8 sd=5.9 min=-61 max=-43 centre=-52.0	-	-
+iosf-flat-1	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; flat	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=+7.9 sd=4.9 min=+2 max=+16 centre=+8.9	-	-
+iosf-flat-2	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; flat	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=-0.9 sd=5.2 min=-9 max=+5 centre=-2.0	-	-
+iosf-flat-3	Safari/18.7.9	nob	deployed; iPhone XS 60 Hz; flat	targeted pairs=10/10 (analyze-targeted.py)	offset_ms mean=-1.3 sd=4.6 min=-8 max=+6 centre=-0.9	-	-
+iosl-360-1	Safari/18.7.9	nob1260	deployed; iPhone XS 60 Hz; 360; 20 min, drift	rig pairs=300(beeps=300,flashes=300)	offset_ms mean=-59.2 sd=7.3 min=-78 max=-42 centre=-59.6+-0.0 RANGE>T	right_vs_left_dB=-0.3	feed_shift=0
+iosd-drift20-1	Safari/18.7.9	nob1260	hoast360 b8d24d6 (drift fix); iPhone XS 60 Hz; 360; 20 min, drift	rig pairs=300(beeps=300,flashes=300)	offset_ms mean=-49.9 sd=5.2 min=-65 max=-36 centre=-50.5+-0.0 RANGE>T	right_vs_left_dB=-0.3	feed_shift=0
 led1	-	LED check	-	edges=20	light_after_electrical_ms mean=0.57 min=0.45 max=0.68	-	-
 led2	-	LED check	-	edges=20	light_after_electrical_ms mean=0.62 min=0.55 max=0.69	-	-
 led3-soldered	-	LED check	-	edges=40	light_after_electrical_ms mean=0.59 sd=0.10 min=0.46 max=0.71 photodiode_peak=1.00	-	-
