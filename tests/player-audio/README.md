@@ -100,6 +100,8 @@ What dash.js would do is not modelled: where it joins, catching up by playback r
 
 It simulates a browser, so it cannot catch a fault that lies in a real browser's own behaviour: Safari's media element, the iPhone's audio output, how dash.js handles a live stream, or how the page's buttons drive the element. Those need the real thing. What it does catch is any fault in the feed's own decisions about what to fetch, what to decode, and where to place the result, in conditions that are hard to arrange on a real network.
 
+Two fixes fall in that gap, so they were measured in real browsers on 2026-12-09: the fix for the thud (a cold Opus decode) and the fix for the sound running on after a clip switch. Before them, the deployed player peaked at 1.4 to 2.2 on segments decoded cold in Chromium on the WASM route and in Firefox 163. After them, no peak went above 0.30 on any clip, with or without a held segment. At a clip switch the old player kept sounding for 60 to 118 ms in macOS Safari and Firefox, and cut off mid-waveform on an iPhone XS. The fixed one fades out within 38 to 46 ms on the Mac, and over 25 to 40 ms on the iPhone.
+
 ## Files
 
 - [run.mjs](run.mjs): builds the clips, reads their boxes, works out where each reference sample belongs, loads the feed and the WASM decoder, runs each scenario, prints the verdicts
