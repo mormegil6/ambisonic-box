@@ -659,7 +659,6 @@
         // over the page's life rather than strictly consecutive. A rolling
         // restart of telemetry produces a 502 window of a few seconds. The two
         // names on the next line are left over and are read nowhere.
-        var probeFails = 0, PROBE_FALLBACK = 3;
 
         // The badge and dot are driven from this probe rather than the 60 s
         // status file: on-demand makes the stream's state change in seconds, and
@@ -774,11 +773,11 @@
             var af = document.getElementById('guestNoticeAffil');
             // gb is optional: brand.json is a deployment file and 404s on a
             // vanilla stack, which is exactly when GN_DEFAULT is used instead.
-            // Line 474 already guards it and this one did not, so a guest going
-            // live without branding threw here, the throw propagated out of the
-            // /api/live .then, and the .catch reported it to the visitor as
-            // "the server status service is not responding" - leaving the
-            // player unusable for the whole session it was meant to show.
+            // Unguarded, a guest going live without branding threw here, the
+            // throw propagated out of the /api/live .then, and the .catch
+            // reported it to the visitor as "the server status service is not
+            // responding", leaving the player unusable for the whole session
+            // it was meant to show.
             var affil = (gb && gb.a) || '';
             if (af) { af.textContent = affil; af.hidden = !affil; }
             var rb = document.getElementById('guestReportBtn');
@@ -1387,7 +1386,6 @@
             pollGate();
             schedule(3000);
         }
-        try { document.getElementById('yr').textContent = new Date().getFullYear(); } catch(e){}
     </script>
     <script>
       // Unified page: this one document serves the live stream (/) and the

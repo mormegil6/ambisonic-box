@@ -20,22 +20,6 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HOST     = os.environ.get("TEL_HOST", "ambisonic-box")
-def _own_project():
-    """The compose project this telemetry container actually belongs to, read
-    from its own labels (hostname == container id). The env var is only a
-    fallback: it cannot see a `docker compose -p <name>` override, and a
-    hardcoded value once broke loop control under any renamed project."""
-    try:
-        import socket
-        out = sh(f"docker inspect {socket.gethostname()} "
-                 "--format '{{index .Config.Labels \"com.docker.compose.project\"}}'").strip()
-        if out and out != "<no value>":
-            return out
-    except Exception:
-        pass
-    return os.environ.get("COMPOSE_PROJECT_NAME", "ambi-box")
-
-PROJECT  = _own_project()
 DATA     = Path(os.environ.get("TEL_DATA", "/data"))          # persisted volume + web root
 DASH     = Path(os.environ.get("TEL_DASH", "/dash"))          # shared dash-output (ro)
 THERMAL  = os.environ.get("TEL_THERMAL", "/sys/class/thermal/thermal_zone0/temp")  # container sees host sysfs
@@ -99,6 +83,24 @@ def run(cmd, t=12):
 def sh(cmd, t=12):
     """Output only, for probes where empty and failed mean the same thing."""
     return run(cmd, t)[1]
+
+def _own_project():
+    """The compose project this telemetry container actually belongs to, read
+    from its own labels (hostname == container id). The env var is only a
+    fallback: it cannot see a `docker compose -p <name>` override, and a
+    hardcoded value once broke loop control under any renamed project.
+    Defined after sh(), which it calls: called above it, the NameError fell
+    into the except and the env var was used every time."""
+    try:
+        out = sh(f"docker inspect {socket.gethostname()} "
+                 "--format '{{index .Config.Labels \"com.docker.compose.project\"}}'").strip()
+        if out and out != "<no value>":
+            return out
+    except Exception:
+        pass
+    return os.environ.get("COMPOSE_PROJECT_NAME", "ambi-box")
+
+PROJECT  = _own_project()
 
 def now_iso():
     return datetime.now().astimezone().isoformat(timespec="seconds")
@@ -618,7 +620,6 @@ def renderer_sessions(ir_ips):
 _start_lock = threading.Lock()
 _last_start = [0.0]      # epoch of the last start we issued, for the idle grace period
 _last_stop  = [0.0]      # epoch of the last stop; a stop supersedes an in-flight start
-_idle_cycles = [0]
 _src_cache = [0.0, False]   # (checked_at, running) for live_probe
 _live_since = [None]        # epoch the stream last became live, for readiness
 
@@ -650,6 +651,14 @@ BACKUP_MARKER = os.environ.get("BACKUP_MARKER", "")
 BACKUP_MAX_AGE_H = int(os.environ.get("BACKUP_MAX_AGE_H", "48"))
 
 
+def _newest_mpd():
+    """The manifest earshot is writing: the newest .mpd in the DASH folder,
+    or None. Raises if a file vanishes between the listing and its stat
+    (earshot rewrites the manifest every segment); callers sit in a try."""
+    mpds = sorted(DASH.glob("*.mpd"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return mpds[0] if mpds else None
+
+
 def timeline_depth():
     """Seconds of media the manifest actually advertises, summed over its
     SegmentTimeline. This, not wall-clock uptime, is the quantity a player pinned
@@ -657,10 +666,10 @@ def timeline_depth():
     restart instead of gating an already-running stream for no reason. Gates on
     the shortest track, since the player needs both audio and video."""
     try:
-        mpds = sorted(DASH.glob("*.mpd"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if not mpds:
+        mpd = _newest_mpd()
+        if mpd is None:
             return None
-        root = ET.parse(mpds[0]).getroot()
+        root = ET.parse(mpd).getroot()
         best = None
         for st in root.iter():
             if not st.tag.endswith("SegmentTemplate"):
@@ -742,7 +751,6 @@ def source_start():
             return {"ok": False, "state": "no_source",
                     "error": f"no {SOURCE_SVC} container in project {PROJECT}"}
         _last_start[0] = time.time()
-        _idle_cycles[0] = 0
         sh(f"docker start {cname}", t=30)
         print(f"source started ({cname})", flush=True)
         return {"ok": True, "state": "starting"}
@@ -791,9 +799,9 @@ def live_probe():
     # is what frees the player page from a baked-in stream name.
     mpd = None
     try:
-        mpds = sorted(DASH.glob("*.mpd"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if mpds:
-            mpd = "/dash/" + mpds[0].name
+        newest = _newest_mpd()
+        if newest is not None:
+            mpd = "/dash/" + newest.name
     except Exception:
         pass
     projection, projection_notice = projection_public()
@@ -1502,7 +1510,7 @@ _geo = {"v4": [], "v6": [], "loaded": False}
 
 
 def _geo_load():
-    import gzip, csv as _csv, ipaddress, bisect
+    import gzip, csv as _csv, bisect
     if not GEOCSV.exists():
         # try current, then previous month (db-ip republishes monthly)
         from datetime import date
@@ -1543,7 +1551,7 @@ def _geo_load():
 def geo_cc(ip):
     """Country code for an address, '--' when unknown. Pure stdlib bisect."""
     try:
-        import ipaddress, bisect
+        import bisect
         a = ipaddress.ip_address(ip)
         table = _geo["v4"] if a.version == 4 else _geo["v6"]
         if not table:
@@ -1721,6 +1729,28 @@ def _grace_timer_arm(seconds):
     t.daemon = True
     t.start()
     _guest_timer[0] = t
+
+
+def _guest_verdict_locked():
+    """Must a live guest be dropped now? The caller holds _guest_lock. Asked
+    by both routes on every keepalive (the RTMP on_update ping, the direct
+    route's beat), so both drop a guest for the same reasons in the same
+    order: an armed kill (operator kill, End + ban, the stall detector), then
+    the session cap, then the temperature and bitrate guard
+    (GUEST_MAX_TEMP_C, GUEST_MAX_MBPS). Returns the reason, recorded in
+    terminating and saved, or None."""
+    if _guest["kill"]:
+        # never clobber a reason set by whoever armed the kill (the stall
+        # detector rides the same flag with its own reason)
+        reason = _guest["terminating"] or "operator kill"
+    elif _guest["start"] and time.time() - _guest["start"] > GUEST_MAX_S:
+        reason = "session cap"
+    else:
+        reason = _guest_limits_exceeded()
+    if reason:
+        _guest["terminating"] = reason
+        _guest_save()
+    return reason
 
 
 def _guest_end_locked(reason):
@@ -1918,11 +1948,22 @@ def guest_tick():
         _resume_after_guest()
 
 
+def _ingest_app(app):
+    """One application's block of ingest's stat page, or None when the page
+    could not be read (ingest busy or restarting, the request timed out) or
+    lists no such application. Every reader of ingest's stat page goes
+    through here."""
+    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
+    seg = x.split(f"<name>{app}</name>", 1)
+    if len(seg) != 2:
+        return None
+    return seg[1].split("</application>", 1)[0]
+
+
 def _ingest_guest_publishing():
     """Does ingest's stat page show a publisher on the guest application?"""
-    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
-    seg = x.split("<name>guest</name>", 1)
-    return len(seg) == 2 and "<publishing/>" in seg[1].split("</application>", 1)[0]
+    app = _ingest_app("guest")
+    return app is not None and "<publishing/>" in app
 
 
 def _earshot_unwound(deadline_s):
@@ -2264,28 +2305,29 @@ def gw_beat(role, session):
             # demoted to grace by beat silence, or ended outright; the gateway
             # re-claims rather than assuming its slot survived
             return 410, {}
-        # Same verdict ladder the RTMP on_update ping enforces, in the same
-        # order, so both paths kick for identical reasons: operator kill and
-        # End+ban, then the session cap, then the temperature/bitrate guard.
-        if _guest["kill"]:
-            _guest["terminating"] = _guest["terminating"] or "operator kill"
-            _guest_save()
-            return 403, {"reason": _guest["terminating"]}
-        if _guest["start"] and time.time() - _guest["start"] > GUEST_MAX_S:
-            _guest["terminating"] = "session cap"
-            _guest_save()
-            return 403, {"reason": "session cap"}
-        hit = _guest_limits_exceeded()
-        if hit:
-            _guest["terminating"] = hit
-            _guest_save()
-            return 403, {"reason": hit}
+        # the RTMP on_update ping asks the same question
+        reason = _guest_verdict_locked()
+        if reason:
+            return 403, {"reason": reason}
         _guest["last_seen"] = time.time()
         _guest_save()
         remaining = None
         if _guest["start"] and GUEST_MAX_S:
             remaining = max(0, round(GUEST_MAX_S - (time.time() - _guest["start"])))
     return 200, {"remaining_s": remaining}
+
+
+def _owner_clear():
+    """End the owner latch. The caller holds _owner_lock. Every way a latch
+    ends (the publisher's done, a direct session's done, the backstop, a
+    latch found to have outlived its publisher) comes through here, so each
+    one clears the same fields, the session id included: a stale id left
+    behind would let the old session's late beat or done act on a later
+    owner's latch."""
+    _owner.update(live=False, name=None, since=None, session=None,
+                  via_ingest=False)
+    _owner_projection_save()
+    _owner_miss[0] = 0
 
 
 def gw_done(role, session):
@@ -2315,10 +2357,7 @@ def gw_done(role, session):
             if session and _owner["session"] and session != _owner["session"]:
                 return 200, {}                  # a dead predecessor's done
             name = _owner["name"]
-            _owner.update(live=False, name=None, since=None, session=None,
-                          via_ingest=False)
-            _owner_projection_save()
-            _owner_miss[0] = 0
+            _owner_clear()
             resume = True
         if resume:
             print(f"owner left (direct session done): {_owner_label(name)}", flush=True)
@@ -2396,22 +2435,8 @@ def guest_update(name):
                 # drop it rather than let it shadow the tracked one
                 return 403
             _guest["last_seen"] = time.time()
-            if _guest["kill"]:
-                # never clobber a reason set by whoever armed the kill (the
-                # stall detector rides the same flag with its own reason)
-                _guest["terminating"] = _guest["terminating"] or "operator kill"
-                _guest_save()
-                return 403
-            if _guest["start"] and time.time() - _guest["start"] > GUEST_MAX_S:
-                _guest["terminating"] = "session cap"
-                _guest_save()
-                return 403
-            # resource guard, evaluated on the same 10 s ping that enforces the
-            # cap and the kill (see GUEST_MAX_TEMP_C / GUEST_MAX_MBPS)
-            hit = _guest_limits_exceeded()
-            if hit:
-                _guest["terminating"] = hit
-                _guest_save()
+            # the direct route's beat asks the same question
+            if _guest_verdict_locked():
                 return 403
             _guest_save()
             return 200
@@ -2532,11 +2557,8 @@ def _ingest_owner_publishing(stream_name=None):
     stale owner latch forever."""
     if stream_name is not None:
         return _ingest_owner_listed(stream_name) is True
-    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
-    seg = x.split("<name>owner</name>", 1)
-    if len(seg) != 2:
-        return False
-    return "<publishing/>" in seg[1].split("</application>", 1)[0]
+    app = _ingest_app("owner")
+    return app is not None and "<publishing/>" in app
 
 
 def _ingest_owner_listed(stream_name):
@@ -2545,11 +2567,9 @@ def _ingest_owner_listed(stream_name):
     busy or restarting, the request timed out). The callers that act on ONE
     answer need the difference: owner_tick can take "no answer" for "no"
     because it waits for two in a row."""
-    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
-    seg = x.split("<name>owner</name>", 1)
-    if len(seg) != 2:
+    app = _ingest_app("owner")
+    if app is None:
         return None
-    app = seg[1].split("</application>", 1)[0]
     s2 = app.split(f"<name>{stream_name}</name>", 1)
     return len(s2) == 2 and "<publishing/>" in s2[1].split("</stream>", 1)[0]
 
@@ -2566,11 +2586,9 @@ def _ingest_owner_name():
     during that window instead of correctly rejected. owner_tick's re-latch
     check below uses this to notice and repair that, the same way it already
     notices and repairs a latch that outlived its publisher."""
-    x = sh(f"curl -s --max-time 4 {INGEST_STAT}")
-    seg = x.split("<name>owner</name>", 1)
-    if len(seg) != 2:
+    app = _ingest_app("owner")
+    if app is None:
         return None
-    app = seg[1].split("</application>", 1)[0]
     for block in app.split("<stream>")[1:]:
         if "<publishing/>" not in block:
             continue
@@ -2713,9 +2731,7 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
             # lists it.
             with _owner_lock:
                 if (_owner["live"], _owner["name"], _owner["since"]) == (True,) + cand:
-                    _owner.update(live=False, name=None, since=None, via_ingest=False)
-                    _owner_projection_save()
-                    _owner_miss[0] = 0
+                    _owner_clear()
                     on_air = False
         if not on_air:
             _projection_notice[0] = {
@@ -2878,9 +2894,7 @@ def owner_done(name_arg):
         if not _owner["live"] or name_arg != _owner["name"] \
                 or (cand and _owner["since"] != cand[1]):
             return
-        _owner.update(live=False, name=None, since=None, via_ingest=False)
-        _owner_projection_save()
-        _owner_miss[0] = 0
+        _owner_clear()
         resume = True
     if resume:
         print(f"owner left: {_owner_label(name_arg)}", flush=True)
@@ -2964,9 +2978,7 @@ def owner_tick():
         _owner_miss[0] += 1
         if _owner_miss[0] < 2:
             return
-        _owner.update(live=False, name=None, since=None, via_ingest=False)
-        _owner_projection_save()
-        _owner_miss[0] = 0
+        _owner_clear()
     print("owner latch cleared by backstop (no owner-app publisher at ingest)",
           flush=True)
     _resume_after_guest()
@@ -3003,37 +3015,29 @@ def _bans_write(rows):
         f'{r["banned_at"]},{r["ip"]},{r["cc"]},{r["expires_at"]},{r["reason"]},{r["state"]}\n'
         for r in rows))
 
+def _ban_enforced(r, now):
+    """The enforcement rule, in one place: a row blocks only while it is
+    marked active, still carries an address (an expired row is redacted to
+    "-") and has not reached its expiry. Admission (_ban_blocks), the
+    gateway's snapshot (_bans_active_ips) and the dashboard's Unban list
+    (_bans_lists) all read it, so they cannot disagree."""
+    if r["state"] != "active" or r["ip"] in ("-", ""):
+        return False
+    try:
+        return datetime.fromisoformat(r["expires_at"]).timestamp() > now
+    except Exception:
+        return False
+
 def _ban_blocks(ip):
-    """The enforcement rule, all three conditions explicit."""
     if not ip:
         return False
     now = time.time()
-    for r in _bans_read():
-        if r["state"] != "active":
-            continue
-        if r["ip"] in ("-", "") or r["ip"] != ip:
-            continue
-        try:
-            if datetime.fromisoformat(r["expires_at"]).timestamp() > now:
-                return True
-        except Exception:
-            continue
-    return False
+    return any(r["ip"] == ip and _ban_enforced(r, now) for r in _bans_read())
 
 def _bans_active_ips():
-    """Currently enforceable ban addresses - the same three explicit
-    conditions as _ban_blocks, list form, for the gateway's snapshot."""
+    """Currently enforceable ban addresses, for the gateway's snapshot."""
     now = time.time()
-    ips = []
-    for r in _bans_read():
-        if r["state"] != "active" or r["ip"] in ("-", ""):
-            continue
-        try:
-            if datetime.fromisoformat(r["expires_at"]).timestamp() > now:
-                ips.append(r["ip"])
-        except Exception:
-            continue
-    return ips
+    return [r["ip"] for r in _bans_read() if _ban_enforced(r, now)]
 
 
 def guest_precheck_snapshot():
@@ -3136,13 +3140,7 @@ def _bans_lists():
     now = time.time()
     active, history = [], []
     for r in _bans_read():
-        live = False
-        if r["state"] == "active" and r["ip"] not in ("-", ""):
-            try:
-                live = datetime.fromisoformat(r["expires_at"]).timestamp() > now
-            except Exception:
-                live = False
-        if live:
+        if _ban_enforced(r, now):
             active.append({"ip": r["ip"], "cc": r["cc"], "banned_at": r["banned_at"],
                            "expires_at": r["expires_at"], "reason": r["reason"]})
         else:
@@ -3344,10 +3342,10 @@ def stream_format():
            "video_codec": None, "audio_codec": None, "audio_channels": None,
            "sample_rate": None, "ambisonic_order": None, "spatial_audio": None}
     try:
-        mpds = sorted(DASH.glob("*.mpd"), key=lambda p: p.stat().st_mtime, reverse=True)
-        if not mpds:
+        mpd = _newest_mpd()
+        if mpd is None:
             return out
-        root = ET.parse(mpds[0]).getroot()
+        root = ET.parse(mpd).getroot()
         vid, aud = [], []
         for aset in root.iter():
             if not aset.tag.endswith("AdaptationSet"):

@@ -7,6 +7,7 @@ python3 tests/telemetry/test_alert_delivery.py
 python3 tests/telemetry/test_dashboard_http.py
 python3 tests/telemetry/test_guest_grace.py
 python3 tests/telemetry/test_health_and_state_writes.py
+python3 tests/telemetry/test_own_project.py
 python3 tests/telemetry/test_retention.py
 ```
 
@@ -16,6 +17,7 @@ python3 tests/telemetry/test_retention.py
 | `test_dashboard_http.py` | The :8090 server refuses a POST that the browser marks as sent from another site, and lets the guest scripts through on the routes they call. GET serves the dashboard page, `stats.json` and `viewers.csv`, and nothing else from the data folder. |
 | `test_guest_grace.py` | The guest grace period ends on time even when the wall clock has been stepped back a little. |
 | `test_health_and_state_writes.py` | A service still inside its health-check start period is not reported down. A restart does not fire alerts on counts saved before it. No write to the alert state or the guest logs is lost when two threads write at once. |
+| `test_own_project.py` | telemetry finds the compose project it belongs to from its own container's labels, so a stack started under another project name (`docker compose -p`) still controls its loop source. `COMPOSE_PROJECT_NAME` is used only when Docker cannot say. |
 | `test_retention.py` | Past `GUEST_RETENTION_DAYS` the guest logs keep only the network part of an address and a masked stream name, as the privacy notice promises. The Telegram messages it checks, which leave the box, carry only the masked forms. |
 
 What reaches the container logs is tested in [tests/privacy](../privacy/README.md). CI runs all of these on every push to main and on every release tag ([.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml)).
