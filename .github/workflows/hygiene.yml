@@ -93,15 +93,6 @@ jobs:
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 
-      - name: the nginx guards against a publisher's own text, and the keep-alive codec the shipped flags ask for
-        run: |
-          # Both read earshot's nginx confs and entrypoint, which live in the
-          # services/earshot/src submodule; this job checks out none, so fetch
-          # that one alone. Without it the earshot halves would skip.
-          git submodule update --init --depth 1 services/earshot/src
-          python3 tests/config/test_rtmp_callback_guards.py
-          python3 tests/config/test_keepalive_codec.py
-
       - name: yaml parses
         run: |
           python3 - <<'PY'
@@ -117,7 +108,9 @@ jobs:
                      if isinstance(node, yaml.ScalarNode) else None)
           bad = 0
           for p in list(pathlib.Path('.').rglob('*.yml')) + list(pathlib.Path('.').rglob('*.yaml')):
-              if '.git' in p.parts or 'hoast360' in p.parts:
+              # the two submodules are other repositories' files (earshot's
+              # holds CloudFormation templates with their own tags)
+              if '.git' in p.parts or 'hoast360' in p.parts or p.parts[:3] == ('services', 'earshot', 'src'):
                   continue
               try:
                   yaml.safe_load(p.read_text())
@@ -126,6 +119,15 @@ jobs:
                   bad = 1
           sys.exit(bad)
           PY
+
+      - name: the nginx guards against a publisher's own text, and the keep-alive codec the shipped flags ask for
+        run: |
+          # Both read earshot's nginx confs and entrypoint, which live in the
+          # services/earshot/src submodule; this job checks out none, so fetch
+          # that one alone. Without it the earshot halves would skip.
+          git submodule update --init --depth 1 services/earshot/src
+          python3 tests/config/test_rtmp_callback_guards.py
+          python3 tests/config/test_keepalive_codec.py
 
   compose:
     name: compose resolves
