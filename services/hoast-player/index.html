@@ -808,41 +808,50 @@
             // change. The reason itself stays verbatim: those numbers are the
             // diagnosis, and translating them would only obscure them.
             var reason = ep.last_end_reason;
-            // The reason arrives in English, from a small fixed vocabulary, and
-            // means two quite different things. Some reasons are a REFUSAL, where
-            // the channel guidance is the whole point. Others are an ordinary
-            // ending: a stream that ran to its end and was not resumed says
-            // "grace expired", which is bookkeeping, not a diagnosis. Telling
-            // that pusher what channel counts are required reads as if they did
-            // something wrong when they did not, so the guidance is attached
-            // only to the reasons it actually explains.
+            // Telemetry sends a short code beside the English reason
+            // (last_end_code: collect.py _end_code and GATEWAY_END_CODES), and
+            // the sentence here is chosen by the code, so rewording a reason on
+            // the server never changes what this page says. A reason without a
+            // code, or with one this page does not know, is shown as it came,
+            // with no advice. The codes mean two quite different things. Some
+            // are a REFUSAL, where the channel guidance is the whole point.
+            // Others are an ordinary ending: a stream that ran to its end and
+            // was not resumed is grace_expired, which is bookkeeping, not a
+            // diagnosis. Telling that pusher what channel counts are required
+            // reads as if they did something wrong when they did not, so the
+            // guidance is attached only to the codes it actually explains.
             var pl = gnLang() === 'pl';
-            function classify(r) {
+            function classify(code, args, r) {
                 r = r || '';
-                var m = /^unusable audio: (\d+) track\(s\) x (\d+) ch/.exec(r);
-                if (m) {
-                    var t = +m[1], u = t % 10, d100 = t % 100;
-                    var w = t === 1 ? '\u015bcie\u017cka'
-                          : (u >= 2 && u <= 4 && (d100 < 12 || d100 > 14)) ? '\u015bcie\u017cki'
-                          : '\u015bcie\u017cek';
-                    return { audio: true, text: pl
-                        ? 'nieodtwarzalny d\u017awi\u0119k: ' + t + ' ' + w + ' x ' + m[2] + ' ch; oczekiwano 4x4 lub 1x4'
-                        : r };
+                function tracksPl(t) {
+                    var u = t % 10, d100 = t % 100;
+                    return t === 1 ? '\u015bcie\u017cka'
+                         : (u >= 2 && u <= 4 && (d100 < 12 || d100 > 14)) ? '\u015bcie\u017cki'
+                         : '\u015bcie\u017cek';
                 }
-                if (/channel count never resolved/.test(r)) return { audio: true, text: pl
-                    ? 'nie uda\u0142o si\u0119 ustali\u0107 liczby kana\u0142\u00f3w; po\u0142\u0105czenie w \u015brodku strumienia. Uruchom koder ponownie i po\u0142\u0105cz si\u0119 jeszcze raz'
-                    : r };
-                if (/playable output/.test(r)) return { audio: true, text: pl
+                if (code === 'audio_layout' && args) {
+                    var t = +args.tracks, ch = +args.channels;
+                    return { audio: true, text: pl
+                        ? 'nieodtwarzalny d\u017awi\u0119k: ' + t + ' ' + tracksPl(t) + ' x ' + ch + ' ch; oczekiwano 4x4 lub 1x4'
+                        : 'unusable audio: ' + t + ' track(s) x ' + ch + ' ch; expected 4x4 or 1x4' };
+                }
+                // The gateway only suspects a mid-stream join, so the sentence
+                // keeps it a guess.
+                if (code === 'channels_unresolved' && args) {
+                    var n = +args.tracks;
+                    return { audio: true, text: pl
+                        ? n + ' ' + tracksPl(n) + ' d\u017awi\u0119ku, ale nie uda\u0142o si\u0119 ustali\u0107 liczby kana\u0142\u00f3w, by\u0107 mo\u017ce z powodu po\u0142\u0105czenia w \u015brodku strumienia. Uruchom koder ponownie i po\u0142\u0105cz si\u0119 jeszcze raz'
+                        : n + ' audio track(s), but their channel count was never found, perhaps because the connection joined mid-stream. Restart the encoder and connect again' };
+                }
+                if (code === 'no_output') return { audio: true, text: pl
                     ? 'nie wygenerowa\u0142 odtwarzalnego strumienia'
                     : 'it produced no playable output' };
-                if (/^grace expired$/.test(r)) {
+                if (code === 'grace_expired') {
                     // Duration from the arbiter's own config, not a number typed
                     // into prose: GUEST_GRACE_S is tunable and a hardcoded "2
                     // minutes" would quietly start lying the day it changes.
                     var gs = (ep && ep.grace_s) || 0;
-                    var dur = !gs ? '' : (gs % 60 === 0
-                        ? (pl ? ' (' + (gs / 60) + ' min)' : ' (' + (gs / 60) + ' min)')
-                        : (pl ? ' (' + gs + ' s)' : ' (' + gs + ' s)'));
+                    var dur = !gs ? '' : (gs % 60 === 0 ? ' (' + (gs / 60) + ' min)' : ' (' + gs + ' s)');
                     // full: this reason IS the sentence. Wedging it after "The
                     // last test stream ended:" said "ended" twice in a row.
                     return { audio: false, full: true, text: pl
@@ -852,19 +861,19 @@
                 // A refused projection: the reason names the value and the
                 // valid ones, which is the whole diagnosis, so it stays
                 // verbatim in both languages under a "refused" lead.
-                if (/projection/.test(r)) return { audio: false, refused: true, text: r };
-                if (/^operator kill$/.test(r)) return { audio: false, text: pl
+                if (code === 'projection') return { audio: false, refused: true, text: r };
+                if (code === 'operator_kill') return { audio: false, text: pl
                     ? 'zosta\u0142 zatrzymany przez operatora'
                     : 'it was stopped by the operator' };
-                if (/owner broadcast/.test(r)) return { audio: false, text: pl
+                if (code === 'owner_broadcast') return { audio: false, text: pl
                     ? 'zosta\u0142 zako\u0144czony na czas transmisji w\u0142a\u015bciciela'
                     : 'it was ended for an owner broadcast' };
-                if (/session cap/.test(r)) return { audio: false, text: pl
+                if (code === 'session_cap') return { audio: false, text: pl
                     ? 'osi\u0105gn\u0105\u0142 limit d\u0142ugo\u015bci sesji'
                     : 'it reached the session length limit' };
-                return { audio: false, text: r };      // unknown: verbatim, no advice
+                return { audio: false, text: r };      // no code, or unknown: verbatim, no advice
             }
-            var c = classify(ep.last_end_reason);
+            var c = classify(ep.last_end_code, ep.last_end_args, ep.last_end_reason);
             // Dash, not a colon: the audio reasons carry a colon of their own
             // ("unusable audio: 1 track(s) x 2 ch"), and two colons in one
             // sentence reads as a parsing error rather than a sentence. Applied

@@ -849,9 +849,11 @@ class Gateway:
                 why = (f"{rows} audio track(s) but channel count never "
                        f"resolved - mid-stream join without the stream-head "
                        f"PCE? restart the encoder and reconnect")
+                refusal = {"code": "channels_unresolved", "tracks": rows}
             else:
                 why = (f"unusable audio: {tracks} track(s) x {channels} ch; "
                        f"expected 4x4 or 1x4")
+                refusal = {"code": "audio_layout", "tracks": tracks, "channels": channels}
             log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])      # same reason as above: no free retry loop
             # Tell the arbiter WHY, out of band. This refusal happens before
@@ -860,7 +862,7 @@ class Gateway:
             # sender just sees the connection drop. Without this the gateway is
             # the only thing that ever knows, in a container log the pusher
             # cannot read, which cost a tester an evening of guessing.
-            self._notify_reject(why)
+            self._notify_reject(why, **refusal)
             self.events.put(("force_teardown",
                              f"unsupported audio layout ({tracks}x{channels})"))
             return None
@@ -890,7 +892,7 @@ class Gateway:
                    f"carries {' or '.join(pretty[c] for c in allowed)}")
             log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])
-            self._notify_reject(why)
+            self._notify_reject(why, code="video_codec")
             self.events.put(("force_teardown",
                              f"unsupported video codec ({vcodec})"))
             return None
@@ -907,7 +909,7 @@ class Gateway:
         if why:
             log(f"reject {anon_ip(s['ip'])} ({why})")
             self._memoize(s["ip"])
-            self._notify_reject(why, owner_too=True)
+            self._notify_reject(why, owner_too=True, code="projection")
             self.events.put(("force_teardown", "unusable projection"))
             return None
         s["projection"] = projection
@@ -1292,7 +1294,7 @@ class Gateway:
         except Exception:
             return False
 
-    def _notify_reject(self, why, owner_too=False):
+    def _notify_reject(self, why, owner_too=False, code=None, tracks=None, channels=None):
         """Best effort: a refusal the pusher should be told about. Never raises
         and never blocks the teardown - the connection is going away either way,
         and a stalled arbiter must not hold the slot open.
@@ -1300,7 +1302,12 @@ class Gateway:
         Guest refusals always go; an owner's go only with owner_too, which the
         projection refusals set. The owner can read this container's log for
         the rest, but a wrong projection is the one mistake the page itself is
-        expected to name."""
+        expected to name.
+
+        code names the refusal for the player page, which picks its English or
+        Polish sentence by it (telemetry's GATEWAY_END_CODES lists the codes);
+        an audio_layout refusal also sends the track and channel counts, and a
+        channels_unresolved one the track count."""
         if MODE != "guest" and not owner_too:
             return
         if not GW_SECRET:
@@ -1309,6 +1316,12 @@ class Gateway:
             url = (f"{ARBITER_URL}/gw/session/reject"
                    f"?gw={urllib.parse.quote(GW_SECRET)}"
                    f"&reason={urllib.parse.quote(str(why)[:200])}")
+            if code:
+                url += f"&code={urllib.parse.quote(code)}"
+            if tracks is not None:
+                url += f"&tracks={int(tracks)}"
+            if channels is not None:
+                url += f"&channels={int(channels)}"
             urllib.request.urlopen(url, timeout=3).read()
         except Exception as e:
             log(f"reject notice not delivered ({e})")

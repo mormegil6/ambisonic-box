@@ -6,6 +6,7 @@ Tests for the `telemetry` service ([telemetry/collect.py](../../telemetry/collec
 python3 tests/telemetry/test_alert_delivery.py
 python3 tests/telemetry/test_dashboard_http.py
 python3 tests/telemetry/test_encoder_rate.py
+python3 tests/telemetry/test_end_codes.py
 python3 tests/telemetry/test_guest_grace.py
 python3 tests/telemetry/test_health_and_state_writes.py
 python3 tests/telemetry/test_own_project.py
@@ -18,6 +19,7 @@ python3 tests/telemetry/test_retention.py
 | `test_alert_delivery.py` | An alert that Telegram did not accept is sent again on the next poll, and so is the recovery message. A send refused for flood control waits as long as Telegram asks. |
 | `test_dashboard_http.py` | The :8090 server refuses a POST that the browser marks as sent from another site, and lets the guest scripts through on the routes they call. GET serves the dashboard page, `stats.json` and `viewers.csv`, and nothing else from the data folder. A request line it cannot parse gets a 400, not a crash in the handler. |
 | `test_encoder_rate.py` | The encoder rate the "behind realtime" alert is decided on: realtime reads 1.0, a stall is behind, and a pair of polls with an ffmpeg restart between them gives no rate, so a restart cannot raise a false alert. A new process that stalls at once is still caught. |
+| `test_end_codes.py` | Every way a guest session ends reaches the player page as a code it has a sentence for: telemetry's own endings and the SRT gateway's refusals, through the real HTTP route, with the track and channel counts for a wrong audio layout. An unknown code is dropped and the page shows the reason as it came. A state file from before the codes gets one at start, and an operator kill whose publisher leaves before the next ping still ends as a kill. |
 | `test_guest_grace.py` | The guest grace period ends on time even when the wall clock has been stepped back a little. |
 | `test_health_and_state_writes.py` | A service still inside its health-check start period is not reported down. A restart does not fire alerts on counts saved before it. No write to the alert state or the guest logs is lost when two threads write at once. |
 | `test_own_project.py` | telemetry finds the compose project it belongs to from its own container's labels, so a stack started under another project name (`docker compose -p`) still controls its loop source. `COMPOSE_PROJECT_NAME` is used only when Docker cannot say. |

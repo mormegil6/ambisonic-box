@@ -541,14 +541,14 @@ if wait_for "$label: mono guest live" 30 st_is live; then
     # detector arms at 45 s + drop at next 10 s ping + teardown
     wait_for "$label: auto-ended" 90 st_is free || fail "$label: stalled session not auto-ended"
     t1=$(now)
-    reason=$(curl -s "$TEL/api/live" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endpoint",{}).get("last_end_reason",""))')
-    # Assert the INVARIANT prefix, not the channel-count tail. This used to grep
-    # "16-channel" and broke when 1st order became a legal layout and the message
-    # became "...(ambisonic audio required: 4 or 16 channels)". The tail is
-    # documentation that moves whenever accepted layouts change; "no playable
-    # output" is also the substring the player itself keys on to show the banner
-    # (services/hoast-player/index.html), so pinning to it couples the test to the
-    # same contract the shipped consumer depends on.
+    ep=$(curl -s "$TEL/api/live")
+    reason=$(echo "$ep" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endpoint",{}).get("last_end_reason",""))')
+    code=$(echo "$ep" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("endpoint",{}).get("last_end_code") or "")')
+    # The player picks its sentence by the code (services/hoast-player/index.html,
+    # classify), so the code is the contract; the reason is checked only for its
+    # invariant prefix, since its channel-count tail moves whenever the accepted
+    # layouts change (it once said "16-channel" and broke this test).
+    [ "$code" = "no_output" ] || fail "$label: end code not surfaced (got: '$code', reason '$reason')"
     echo "$reason" | grep -q "no playable output" || fail "$label: end reason not surfaced (got: '$reason')"
     docker rm -f guestpush-tmono >/dev/null 2>&1 || true
     # NO cooldown after a stall: an immediate correct retry must be accepted

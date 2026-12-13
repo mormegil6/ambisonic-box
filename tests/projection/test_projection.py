@@ -473,6 +473,7 @@ class TelemetryState(unittest.TestCase):
         self.assertEqual(ep["state"], "free")
         self.assertIn("unknown projection '360-4d'", ep["last_end_reason"])
         self.assertIn("use 360-2d, 360-3d, 180-2d or 180-3d", ep["last_end_reason"])
+        self.assertEqual(ep["last_end_code"], "projection")
         self.assertEqual(self.live(), (None, None))
 
     def test_guest_refusal_does_not_touch_a_live_session(self):
@@ -855,6 +856,7 @@ class TelemetryState(unittest.TestCase):
         ep = tel.guest_public()
         self.assertEqual(ep["state"], "free")
         self.assertIn("unknown projection 'fisheye'", ep["last_end_reason"])
+        self.assertEqual(ep["last_end_code"], "projection")
 
     def test_guest_name_starting_with_an_angle_bracket_is_sanitised_and_admitted(self):
         # earshot's exec line takes such a name as an argument, not as a

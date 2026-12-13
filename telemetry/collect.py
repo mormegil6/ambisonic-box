@@ -1060,6 +1060,10 @@ _guest = {"state": "free", "name": None, "addr": None, "start": None,
           "terminating": None, "cooldown_until": None,
           "reports": 0, "last_report_alert": None,
           "last_end": None, "last_end_reason": None,
+          # the reason as a code the page translates (_end_code), and the
+          # numbers that go with it: {"tracks", "channels"} for audio_layout,
+          # {"tracks"} for channels_unresolved
+          "last_end_code": None, "last_end_args": None,
           "direct": False, "session": None,
           # what the session's sender declared with projection= (None: nothing)
           "projection": None}
@@ -1141,6 +1145,33 @@ _owner_miss = [0]          # consecutive owner_tick probes with no publisher
 OWNER_END_REASON = "ended for an owner broadcast"   # NOT in _guest_end_locked's
                            # cooldown list on purpose: a guest preempted for an
                            # owner is innocent, so no 300 s cooldown afterwards
+# The other reasons a guest session ends with. /api/live sends a short code
+# beside the English reason (_end_code), and the player page picks its English
+# or Polish sentence by the code, so rewording a reason here never changes what
+# the page shows. Reasons that carry numbers are built from the prefixes, so
+# their code follows any rewording too.
+GRACE_END_REASON = "grace expired"
+CAP_END_REASON = "session cap"
+KILL_END_REASON = "operator kill"
+NO_OUTPUT_PREFIX = "no playable output"
+TEMP_PREFIX = "host temperature "
+RATE_PREFIX = "stream bitrate "
+# Codes the SRT gateway sends with a refusal (/gw/session/reject), checked
+# against this list so the page never meets a code it does not know.
+GATEWAY_END_CODES = ("audio_layout", "channels_unresolved", "video_codec", "projection")
+
+
+def _end_code(reason):
+    """The code for a reason this file writes, or None for any other."""
+    exact = {GRACE_END_REASON: "grace_expired", CAP_END_REASON: "session_cap",
+             KILL_END_REASON: "operator_kill", OWNER_END_REASON: "owner_broadcast"}
+    if reason in exact:
+        return exact[reason]
+    for prefix, code in ((NO_OUTPUT_PREFIX, "no_output"), (TEMP_PREFIX, "temperature"),
+                         (RATE_PREFIX, "bitrate")):
+        if reason and reason.startswith(prefix):
+            return code
+    return None
 
 # What the owner on air declared, on disk, so a telemetry restart in the middle
 # of an owner session does not turn a 180-2d picture into a 360-2d one. It is
@@ -1699,6 +1730,9 @@ def guest_public():
     # commonest failure, wrong audio layout, is also the most confusing)
     if st.get("last_end") and now - st["last_end"] < 600 and st.get("last_end_reason"):
         out["last_end_reason"] = st["last_end_reason"]
+        out["last_end_code"] = st.get("last_end_code")
+        if st.get("last_end_args"):
+            out["last_end_args"] = st["last_end_args"]
     # guest_publish() 403s every guest for the whole owner session (the
     # owner-live latch), but until now that never showed here: a would-be
     # guest reading "free" had no way to know a push would be rejected.
@@ -1751,9 +1785,9 @@ def _guest_verdict_locked():
     if _guest["kill"]:
         # never clobber a reason set by whoever armed the kill (the stall
         # detector rides the same flag with its own reason)
-        reason = _guest["terminating"] or "operator kill"
+        reason = _guest["terminating"] or KILL_END_REASON
     elif _guest["start"] and time.time() - _guest["start"] > GUEST_MAX_S:
-        reason = "session cap"
+        reason = CAP_END_REASON
     else:
         reason = _guest_limits_exceeded()
     if reason:
@@ -1775,7 +1809,7 @@ def _guest_end_locked(reason):
     # not, and neither does a stalled transcode: that is usually an innocent
     # misconfiguration whose fix should be retryable immediately
     cooldown = (time.time() + GUEST_COOLDOWN_S
-                if reason in ("session cap", "operator kill") and GUEST_COOLDOWN_S > 0
+                if reason in (CAP_END_REASON, KILL_END_REASON) and GUEST_COOLDOWN_S > 0
                 else None)
     if _stall_timer[0]:
         _stall_timer[0].cancel(); _stall_timer[0] = None
@@ -1796,7 +1830,8 @@ def _guest_end_locked(reason):
                   terminating=None, cooldown_until=cooldown,
                   reports=0, last_report_alert=None, direct=False, session=None,
                   projection=None,
-                  last_end=time.time(), last_end_reason=reason)
+                  last_end=time.time(), last_end_reason=reason,
+                  last_end_code=_end_code(reason), last_end_args=None)
     _guest_save()
     _resume_flag[0] = True
     print(f"guest session ended ({reason})"
@@ -1808,9 +1843,9 @@ def _guest_end_locked(reason):
     # in _guest_stall_arm, so alerting again here would double-send for that
     # one session. That leaves a natural stop (nobody reconnected within grace)
     # and hitting the absolute session cap, both of which happen unattended.
-    if reason == "grace expired":
+    if reason == GRACE_END_REASON:
         telegram(f"guest stream '{mask_name(name)}' ended after {dur_short(dur)}")
-    elif reason == "session cap":
+    elif reason == CAP_END_REASON:
         telegram(f"guest stream '{mask_name(name)}' ended after {dur_short(dur)}: "
                  f"hit the {round(GUEST_MAX_S / 3600, 1)}h session limit")
 
@@ -1923,7 +1958,7 @@ def guest_tick():
         if _guest["state"] == "grace" and _guest["grace_started"]:
             left = GUEST_GRACE_S - (now - _guest["grace_started"])
             if left <= 0:
-                ended = "grace expired"
+                ended = GRACE_END_REASON
                 _guest_end_locked(ended)
             else:
                 # Not yet, by the wall clock: aim the timer at what is left.
@@ -2062,7 +2097,8 @@ def guest_publish(name, addr, projection=None):
             # recorded while the slot is free, as gw_reject does, so a
             # stranger's bad link never overwrites a real session's ending
             if _guest["state"] == "free":
-                _guest.update(last_end=time.time(), last_end_reason=proj_err)
+                _guest.update(last_end=time.time(), last_end_reason=proj_err,
+                              last_end_code="projection", last_end_args=None)
                 _guest_save()
             print(f"guest publish rejected ({proj_err}): {mask_name(name)} from {anon_ip(addr)}",
                   flush=True)
@@ -2194,8 +2230,12 @@ def guest_done(name):
         if _guest["state"] not in ("live", "handover") \
                 or (_guest["name"] and name != _guest["name"]):
             return 200                      # stale/zombie notification
-        if _guest["terminating"]:
-            ended = _guest["terminating"]
+        # kill as well as terminating: an operator kill on a live session sets
+        # only kill, and terminating waits for the next update ping, up to
+        # 10 s later. A publisher that left inside that window used to go to
+        # grace and end there as "grace expired", without its cooldown.
+        if _guest["terminating"] or _guest["kill"]:
+            ended = _guest["terminating"] or KILL_END_REASON
             _guest_end_locked(ended)
         else:
             _guest.update(state="grace", grace_started=time.time())
@@ -2389,7 +2429,7 @@ def gw_done(role, session):
     return 200, {}
 
 
-def gw_reject(role, reason):
+def gw_reject(role, reason, code=None, tracks=None, channels=None):
     """/gw/session/reject - a push the gateway refused BEFORE it could claim.
 
     The claim is what creates a session here, and the gateway probes the audio
@@ -2428,7 +2468,17 @@ def gw_reject(role, reason):
     with _guest_lock:
         if _guest["state"] != "free":
             return 200, {}
-        _guest.update(last_end=time.time(), last_end_reason=reason)
+        code = code if code in GATEWAY_END_CODES else None
+        end_args = None
+        try:
+            if code == "audio_layout":
+                end_args = {"tracks": int(tracks), "channels": int(channels)}
+            elif code == "channels_unresolved":
+                end_args = {"tracks": int(tracks)}
+        except (TypeError, ValueError):
+            code = None         # no numbers: the page shows the reason as it came
+        _guest.update(last_end=time.time(), last_end_reason=reason,
+                      last_end_code=code, last_end_args=end_args)
         _guest_save()
     print(f"guest push refused ({reason})", flush=True)
     return 200, {}
@@ -2513,7 +2563,7 @@ def _guest_limits_exceeded():
             print(f"guest resource guard: {t}C >= {GUEST_MAX_TEMP_C}C "
                   f"({_guest_strikes['temp']}/{GUEST_LIMIT_STRIKES})", flush=True)
             if _guest_strikes["temp"] >= GUEST_LIMIT_STRIKES:
-                reason = f"host temperature {t}C (limit {GUEST_MAX_TEMP_C}C)"
+                reason = f"{TEMP_PREFIX}{t}C (limit {GUEST_MAX_TEMP_C}C)"
         else:
             _guest_strikes["temp"] = 0
 
@@ -2532,7 +2582,7 @@ def _guest_limits_exceeded():
             print(f"guest resource guard: {m:.1f} Mbps > {GUEST_MAX_MBPS} Mbps "
                   f"({_guest_strikes['rate']}/{GUEST_LIMIT_STRIKES})", flush=True)
             if _guest_strikes["rate"] >= GUEST_LIMIT_STRIKES:
-                reason = (f"stream bitrate {m:.1f} Mbps exceeds this server's "
+                reason = (f"{RATE_PREFIX}{m:.1f} Mbps exceeds this server's "
                           f"limit of {GUEST_MAX_MBPS:g} Mbps")
         else:
             _guest_strikes["rate"] = 0
@@ -2552,7 +2602,7 @@ def guest_kill():
             _guest_save()
             return {"ok": True, "state": "ending", "within_s": 10}
         if _guest["state"] == "grace":
-            ended = "operator kill"
+            ended = KILL_END_REASON
             _guest_end_locked(ended)
     if ended:
         _resume_after_guest()
@@ -3184,7 +3234,7 @@ def _guest_stall_arm():
             age = segment_age()
             if age is not None and age < SEG_STALE_S:
                 return              # segments flowing; healthy session
-            _guest["terminating"] = "no playable output (ambisonic audio required: 4 or 16 channels)"
+            _guest["terminating"] = NO_OUTPUT_PREFIX + " (ambisonic audio required: 4 or 16 channels)"
             _guest["kill"] = True   # dropped at the next update ping
             _guest_save()
         print("guest transcode stalled; ending the session "
@@ -3302,6 +3352,11 @@ def _guest_boot():
         st = json.loads(GSTATE.read_text())
         with _guest_lock:
             _guest.update({k: st.get(k, _guest[k]) for k in _guest})
+            # a file written before the end codes existed: give the reason the
+            # code the page now picks its sentence by (gateway refusals have
+            # none here and show as written, for the 10 minutes they are shown)
+            if _guest["last_end_reason"] and not _guest["last_end_code"]:
+                _guest["last_end_code"] = _end_code(_guest["last_end_reason"])
             # a file written before 360-2d and 180-2d existed holds plain 360
             # or 180; /api/live reports one spelling
             p = _guest["projection"]
@@ -4302,7 +4357,9 @@ def dashboard_handler():
                     code, body = gw_done(role, (args.get("session") or [""])[0])
                     return self._json(code, body)
                 if act == "reject":
-                    code, body = gw_reject(role, (args.get("reason") or [""])[0])
+                    first = lambda k: (args.get(k) or [None])[0]
+                    code, body = gw_reject(role, first("reason") or "", first("code"),
+                                           first("tracks"), first("channels"))
                     return self._json(code, body)
                 return self._json(404, {"error": "not found"})
             if p == "/rtmp/owner/notify":
