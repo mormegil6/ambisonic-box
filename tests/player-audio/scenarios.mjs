@@ -43,6 +43,9 @@
 // then sit off the picture, as a whole-sample shift of an exact copy or a
 // crossfade between two such copies (judge.mjs), and the run prints the
 // largest per-second median of that lag.
+// audioDelayMs: the page's sound delay (SegmentAudioFeed audioDelayS,
+// positive: the sound later); the sound must then be the picture's media that
+// far back, sample for sample (judge.mjs).
 // signal: 'tones' (default) or 'bursts', the clip that thuds when a segment
 // is decoded cold (make-fixture.sh). placement: 'container' (default) or
 // 'manifest', where the reference puts each sample (run.mjs). mainThread:
@@ -240,6 +243,23 @@ export const SCENARIOS = [
         name: 'baseline',
         what: 'a fast network and nothing in the way: every sample must be the stream\'s own',
         runS: 20,
+    },
+    // The page delays the sound for a screen that shows the picture late
+    // (index.html, ?audioDelay=): every sample must be the stream's own,
+    // that far behind (or ahead of) the picture, across a start and two seeks.
+    {
+        name: 'audio-delay-later',
+        what: 'the page delays the sound by 40 ms; seek from 5 s to 15 s, then from 19 s back to 3 s',
+        runS: 24,
+        audioDelayMs: 40,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+    },
+    {
+        name: 'audio-delay-earlier',
+        what: 'the page plays the sound 40 ms early; seek from 5 s to 15 s, then from 19 s back to 3 s',
+        runS: 24,
+        audioDelayMs: -40,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
     },
     // The two clocks disagree: the audio context runs off the picture's clock,
     // as an iPhone's ran 17 ppm fast (measured 2026-12-12, 18.9 ms in 18 min).

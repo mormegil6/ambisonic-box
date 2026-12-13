@@ -626,6 +626,21 @@
         // made the player as tall as it is wide.
         hoast360.videoPlayer.aspectRatio('2:1');
 
+        // ?audioDelay=<ms> delays the sound against the picture (negative:
+        // earlier), at most 250 ms either way. It is in no menu: it is for
+        // measuring a screen (the photodiode rig) and for the operator trying
+        // a value. Screens show the picture after the sound reaches the ear,
+        // by 0 to 80 ms in what has been measured (lipsync-acoustic-test,
+        // RESULTS.md Part 2). Where the <video> element plays the sound
+        // itself (Firefox) it does nothing.
+        (function () {
+            var q = new URLSearchParams(location.search).get('audioDelay');
+            if (q === null || q.trim() === '' || typeof hoast360.setAudioDelay !== 'function') return;
+            var ms = Number(q);
+            if (!isFinite(ms)) { console.warn('audioDelay=' + q + ' is not a number of milliseconds; ignored'); return; }
+            console.info('sound delayed by ' + Math.round(hoast360.setAudioDelay(ms / 1000) * 1000) + ' ms (audioDelay)');
+        })();
+
         // The player is initialised only once the manifest advertises enough
         // media. dash.js is pinned to a 30 s live delay and throws
         // "Cannot read properties of null (reading 'range')" on a shorter

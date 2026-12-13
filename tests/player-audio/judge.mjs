@@ -71,9 +71,13 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
             media[k] = j; spanOf[k] = i;
         }
     });
+    // a page's sound delay (sc.audioDelayMs): the sound is the picture's
+    // media that far back, so the first moments after a start or a seek
+    // carry the content just before it, or silence at the clip's start
+    const delaySmp = Math.round((sc.audioDelayMs || 0) / 1000 * sr);
     const expected = out.map(() => new Float32Array(len));
     for (let k = 0; k < len; k++) {
-        const j = media[k];
+        const j = media[k] < 0 ? -1 : media[k] - delaySmp;
         if (j < 0) continue;
         const R = runOf(spanOf[k]);
         const pOf = placementOf(R), ref = R.ref;
