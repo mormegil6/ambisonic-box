@@ -570,7 +570,7 @@ if [ -n "$init_v" ] && [ -f "$init_v" ] && [ -n "$chunk_v" ]; then
     case "$vinfo" in
         *"(pc,"*|*"(full,"*)
             if [ "$VIDEO_CODEC" = "vp09" ]; then
-                fail "delivered video is FULL-RANGE VP9, the combination that breaks the dash.js/MSE player on real GPU browsers while passing headless (lip-sync-test/RESULTS.md). Convert the master: -vf scale=in_range=pc:out_range=tv -color_range tv"
+                fail "delivered video is FULL-RANGE VP9, the combination that breaks the dash.js/MSE player on real GPU browsers while passing headless (studies/segment-duration/RESULTS.md). Convert the master: -vf scale=in_range=pc:out_range=tv -color_range tv"
             fi
             log "NOTE: delivered video is full range, but H.264, which browsers handle. Switching FFMPEG_FLAGS to VP9 with this source WOULD produce the broken combination - convert the master first"
             ;;

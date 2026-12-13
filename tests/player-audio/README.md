@@ -31,7 +31,7 @@ Where each reference sample belongs is read from the file itself, not from the m
 
 The player places audio differently: each segment's decoded samples end where the manifest says the segment ends. Each clip's first line in the output says where the two placements disagree. On ffmpeg's SegmentTimeline clips they agree everywhere except the last 6.5 ms of the stream (the end padding of the last packet). On ffmpeg's `@duration` clip they disagree by 6.5 ms throughout, because the `@duration` grid starts every segment exactly on the 2-second mark while the container starts it 312 samples earlier. One scenario (`duration-container-time`) judges that clip by the container and is expected to fail; the two other `@duration` scenarios are judged by the manifest, so that any other fault on that path still shows.
 
-How far sound and picture then sit apart on a real screen is measured end to end by the [lip-sync harness](../../lip-sync-test/RESULTS.md), not here.
+How far sound and picture then sit apart on a real screen is measured end to end by the [A/V offset harness](../../studies/av-offset/RESULTS.md), not here.
 
 The simulated picture logs which media time it shows at every moment, through plays, pauses, seeks, loop rewinds and live encoder restarts. The expected output at each moment is the reference sample for that media time.
 

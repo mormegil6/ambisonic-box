@@ -30,7 +30,7 @@
 # 2026-08-15: `-ac 16` there resolves to layout "9.1.6", which the encoder
 # refuses, and naming `hexadecagonal` explicitly is refused too; c92c6cbf19
 # removed the aac_pce_configs[] entries above OCTAGONAL, reported as
-# FFmpeg#24218). The published results in aac-bitrate-test/ were measured with
+# FFmpeg#24218). The published results in studies/aac-bitrate/ were measured with
 # FFmpeg 7.1's encoder, the image's up to v1.5.x, which took `hexadecagonal`.
 # From v1.6.0 the image carries FFmpeg 9.1, whose encoder takes 16 channels
 # only when they are tagged "ambisonic 3" (the ambisonic PCE configurations
@@ -53,9 +53,9 @@ AQ=${AMBIQUAL_DIR:-$HOME/Downloads-repos/Ambiqual}
 # The corpus path, the five recordings and the window picker are shared with
 # measure-opus-compression.sh so the two studies cannot drift apart.
 . "$SELF/lib/corpus-excerpts.sh" || { echo "cannot source lib/corpus-excerpts.sh" >&2; exit 2; }
-W=${WORKDIR:-$PWD/aac-bitrate-test/work}
-OUT=${OUTFILE:-$PWD/aac-bitrate-test/results.tsv}
-MANIFEST=${MANIFEST:-$PWD/aac-bitrate-test/excerpts.tsv}
+W=${WORKDIR:-$PWD/studies/aac-bitrate/work}
+OUT=${OUTFILE:-$PWD/studies/aac-bitrate/results.tsv}
+MANIFEST=${MANIFEST:-$PWD/studies/aac-bitrate/excerpts.tsv}
 LEN=${EXCERPT_S:-30}
 SR=48000   # every corpus source is 48 kHz (verified against corpus_statistics.csv)
 END_SAMPLE=$(( LEN * SR ))

@@ -597,7 +597,7 @@ services:
     logging: *bounded-logs
 
   # Offline VOD packaging - NOT in the live path. Also drives the A/V-sync
-  # measurement scripts (lip-sync-test/), which is why that dir is mounted.
+  # measurement scripts (studies/segment-duration/), which is why that dir is mounted.
   # Usage: docker compose run --rm shaka <packager args>
   shaka:
     # BUILT, not pulled. The official image writes the Opus dOps box
@@ -613,7 +613,7 @@ services:
     volumes:
       - dash-output:/output
       - ./content:/content:ro
-      - ./lip-sync-test:/lip-sync-test
+      - ./studies/segment-duration:/studies/segment-duration
     restart: "no"
 
 volumes:

@@ -39,7 +39,7 @@ try {
 // ------------------------------------------------------------ bundle
 async function bundle() {
     const webpack = createRequire(path.join(checkout, 'package.json'))('webpack');
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rotator-test-'));
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'studies/rotator-'));
     try {
         const entry = path.join(dir, 'entry.mjs');
         fs.writeFileSync(entry,

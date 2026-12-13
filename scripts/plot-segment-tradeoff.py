@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Segment-duration trade-off figure for the lip-sync measurement (lip-sync-test/RESULTS.md).
+"""Segment-duration trade-off figure for the lip-sync measurement (studies/segment-duration/RESULTS.md).
 
-Regenerates lip-sync-test/segment-tradeoff-<date>.{png,svg} from the RESULTS.md
+Regenerates studies/segment-duration/segment-tradeoff-<date>.{png,svg} from the RESULTS.md
 numbers, where <date> is the YYYY-MM the measurement was taken (not the day the
 plot was drawn). Pass it explicitly:
 
@@ -29,7 +29,7 @@ if len(sys.argv) != 2 or not re.fullmatch(r"\d{4}-\d{2}", sys.argv[1]):
         "usage: plot-segment-tradeoff.py YYYY-MM\n"
         "\n"
         "  YYYY-MM is the month the MEASUREMENT was taken, per the Date line in\n"
-        "  lip-sync-test/RESULTS.md. The figures currently in the tree are 2026-06.\n"
+        "  studies/segment-duration/RESULTS.md. The figures currently in the tree are 2026-06.\n"
         "\n"
         "  It is required rather than defaulted to the current month on purpose.\n"
         "  This script does not measure anything: it plots numbers transcribed\n"
@@ -97,6 +97,6 @@ fig.text(0.5, 0.02,
 fig.tight_layout(rect=(0, 0.12, 1, 1))
 # PNG for inline markdown / quick view; SVG (vector) for web pages and print.
 for ext, kw in (("png", {"dpi": 160}), ("svg", {})):
-    out = f"lip-sync-test/segment-tradeoff-{MEASURED}.{ext}"
+    out = f"studies/segment-duration/segment-tradeoff-{MEASURED}.{ext}"
     fig.savefig(out, **kw)
     print("wrote", out)

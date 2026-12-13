@@ -22,9 +22,9 @@ cd "$SELF/.."
 # AMBIQUAL is not vendored: it is a separate GPL-free research tool with its
 # own dependencies, and it needs a local patch to run at all (see RESULTS.md).
 AQ=${AMBIQUAL_DIR:-$HOME/Downloads-repos/Ambiqual}
-W=${WORKDIR:-$PWD/opus-compression-test/work}
-OUT=$PWD/opus-compression-test/results.tsv
-MANIFEST=${MANIFEST:-$PWD/opus-compression-test/excerpts.tsv}
+W=${WORKDIR:-$PWD/studies/opus-compression/work}
+OUT=$PWD/studies/opus-compression/results.tsv
+MANIFEST=${MANIFEST:-$PWD/studies/opus-compression/excerpts.tsv}
 LEN=${EXCERPT_S:-30}
 # Corpus path, the five recordings and the window picker, shared with
 # measure-aac-bitrate.sh so the two studies cannot drift apart.

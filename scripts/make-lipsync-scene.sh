@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build a lip-sync "scene" variant: a GOP-matched, limited-range excerpt of the
-# 4K master, packaged at 2 s segments into lip-sync-test/dash_<LABEL>/ for the
-# matching tab in lip-sync-test/index.html.
+# 4K master, packaged at 2 s segments into studies/segment-duration/dash_<LABEL>/ for the
+# matching tab in studies/segment-duration/index.html.
 #
 # Why this exists separately from package-dash-variants.sh: that script builds
 # the four segment-duration variants (0.5/1/2/4 s) from the start of the master,
@@ -12,7 +12,7 @@
 # Two things this guarantees that bare ffmpeg cuts do not:
 #   1. limited-range (tv) VP9 (-vf scale=in_range=pc:out_range=tv -color_range
 #      tv). The 4K master is full-range (pc); full-range VP9 breaks the
-#      dash.js/MSE player (PIPELINE_ERROR_DECODE). See lip-sync-test/RESULTS.md.
+#      dash.js/MSE player (PIPELINE_ERROR_DECODE). See studies/segment-duration/RESULTS.md.
 #   2. -g 60 so keyframes land on the 2 s segment boundaries (29.97/30 fps).
 #
 # Usage: scripts/make-lipsync-scene.sh [START] [DURATION] [LABEL] [MASTER]
@@ -45,7 +45,7 @@ fi
 EXCERPT="content/lipsync_${LABEL}_g${GOP}.webm"
 SPLIT_V="content/.scene-split-video.webm"
 SPLIT_A="content/.scene-split-audio.webm"
-OUTDIR="lip-sync-test/dash_${LABEL}"
+OUTDIR="studies/segment-duration/dash_${LABEL}"
 trap 'rm -f "${REPO_ROOT}/${SPLIT_V}" "${REPO_ROOT}/${SPLIT_A}"' EXIT
 
 echo "Encoding ${DURATION}s excerpt from ${MASTER} at ${START} (tv range, -g ${GOP})..."
@@ -66,12 +66,12 @@ mkdir -p "${OUTDIR}"
 docker compose --profile tools run --rm --no-deps \
     --user "$(id -u):$(id -g)" \
     shaka \
-    "in=/content/$(basename "${SPLIT_V}"),stream=video,init_segment=/lip-sync-test/dash_${LABEL}/video_init.webm,segment_template=/lip-sync-test/dash_${LABEL}/video_\$Number\$.webm" \
-    "in=/content/$(basename "${SPLIT_A}"),stream=audio,init_segment=/lip-sync-test/dash_${LABEL}/audio_init.webm,segment_template=/lip-sync-test/dash_${LABEL}/audio_\$Number\$.webm" \
+    "in=/content/$(basename "${SPLIT_V}"),stream=video,init_segment=/studies/segment-duration/dash_${LABEL}/video_init.webm,segment_template=/studies/segment-duration/dash_${LABEL}/video_\$Number\$.webm" \
+    "in=/content/$(basename "${SPLIT_A}"),stream=audio,init_segment=/studies/segment-duration/dash_${LABEL}/audio_init.webm,segment_template=/studies/segment-duration/dash_${LABEL}/audio_\$Number\$.webm" \
     --segment_duration "${SEG}" \
     --generate_static_live_mpd \
-    --mpd_output "/lip-sync-test/dash_${LABEL}/manifest.mpd"
+    --mpd_output "/studies/segment-duration/dash_${LABEL}/manifest.mpd"
 
 echo
-echo "Done. dash_${LABEL}/ is served by the '${LABEL}' tab in lip-sync-test/index.html."
-echo "  cd lip-sync-test && python3 -m http.server 9000   # then open http://localhost:9000"
+echo "Done. dash_${LABEL}/ is served by the '${LABEL}' tab in studies/segment-duration/index.html."
+echo "  cd studies/segment-duration && python3 -m http.server 9000   # then open http://localhost:9000"

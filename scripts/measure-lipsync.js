@@ -1,6 +1,6 @@
-/* Lip-sync / segment-duration measurement (see lip-sync-test/RESULTS.md).
+/* Lip-sync / segment-duration measurement (see studies/segment-duration/RESULTS.md).
  *
- * Drives lip-sync-test/index.html in headless Chromium and measures, for each
+ * Drives studies/segment-duration/index.html in headless Chromium and measures, for each
  * DASH variant (0.5 s / 1 s / 2 s / 4 s segments):
  *   - startup latency (play() -> clock advancing)
  *   - playback ratio (video clock vs wall clock) and stall count
@@ -11,12 +11,12 @@
  * play through ONE media element - MSE keeps them locked to the same clock,
  * and the lip-sync offset a viewer experiences is whatever timestamp offset
  * the packaging baked in. That part is measured statically with ffprobe by
- * scripts/package-dash-variants.sh's companion check in lip-sync-test/RESULTS.md
+ * scripts/package-dash-variants.sh's companion check in studies/segment-duration/RESULTS.md
  * (audio vs video start_time per variant); this script measures the dynamic
  * playback behaviour that the segment duration actually changes.
  *
  * Prerequisites: npm i -D playwright-core http-server (repo root), variants
- * packaged into lip-sync-test/dash_*s/ first.
+ * packaged into studies/segment-duration/dash_*s/ first.
  *
  * Run: node scripts/measure-lipsync.js
  */
@@ -24,7 +24,7 @@ const { chromium } = require('playwright-core');
 const { spawn } = require('child_process');
 const path = require('path');
 
-const ROOT = path.join(__dirname, '..', 'lip-sync-test');
+const ROOT = path.join(__dirname, '..', 'studies/segment-duration');
 const PORT = 8890;
 const VARIANTS = ['0.5s', '1s', '2s', '4s'];
 const SAMPLE_SECONDS = 20;

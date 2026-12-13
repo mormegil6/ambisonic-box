@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""AAC contribution-bitrate figure for the study (aac-bitrate-test/RESULTS.md).
+"""AAC contribution-bitrate figure for the study (studies/aac-bitrate/RESULTS.md).
 
-Regenerates aac-bitrate-test/bitrate-curve-<date>.{png,svg} from
-aac-bitrate-test/results.tsv, where <date> is the YYYY-MM the measurement was
+Regenerates studies/aac-bitrate/bitrate-curve-<date>.{png,svg} from
+studies/aac-bitrate/results.tsv, where <date> is the YYYY-MM the measurement was
 taken (not the day the plot was drawn):
 
     python3 scripts/plot-aac-bitrate.py 2026-08
@@ -40,11 +40,11 @@ if len(sys.argv) != 2 or not re.fullmatch(r"\d{4}-\d{2}", sys.argv[1]):
         "usage: plot-aac-bitrate.py YYYY-MM\n"
         "\n"
         "  YYYY-MM is the month the MEASUREMENT was taken, per the Date line in\n"
-        "  aac-bitrate-test/RESULTS.md.\n"
+        "  studies/aac-bitrate/RESULTS.md.\n"
         "\n"
         "  Required rather than defaulted to the current month, for the same\n"
         "  reason as the other plot-*.py scripts here: this does not measure\n"
-        "  anything, it plots aac-bitrate-test/results.tsv. Defaulting would let\n"
+        "  anything, it plots studies/aac-bitrate/results.tsv. Defaulting would let\n"
         "  a styling tweak stamp a fresh month onto old data."
     )
 MEASURED = sys.argv[1]
@@ -54,7 +54,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 
-rows = list(csv.DictReader(open("aac-bitrate-test/results.tsv"), delimiter="\t"))
+rows = list(csv.DictReader(open("studies/aac-bitrate/results.tsv"), delimiter="\t"))
 RATES = sorted(set(int(r["kbps_per_ch"]) for r in rows))
 ITEMS = sorted(set(r["item"] for r in rows))
 
@@ -119,6 +119,6 @@ fig.text(0.5, 0.02,
 
 fig.tight_layout(rect=(0, 0.13, 1, 1))
 for ext, kw in (("png", {"dpi": 160}), ("svg", {})):
-    out = f"aac-bitrate-test/bitrate-curve-{MEASURED}.{ext}"
+    out = f"studies/aac-bitrate/bitrate-curve-{MEASURED}.{ext}"
     fig.savefig(out, **kw)
     print("wrote", out)

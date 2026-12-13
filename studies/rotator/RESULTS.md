@@ -1,38 +1,14 @@
-# Rotator test: pitch and roll in HoastRotator
+# Rotator: pitch and roll in HoastRotator, results
 
 `HoastRotator.updateRotationFromCamera` in [HOAST360](https://github.com/thomasdeppisch/hoast360) turns the sound field to follow the view, and it gets pitch and roll backwards: looking up at a source moves the sound further up, and tilting the head in a headset rolls the sound field the wrong way. Turning left and right is correct.
 
 The fix is four minus signs in the matrix that `updateRotationFromCamera` builds, on branch [`fix-rotator-pitch-roll`](https://github.com/mormegil6/hoast360/tree/fix-rotator-pitch-roll) of mormegil6/hoast360 (commit 2fea5dd). This folder holds two checks that run the original `dependencies/HoastRotator.js` (thomasdeppisch/hoast360 master, commit 03b97db) and the fixed one side by side, their results, and the record of a blind listening test in a headset. In the checks and the results, "old" is the original file and "new" is the fixed one.
 
+How to run the checks yourself is in [README.md](README.md).
+
 ## Conventions
 
 Directions are in ambisonic axes: x front, y left, z up. Azimuth is positive to the left, elevation positive up, both in degrees. A head pose is yaw (positive turned left), pitch (positive looking up) and roll (positive tilted toward the left shoulder, so the right ear goes up). A point in the 360 picture is given the same way: azimuth 0 is the centre column, positive left of centre; elevation positive above the middle row.
-
-## What you need
-
-- Node.js 22.15 or later.
-- A clone of thomasdeppisch/hoast360 with `npm install` run in it. Both checks take three.js (r125), videojs-xr 0.1.0, spherical-harmonic-transform, numeric and webpack from its `node_modules`, so they use the same versions the player is built from.
-- The fixed `HoastRotator.js`. A second clone of the fix branch is the simplest way; it needs no `npm install`.
-- For the browser check only: `playwright-core`, which `npm install` in the root of this repository installs (with only this folder copied elsewhere, `npm install --no-save playwright-core` inside it does the same), and Google Chrome. Without Chrome the check uses Playwright's own Chromium, which `npx playwright-core install chromium` downloads.
-
-## Run the checks
-
-From an empty folder:
-
-```sh
-git clone https://github.com/thomasdeppisch/hoast360
-git clone --branch fix-rotator-pitch-roll https://github.com/mormegil6/hoast360 hoast360-fix
-git clone https://github.com/mormegil6/ambisonic-box
-(cd hoast360 && npm install)
-(cd ambisonic-box && npm install)
-cd ambisonic-box/rotator-test
-node maths-check.mjs ../../hoast360 ../../hoast360/dependencies/HoastRotator.js ../../hoast360-fix/dependencies/HoastRotator.js
-node browser-check.mjs ../../hoast360 ../../hoast360/dependencies/HoastRotator.js ../../hoast360-fix/dependencies/HoastRotator.js
-```
-
-Each script takes the hoast360 clone, the old `HoastRotator.js` and the new one, in that order. Any two `HoastRotator.js` files can be compared this way. Each prints a short table and writes its TSV files into `results/`, replacing the ones there, so `git diff results/` shows whether a run on another machine agrees. A fourth argument writes them to another folder instead. The maths check takes about 2 seconds, the browser check about 5.
-
-The maths check prints one warning from three.js, `THREE.Quaternion: .inverse() has been renamed to invert()`. It comes from the OrbitControls in videojs-xr 0.1.0 and does not affect the results.
 
 ## Check 1: maths-check.mjs
 
@@ -91,14 +67,3 @@ How to read the file: one line per case. `view` is where the window camera actua
 ## The headset test: results/quest3-tilt-test.txt
 
 A blind listening test on a Meta Quest 3 in the Meta Quest Browser, in WebXR, run by a colleague who did not write the fix. The test clip held a still sound source 60 degrees above the front of the picture. In each trial the listener faced the front, tilted the head toward the left shoulder, which raises the right ear, and answered whether the sound moved toward the raised right ear, toward the lowered left ear, or could not tell. "Variant new" is the fixed rotator and "variant old" the original; with the fix the sound should move toward the raised right ear. Two practice trials came first and said which way the sound would move; the twelve trials after them came in a shuffled order and did not. Each trial line gives the variant, the answer and the largest tilt to each side that the headset reported. In the twelve trials the head was tilted 52 to 65 degrees to the left (in trials 1 and 2 it also went 46 to 49 degrees to the right); the fixed rotator was heard toward the raised ear in 6 of 6 trials and the original toward the lowered ear in 6 of 6. The test page itself is not published.
-
-## Files
-
-- `maths-check.mjs`: check 1.
-- `browser-check.mjs`: check 2.
-- `lib/sh.mjs`: spherical harmonics (ACN, SN3D) and their rotation, from first principles.
-- `lib/scene.mjs`: the camera, the controls and the movie-screen sphere as the player builds them, and where a point of the picture is seen.
-- `lib/mock-audio.mjs`: the stand-in `AudioContext` and the evaluation of the rotator's gain graph.
-- `lib/node-hooks.mjs`: lets Node load the player's files unmodified, with their dependencies from the hoast360 clone.
-- `lib/browser-page.mjs`: the part of check 2 that runs in Chrome.
-- `results/`: the TSV files of both checks and the headset record. The TSV files were produced from thomasdeppisch/hoast360 master (03b97db) and the fix branch (2fea5dd), with Node 26.14.0, webpack 5.110.2 and Chrome 157.

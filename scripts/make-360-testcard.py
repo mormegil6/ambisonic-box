@@ -181,7 +181,7 @@ def render_dummy_face(name, size):
 # 3325); what is ours is the layout, the code, and the 360 arrangement.
 #
 # The card is authored in full-range RGB. The delivery encode is limited range
-# (see lip-sync-test/RESULTS.md: VP9/AV1 must be tv range), so 0 and 255 land on the clipping
+# (see studies/segment-duration/RESULTS.md: VP9/AV1 must be tv range), so 0 and 255 land on the clipping
 # boundaries at 16 and 235 - which is precisely what the PLUGE block is for. If
 # the sub-black bar is visible, something is expanding range it should not.
 

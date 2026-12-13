@@ -154,13 +154,13 @@ Your encoder sends AAC audio and H.264 video (H.265 also works over SRT, on the 
 
 ## Measurements
 
-Studies that justify a decision the stack made ship here with their raw data; the scripts that produce and regenerate them are listed in [docs/SCRIPTS.md](docs/SCRIPTS.md). Papers built on these studies, and on the stack itself, are in preparation.
+Studies that justify a decision the stack made ship here with their raw data, one folder each under [studies/](studies/README.md). In each folder, README.md says how to repeat the measurement and RESULTS.md what it found. Papers built on these studies, and on the stack itself, are in preparation.
 
-- [lip-sync-test/RESULTS.md](lip-sync-test/RESULTS.md): segment duration does not affect A/V sync (a structural 0 ms offset at 0.5, 1, 2 and 4 s); it trades bitrate against buffer depth, which is why 2 s is the default
-- [lipsync-acoustic-test/RESULTS.md](lipsync-acoustic-test/RESULTS.md): the offset between sound and picture, measured at the Mac's sound output and at the screen. v1.3.14 removed a defect that played the sound late (about 60 ms with an ordinary trimming edit list) in the browsers that skip an empty edit; at the screen the sound comes before the picture by 37 to 80 ms in this player, a delay that depends on the screen and that the page cannot read
-- [opus-compression-test/RESULTS.md](opus-compression-test/RESULTS.md): leave libopus `-compression_level` unset on 16-channel ambisonics; there is no meaningful CPU to reclaim (0.9 % of a core)
-- [aac-bitrate-test/RESULTS.md](aac-bitrate-test/RESULTS.md): the contribution leg's 96 kbit/s per channel is not a measured knee, judged with [AMBIQUAL](https://github.com/QxLabIreland/Ambiqual) and, as a second opinion, [BAM-Q](https://doi.org/10.1109/TASLP.2019.2904850); building the binaural render for BAM-Q also found and fixed a defect in HOAST360's decoding-filter loading
-- [rotator-test/README.md](rotator-test/README.md): the original HOAST360 rotator got pitch and roll backwards. The fix ships since v1.4.0 and is offered upstream; in a blind headset test on a Quest 3 the fixed rotator was heard the right way in 6 of 6 trials and the original the wrong way in 6 of 6
+- [studies/segment-duration/RESULTS.md](studies/segment-duration/RESULTS.md): segment duration does not affect A/V sync (a structural 0 ms offset at 0.5, 1, 2 and 4 s); it trades bitrate against buffer depth, which is why 2 s is the default
+- [studies/av-offset/RESULTS.md](studies/av-offset/RESULTS.md): the offset between sound and picture, measured at the Mac's sound output and at the screen. v1.3.14 removed a defect that played the sound late (about 60 ms with an ordinary trimming edit list) in the browsers that skip an empty edit; at the screen the sound comes before the picture by 37 to 80 ms in this player, a delay that depends on the screen and that the page cannot read
+- [studies/opus-compression/RESULTS.md](studies/opus-compression/RESULTS.md): leave libopus `-compression_level` unset on 16-channel ambisonics; there is no meaningful CPU to reclaim (0.9 % of a core)
+- [studies/aac-bitrate/RESULTS.md](studies/aac-bitrate/RESULTS.md): the contribution leg's 96 kbit/s per channel is not a measured knee, judged with [AMBIQUAL](https://github.com/QxLabIreland/Ambiqual) and, as a second opinion, [BAM-Q](https://doi.org/10.1109/TASLP.2019.2904850); building the binaural render for BAM-Q also found and fixed a defect in HOAST360's decoding-filter loading
+- [studies/rotator/RESULTS.md](studies/rotator/RESULTS.md): the original HOAST360 rotator got pitch and roll backwards. The fix ships since v1.4.0 and is offered upstream; in a blind headset test on a Quest 3 the fixed rotator was heard the right way in 6 of 6 trials and the original the wrong way in 6 of 6
 
 ## Documentation
 
@@ -195,8 +195,7 @@ How it works:
 Measurements and development:
 
 - [docs/SCRIPTS.md](docs/SCRIPTS.md): the test and measurement scripts
-- [tests/av-sync/README.md](tests/av-sync/README.md): browser-console tools for A/V sync
-- [lipsync-acoustic-test/README.md](lipsync-acoustic-test/README.md): measuring lip sync at the screen
+- [studies/](studies/README.md): the measurement studies, each with its question, its answer and how to repeat it
 - [services/shaka/README.md](services/shaka/README.md): the patched Shaka Packager
 - [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md): working on the stack
 - [docs/CI.md](docs/CI.md): the CI checks and why each exists

@@ -1,5 +1,6 @@
 #!/bin/bash
-# The five DASH test clips, one directory each (fx-<name>/), differing only in the video track's edit list.
+# The DASH test clips, one directory each (fx-<name>/): five that differ only in the video track's edit list, and
+# two long copies of nob (nob300, nob1260) for drift runs.
 # Flash and beep present together, at 2.7 + 4k s (2.7193 + 4k s in `live`). The beep is a 1 kHz tone, 0.5 s long, on
 # channel 1 of 16 (the other 15 stay silent); the flash is a full white frame, 0.5 s long, on black.
 #

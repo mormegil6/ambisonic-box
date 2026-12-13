@@ -9,8 +9,8 @@ const { chromium } = require('playwright-core');
 const fs = require('fs');
 const path = require('path');
 
-const WORK = process.env.WORK || 'aac-bitrate-test/work';
-const OUT = process.env.OUTDIR || 'aac-bitrate-test/binaural';
+const WORK = process.env.WORK || 'studies/aac-bitrate/work';
+const OUT = process.env.OUTDIR || 'studies/aac-bitrate/binaural';
 const ITEMS = (process.env.ITEMS || 'piano orchestra deusexmachina carnival quarry').split(/\s+/);
 const CONDS = (process.env.CONDS || 'ref aac96 aac128 casc96 casc128').split(/\s+/);
 // 'buggy' renders reproduce upstream's decode so the defect can be measured.

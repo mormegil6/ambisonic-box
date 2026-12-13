@@ -11,7 +11,7 @@
   Generate the variants and local player assets first:
       scripts/package-dash-variants.sh content/<master>.webm
   then serve THIS folder (plain HTTP is fine, no COOP/COEP needed):
-      cd lip-sync-test && python3 -m http.server 9000
+      cd studies/segment-duration && python3 -m http.server 9000
 
   HOAST360 is a singleton (one element id, one AudioContext), so the five
   tabs drive ONE player instance via reset()/initialize() - which also keeps

@@ -48,7 +48,7 @@ The setup below is called the harness on the rest of this page.
 | `ctrl` | a 67 ms trim | what ffmpeg writes for any B-frame video |
 | `trim` | one 0.5 s trim, no empty edit | the shape that exposed the v1.3.13 defect |
 | `live` | a 53 ms empty edit, then the 67 ms trim | the live stream's list |
-| `elst` | a 1.7 s empty edit, then the 67 ms trim | the 1.7 s empty edit behind the Chromium desync described in [docs/UPSTREAM.md](../docs/UPSTREAM.md) |
+| `elst` | a 1.7 s empty edit, then the 67 ms trim | the 1.7 s empty edit behind the Chromium desync described in [docs/UPSTREAM.md](../../docs/UPSTREAM.md) |
 
 - **Engines:** Chrome 157 (ignores an edit list that opens with an empty edit), Chrome Canary 160 (applies it), Canary with `--disable-features=MP4ApplyEmptyEditList` (ignores it), Safari 27.2 (ignores it), Firefox 161 Beta and Firefox 163 Nightly (both apply it, and play Opus natively, so the feed is not involved). Every engine applies a list that is only a trim.
 - **Player builds:** v1.3.14 is the deployed player. v1.3.13 is its bundle taken from the release tag and served in place of the deployed one (the harness's `BUNDLE=` option). The player measures at page load what the engine does with each shape of list (`hoast360/dependencies/EmptyEditProbe.js`) and the audio feed shifts accordingly.

@@ -3,7 +3,7 @@
 
     python3 scripts/plot-bamq.py 2026-08
 
-Reads aac-bitrate-test/bamq.tsv. Two panels, both showing the same comparison
+Reads studies/aac-bitrate/bamq.tsv. Two panels, both showing the same comparison
 on different axes: binQ (BAM-Q's binaural quality, 100 = no difference) and
 ILDdiff (interaural level difference error, higher = worse).
 
@@ -54,7 +54,7 @@ import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
 from matplotlib.ticker import FixedLocator, FixedFormatter, NullLocator
 
-rows = {r["label"]: r for r in csv.DictReader(open("aac-bitrate-test/bamq.tsv"), delimiter="\t")}
+rows = {r["label"]: r for r in csv.DictReader(open("studies/aac-bitrate/bamq.tsv"), delimiter="\t")}
 ITEMS = ["piano", "orchestra", "deusexmachina", "carnival", "quarry"]
 CODEC = ["aac96", "aac128", "casc96", "casc128"]
 
@@ -129,6 +129,6 @@ fig.text(0.5, 0.015,
 
 fig.tight_layout(rect=(0, 0.14, 1, 1))
 for ext, kw in (("png", {"dpi": 160}), ("svg", {})):
-    out = f"aac-bitrate-test/bamq-decoder-defect-{MEASURED}.{ext}"
+    out = f"studies/aac-bitrate/bamq-decoder-defect-{MEASURED}.{ext}"
     fig.savefig(out, **kw)
     print("wrote", out)

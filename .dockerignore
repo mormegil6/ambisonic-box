@@ -34,7 +34,7 @@ hoast360/dependencies/
 # History and tooling.
 .git/
 .github/
-lip-sync-test/
+studies/segment-duration/
 docs/
 
 # Local editor and OS noise.

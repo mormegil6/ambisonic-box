@@ -3,7 +3,7 @@
 # plot. One command, because doing it by hand is four steps and three of them
 # have a trap.
 #
-# WHY THIS EXISTS. Until 2026-08-22 this half of aac-bitrate-test/RESULTS.md was
+# WHY THIS EXISTS. Until 2026-08-22 this half of studies/aac-bitrate/RESULTS.md was
 # run by hand and only the two endpoints were in the repo (binauralize.js and
 # run_bamq.m). Everything between them - which conditions get rendered, what is
 # compared against what, and what those comparisons are called - lived in a
@@ -15,8 +15,8 @@
 #   - nothing checked that work/ held the excerpts the study claims to measure.
 #
 # WHAT IS MEASURED IS NOT CHOSEN HERE. This script scores whatever
-# aac-bitrate-test/work/ contains, which measure-aac-bitrate.sh put there from
-# the corpus at the offsets recorded in aac-bitrate-test/excerpts.tsv. Both
+# studies/aac-bitrate/work/ contains, which measure-aac-bitrate.sh put there from
+# the corpus at the offsets recorded in studies/aac-bitrate/excerpts.tsv. Both
 # metrics therefore judge identical material by construction. Run
 # measure-aac-bitrate.sh first; this refuses to start without its manifest,
 # because scoring a stale work directory is the one failure that looks like a
@@ -25,11 +25,11 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
-WORK=${WORKDIR:-aac-bitrate-test/work}
-BINAURAL=${BINAURAL_DIR:-aac-bitrate-test/binaural}
-MANIFEST=${MANIFEST:-aac-bitrate-test/excerpts.tsv}
-OUT=${OUTFILE:-aac-bitrate-test/bamq.tsv}
-PAIRS=${PAIRS:-aac-bitrate-test/bamq-pairs.tsv}
+WORK=${WORKDIR:-studies/aac-bitrate/work}
+BINAURAL=${BINAURAL_DIR:-studies/aac-bitrate/binaural}
+MANIFEST=${MANIFEST:-studies/aac-bitrate/excerpts.tsv}
+OUT=${OUTFILE:-studies/aac-bitrate/bamq.tsv}
+PAIRS=${PAIRS:-studies/aac-bitrate/bamq-pairs.tsv}
 BAMQ_DIR=${BAMQ_DIR:-$HOME/Downloads-repos/bamq-binaqual/combinedaudioqualitymodel-master}
 PLOT_PY=${PLOT_PY:-$HOME/Downloads-repos/Ambiqual/.venv/bin/python}
 TAG=${TAG:-2026-08}
@@ -61,7 +61,7 @@ MATLAB=${MATLAB:-matlab}
 # to overwrite the published table with a partial one.
 if [ "$ITEMS" != "piano orchestra deusexmachina carnival quarry" ] || \
    [ "$CONDS" != "aac96 aac128 casc96 casc128" ]; then
-    [ "$OUT" = "aac-bitrate-test/bamq.tsv" ] && die "narrowed ITEMS/CONDS cannot be plotted and would overwrite the published $OUT - set OUTFILE to something else"
+    [ "$OUT" = "studies/aac-bitrate/bamq.tsv" ] && die "narrowed ITEMS/CONDS cannot be plotted and would overwrite the published $OUT - set OUTFILE to something else"
     PLOT=0
 else
     PLOT=1

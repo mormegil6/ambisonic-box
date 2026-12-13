@@ -8,7 +8,7 @@
 #         passthrough is impossible. Both streams are PASSED THROUGH here
 #         (no transcode), so codecs and GOP come from the master.
 #
-# Output: ./lip-sync-test/dash_{0.5s,1s,2s,4s}/manifest.mpd  (+ video_init.webm,
+# Output: ./studies/segment-duration/dash_{0.5s,1s,2s,4s}/manifest.mpd  (+ video_init.webm,
 #         video_<N>.webm, audio_init.webm, audio_<N>.webm - discrete WebM
 #         segments under a static SegmentTemplate MPD, NOT the on-demand
 #         profile; the packaging step below says why)
@@ -21,7 +21,7 @@
 #
 # Packaging runs in the shaka service (compose profile `tools`,
 # google/shaka-packager). Player assets (dist/, irs/) are copied into
-# lip-sync-test/ so the page works with `python3 -m http.server` from there.
+# studies/segment-duration/ so the page works with `python3 -m http.server` from there.
 #
 # Usage: scripts/package-dash-variants.sh [path/to/master.webm] [duration]
 #        With a second argument, package only that one duration (use this to
@@ -141,7 +141,7 @@ ffmpeg -y -v error -i "${SRC}" -map 0:a:0 -c copy "${SPLIT_A}"
 
 # --- 3. package each variant --------------------------------------------------
 for D in "${DURATIONS[@]}"; do
-    OUTDIR="lip-sync-test/dash_${D}s"
+    OUTDIR="studies/segment-duration/dash_${D}s"
     echo
     echo "=== Variant ${D}s -> ${OUTDIR}/"
 
@@ -162,25 +162,25 @@ for D in "${DURATIONS[@]}"; do
     docker compose --profile tools run --rm --no-deps \
         --user "$(id -u):$(id -g)" \
         shaka \
-        "in=/content/$(basename "${SPLIT_V}"),stream=video,init_segment=/lip-sync-test/dash_${D}s/video_init.webm,segment_template=/lip-sync-test/dash_${D}s/video_\$Number\$.webm" \
-        "in=/content/$(basename "${SPLIT_A}"),stream=audio,init_segment=/lip-sync-test/dash_${D}s/audio_init.webm,segment_template=/lip-sync-test/dash_${D}s/audio_\$Number\$.webm" \
+        "in=/content/$(basename "${SPLIT_V}"),stream=video,init_segment=/studies/segment-duration/dash_${D}s/video_init.webm,segment_template=/studies/segment-duration/dash_${D}s/video_\$Number\$.webm" \
+        "in=/content/$(basename "${SPLIT_A}"),stream=audio,init_segment=/studies/segment-duration/dash_${D}s/audio_init.webm,segment_template=/studies/segment-duration/dash_${D}s/audio_\$Number\$.webm" \
         --segment_duration "${D}" \
         --generate_static_live_mpd \
-        --mpd_output "/lip-sync-test/dash_${D}s/manifest.mpd"
+        --mpd_output "/studies/segment-duration/dash_${D}s/manifest.mpd"
 done
 
-# --- 4. copy player assets so lip-sync-test/ is self-contained ----------------
+# --- 4. copy player assets so studies/segment-duration/ is self-contained ----------------
 echo
-echo "Copying HOAST360 player assets into lip-sync-test/..."
-mkdir -p lip-sync-test/dist lip-sync-test/irs
-cp hoast360/dist/hoast360.bundle.js lip-sync-test/dist/
-cp hoast360/irs/*.wav lip-sync-test/irs/
+echo "Copying HOAST360 player assets into studies/segment-duration/..."
+mkdir -p studies/segment-duration/dist studies/segment-duration/irs
+cp hoast360/dist/hoast360.bundle.js studies/segment-duration/dist/
+cp hoast360/irs/*.wav studies/segment-duration/irs/
 
 # --- 5. report -----------------------------------------------------------------
 echo
 echo "=== Output sizes:"
-du -sh lip-sync-test/dash_*s
+du -sh studies/segment-duration/dash_*s
 echo
 echo "Done. Serve the comparison page with:"
-echo "  cd lip-sync-test && python3 -m http.server 9000"
+echo "  cd studies/segment-duration && python3 -m http.server 9000"
 echo "then open http://localhost:9000"

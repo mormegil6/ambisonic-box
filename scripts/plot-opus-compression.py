@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compression-level quality figure for the Opus study (opus-compression-test/RESULTS.md).
+"""Compression-level quality figure for the Opus study (studies/opus-compression/RESULTS.md).
 
-Regenerates opus-compression-test/compression-level-<date>.{png,svg} from
-opus-compression-test/results.tsv, where <date> is the YYYY-MM the measurement
+Regenerates studies/opus-compression/compression-level-<date>.{png,svg} from
+studies/opus-compression/results.tsv, where <date> is the YYYY-MM the measurement
 was taken (not
 the day the plot was drawn). Pass it explicitly:
 
@@ -33,7 +33,7 @@ if len(sys.argv) != 2 or not re.fullmatch(r"\d{4}-\d{2}", sys.argv[1]):
         "usage: plot-opus-compression.py YYYY-MM\n"
         "\n"
         "  YYYY-MM is the month the MEASUREMENT was taken, per the Date line in\n"
-        "  opus-compression-test/RESULTS.md. The figure in the tree is 2026-08.\n"
+        "  studies/opus-compression/RESULTS.md. The figure in the tree is 2026-08.\n"
         "\n"
         "  Required rather than defaulted to the current month, for the same\n"
         "  reason as plot-segment-tradeoff.py: this script does not measure\n"
@@ -59,7 +59,7 @@ import matplotlib.pyplot as plt
 ITEMS = [("piano", "solo piano"), ("orchestra", "orchestra"),
          ("deusexmachina", "dense ensemble"), ("carnival", "live concert"),
          ("quarry", "outdoor ambience")]
-TSV = pathlib.Path(__file__).resolve().parent.parent / "opus-compression-test" / "results.tsv"
+TSV = pathlib.Path(__file__).resolve().parent.parent / "studies/opus-compression" / "results.tsv"
 if not TSV.exists():
     sys.exit(f"no measurement at {TSV} - run scripts/measure-opus-compression.sh first")
 scores = {}
@@ -121,6 +121,6 @@ fig.text(0.5, 0.015,
 fig.tight_layout(rect=(0, 0.22, 1, 1))
 # PNG for inline markdown / quick view; SVG (vector) for web pages and print.
 for ext, kw in (("png", {"dpi": 160}), ("svg", {})):
-    out = f"opus-compression-test/compression-level-{MEASURED}.{ext}"
+    out = f"studies/opus-compression/compression-level-{MEASURED}.{ext}"
     fig.savefig(out, **kw)
     print("wrote", out)
