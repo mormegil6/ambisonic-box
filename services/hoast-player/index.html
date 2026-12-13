@@ -657,8 +657,7 @@
         // catch) and acted on from the second one, so one dropped poll is
         // tolerated; the counter is never reset, so the count is cumulative
         // over the page's life rather than strictly consecutive. A rolling
-        // restart of telemetry produces a 502 window of a few seconds. The two
-        // names on the next line are left over and are read nowhere.
+        // restart of telemetry produces a 502 window of a few seconds.
 
         // The badge and dot are driven from this probe rather than the 60 s
         // status file: on-demand makes the stream's state change in seconds, and

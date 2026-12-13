@@ -81,6 +81,9 @@ jobs:
       - name: telemetry acts on its own compose project, not only the env var
         run: python3 tests/telemetry/test_own_project.py
 
+      - name: a dead direct owner session cannot keep alive or end the owner latch after it
+        run: python3 tests/telemetry/test_owner_session.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

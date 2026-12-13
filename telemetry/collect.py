@@ -2288,7 +2288,12 @@ def gw_beat(role, session):
         with _owner_lock:
             if not _owner["live"]:
                 return 410, {}
-            if session and _owner["session"] and session != _owner["session"]:
+            # A beat carrying a session id that is not this latch's (also
+            # when the latch has none: an RTMP owner, or a direct one not yet
+            # given its id) is a dead session's, and must not keep someone
+            # else's latch alive. The 410 makes it re-claim, which
+            # owner_notify refuses while another name holds the latch.
+            if session and session != _owner["session"]:
                 return 410, {}
             # A same-session beat is the owner keepalive: refresh the latch so
             # owner_tick's ingest probe (which would never see this session)
@@ -2354,8 +2359,8 @@ def gw_done(role, session):
         with _owner_lock:
             if not _owner["live"]:
                 return 200, {}
-            if session and _owner["session"] and session != _owner["session"]:
-                return 200, {}                  # a dead predecessor's done
+            if session and session != _owner["session"]:
+                return 200, {}                  # a dead session's done (as in gw_beat)
             name = _owner["name"]
             _owner_clear()
             resume = True
