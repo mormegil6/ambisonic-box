@@ -5,7 +5,7 @@ Contribution audio is sent to the stack as 16-channel AAC at 96 kbit/s per chann
 ## What you need
 
 - The [HOA seven-year corpus](https://doi.org/10.34808/w8bx-2094), which is public. Point `CORPUS_DIR` at the folder that holds `sessions/`.
-- The stack's `earshot` image, built locally as `ambi-box-earshot:local` (`docker compose build earshot`). All encoding runs inside it, so the study measures the encoder the stack carries, not the host's.
+- The stack's `earshot` image, built locally as `ambi-box-earshot:local` (`docker compose build earshot`). All encoding runs inside it, because whether ffmpeg can write 16-channel AAC at all depends on its release, and a host ffmpeg 9.0 cannot.
 - [AMBIQUAL](https://github.com/QxLabIreland/Ambiqual), patched as the [Opus study](../opus-compression/README.md) describes. Point `AMBIQUAL_DIR` at the clone.
 - For the second opinion with BAM-Q only: MATLAB with the Signal Processing Toolbox, the BAM-Q code (`BAMQ_DIR`), and Node.js with `npm ci` run in the repository root, since the binaural renders go through the player's own decoder in headless Chromium.
 - `python3` with matplotlib, for the figures.

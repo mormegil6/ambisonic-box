@@ -1,11 +1,8 @@
 # Studies
 
-Each folder here is one measurement that answered one question. Every folder has the same two files:
+Each folder here is one measurement that answered one question, and each has the same two files. README.md gives the question and how to repeat the measurement: what you need, the commands, and what each file is. RESULTS.md gives what was found, how it was measured, and where the finding stops.
 
-- **README.md** says what the question was and how to repeat the measurement: what you need, the commands, and what each file is.
-- **RESULTS.md** says what was found, how it was measured, and where the finding stops.
-
-Automated checks that pass or fail are not studies. They live in [tests/](../tests/).
+Automated pass-or-fail checks live in [tests/](../tests/).
 
 | Study | Question | Answer | Measured |
 |---|---|---|---|

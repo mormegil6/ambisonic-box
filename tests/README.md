@@ -1,6 +1,6 @@
 # Tests
 
-Automated checks that pass or fail. Each folder has a README saying what it checks and how to run it. The end-to-end check of the whole stack is [`scripts/test-pipeline.sh`](../scripts/test-pipeline.sh), and every script is listed in [docs/SCRIPTS.md](../docs/SCRIPTS.md). Measurements that answered a question, rather than checks, are in [studies/](../studies/README.md).
+Automated checks that pass or fail. Each folder has a README saying what it checks and how to run it. The end-to-end check of the whole stack is [`scripts/test-pipeline.sh`](../scripts/test-pipeline.sh), and every script is listed in [docs/SCRIPTS.md](../docs/SCRIPTS.md). The measurements are in [studies/](../studies/README.md).
 
 | Folder | What it checks | Run |
 |---|---|---|
