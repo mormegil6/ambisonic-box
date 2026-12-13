@@ -18,6 +18,7 @@ import http.client
 import importlib.util
 import os
 import shutil
+import socket
 import socketserver
 import tempfile
 import threading
@@ -51,6 +52,10 @@ with open(os.path.join(TMP, "outside.txt"), "w") as f:
 
 srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), tel.dashboard_handler())
 srv.daemon_threads = True
+# An exception inside the handler is printed by socketserver and otherwise
+# lost; keep it so a test can assert that none happened.
+HANDLER_ERRORS = []
+srv.handle_error = lambda request, addr: HANDLER_ERRORS.append(addr)
 PORT = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 
@@ -199,6 +204,36 @@ class ServedFiles(unittest.TestCase):
     def test_api_live_still_answers(self):
         tel.live_probe = lambda: {"live": False}
         self.assertEqual(request("GET", "/api/live")[0], 200)
+
+
+class MalformedRequest(unittest.TestCase):
+    """A request line the server cannot parse is answered 400 before the
+    handler has a path. Reading self.path in end_headers then raised, the
+    client got no answer and the log a traceback (seen 2026-12-13)."""
+
+    def raw(self, line):
+        HANDLER_ERRORS.clear()
+        with socket.create_connection(("127.0.0.1", PORT), timeout=5) as s:
+            s.sendall(line)
+            s.shutdown(socket.SHUT_WR)
+            got = b""
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                got += chunk
+        return got
+
+    def test_a_bad_request_version_gets_400_and_no_traceback(self):
+        got = self.raw(b"GET / FOO\r\n\r\n")
+        self.assertRegex(got.split(b"\r\n", 1)[0], rb"^HTTP/1\.[01] 400 ")
+        self.assertEqual(HANDLER_ERRORS, [])
+
+    def test_binary_garbage_gets_400_and_no_traceback(self):
+        # the start of a TLS ClientHello sent to this plain-HTTP port
+        got = self.raw(b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03 a b c\r\n\r\n")
+        self.assertRegex(got.split(b"\r\n", 1)[0], rb"^HTTP/1\.[01] 400 ")
+        self.assertEqual(HANDLER_ERRORS, [])
 
 
 if __name__ == "__main__":

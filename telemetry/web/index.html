@@ -441,6 +441,18 @@ async function tick(){
     if (ld && ld.version) $('version').textContent = ld.version;
     // how the picture on air is laid out, and the last refusal over it
     s.picture = ld ? { live: !!ld.live, projection: ld.projection || null, notice: ld.projection_notice || null } : null;
+    // The loop as it is now, not as the snapshot saw it: after Stop the
+    // snapshot went on showing the loop running and the stream LIVE for up to
+    // a minute, which read as a Stop that did nothing. With no owner and no
+    // guest on air the loop is the only publisher, so once it is down nothing
+    // is publishing.
+    if (ld && typeof ld.source_running === 'boolean') {
+      s.source_running = ld.source_running;
+      const eps = s.endpoint && s.endpoint.state;
+      const other = ld.owner || eps === 'live' || eps === 'grace' || eps === 'handover';
+      if (!ld.source_running && !other && s.stream)
+        s.stream = { ...s.stream, live: false, publishing: false };
+    }
   } catch(e) {}
 
   window.__LAST_STATS__ = s;

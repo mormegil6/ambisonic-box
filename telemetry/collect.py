@@ -442,8 +442,17 @@ def encoder(ps, publishing):
         # Media time going backwards means a new ffmpeg process appended to the
         # same log, so the pair straddling the restart is meaningless. Skip one
         # poll rather than report a nonsense rate.
-        if _enc_prev[1] is not None and media > _enc_prev[1] and now > _enc_prev[0]:
-            rate = round((media - _enc_prev[1]) / (now - _enc_prev[0]), 2)
+        # A new process can also have passed the old one's last media time by
+        # the next poll: on 2026-12-13 a test push and the loop restarting
+        # after it fell between two polls and read as 0.09x, a false alert.
+        # So skip a pair when the process is younger than the gap. Its age is
+        # media time over ffmpeg's lifetime speed (media time alone would hide
+        # a new process that stalls at once, whose media time stays short).
+        gap = now - _enc_prev[0]
+        age = media / sp if sp else media
+        if (_enc_prev[1] is not None and media > _enc_prev[1] and gap > 0
+                and age >= gap):
+            rate = round((media - _enc_prev[1]) / gap, 2)
         _enc_prev[0], _enc_prev[1] = now, media
     return {"speed": sp, "speed_now": rate,
             "behind": rate is not None and rate < ENCODER_MIN}
@@ -4158,7 +4167,11 @@ def dashboard_handler():
             # The dashboard is redeployed often and the browser was holding onto
             # an old copy, so changes appeared not to have shipped. stats.json is
             # already fetched with a cache-buster; the HTML was not.
-            p = self.path.split("?")[0]
+            # A request line that cannot be parsed (a TLS hello sent to this
+            # plain-HTTP port, for one) is answered with send_error before
+            # self.path is set; reading it here then crashed the handler and
+            # printed a traceback instead of the 400.
+            p = getattr(self, "path", "").split("?")[0]
             if p.endswith("/") or p.endswith(".html"):
                 self.send_header("Cache-Control", "no-cache, must-revalidate")
             super().end_headers()
