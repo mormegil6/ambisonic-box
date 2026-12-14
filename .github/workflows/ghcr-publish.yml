@@ -18,10 +18,11 @@ name: ghcr-publish
 #           for a tag push, also that the tree says the same version and that
 #           no image is already out under that tag from another commit
 #   build   one job per image and architecture: build, load, check, and only
-#           then push that image, by digest and under no tag
+#           then push that image, by digest and under no tag (a manual run
+#           stops after the checks)
 #   verify  one job per architecture: a fresh install on exactly those images
 #           must come up healthy, then pass the RTMP and the SRT end-to-end
-#           tests
+#           tests (not on a manual run, which has pushed nothing to install)
 #   tag     one job: waits for the commit's own CI, on the tag and on main,
 #           to pass, then puts the release tag on every image, and `latest` on
 #           every image if this is the newest release
@@ -42,8 +43,10 @@ name: ghcr-publish
 # A run at a commit older than this version of the file follows that commit's
 # copy of it. Re-running an older release's tag push re-pushes its version tag
 # and `latest`, and from v1.2.0 on moves PIN_TAG back to it; dispatching against
-# v1.2.0 to v1.3.9 moves PIN_TAG back, and any older dispatch publishes
-# manual-<sha> into the main packages. Do neither. A tag pushed on a branch that
+# v1.2.0 to v1.3.9 moves PIN_TAG back, any older dispatch publishes
+# manual-<sha> into the main packages, and a dispatch at any later commit from
+# before 2026-12-14 publishes manual-<sha> into ghcr.io/<owner>/ambisonic-box/ci/.
+# Do none of these. A tag pushed on a branch that
 # predates this file runs the old rules too, so a fix to an older line is
 # released from a branch that first takes main's .github/workflows and
 # .github/scripts, or as the next patch release from main.
@@ -60,10 +63,16 @@ name: ghcr-publish
 # (the pushed tag, or manual-<sha> for a dispatch), checked there against the
 # version metadata-action derives, and applied by the tag job with imagetools;
 # whether a release is the newest, and so moves `latest`, is
-# .github/scripts/newest-release.sh. Version tags and `latest` are applied only
-# on an actual tag PUSH event. A manual dispatch publishes under manual-<sha>
-# alone, and into separate packages, ghcr.io/<owner>/ambisonic-box/ci/<image>,
-# so a test build never shows up on the package pages people pull from.
+# .github/scripts/newest-release.sh.
+#
+# Only a tag PUSH publishes. A manual dispatch (Run workflow) builds every image
+# on both architectures and runs the build job's checks on it, and pushes
+# nothing: its build jobs never log in to the registry, and the push, verify,
+# tag and pin steps run on a push event only. Until 2026-12-14 a dispatch
+# published public manual-<sha> images, first into the main packages and from
+# 2026-10 into ghcr.io/<owner>/ambisonic-box/ci/<image>; nobody pulled them,
+# each earshot one owed its FFmpeg source with no release to carry it, and they
+# were deleted. The stack itself is tested from source by integration.yml.
 #
 # Package visibility: the five packages were created PUBLIC on first push
 # (2026-08-21), inheriting the repo's visibility. If GHCR ever creates a
@@ -181,7 +190,9 @@ jobs:
             done
             { echo "image_base=$CONSUMER_BASE"; echo "tag=$TAG"; } >> "$GITHUB_OUTPUT"
           else
-            { echo "image_base=$CONSUMER_BASE/ci"; echo "tag=manual-${GITHUB_SHA:0:7}"; } >> "$GITHUB_OUTPUT"
+            # A manual run pushes nothing; manual-<sha> only fills the
+            # version label of the images it builds and checks.
+            { echo "image_base=$CONSUMER_BASE"; echo "tag=manual-${GITHUB_SHA:0:7}"; } >> "$GITHUB_OUTPUT"
           fi
 
       - name: labels
@@ -237,7 +248,10 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # A manual run never logs in, so even a mistaken push step could not
+      # reach the registry.
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push'
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -357,6 +371,7 @@ jobs:
           echo "earshot ($ARCH) ffmpeg is nonfree-free"
 
       - name: push for linux/${{ matrix.arch }}, by digest and under no tag
+        if: github.event_name == 'push'
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -369,6 +384,7 @@ jobs:
           outputs: type=image,name=${{ needs.plan.outputs.image_base }}/${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
 
       - name: what was pushed is what was checked
+        if: github.event_name == 'push'
         env:
           IMAGE: checked:${{ matrix.image }}
           PUSHED: ${{ needs.plan.outputs.image_base }}/${{ matrix.image }}@${{ steps.push.outputs.digest }}
@@ -406,6 +422,7 @@ jobs:
           echo "  $PUSHED: $(jq length <<< "$pushed") layers, the same as the checked image"
 
       - name: hand the digest to the jobs that use it
+        if: github.event_name == 'push'
         env:
           NAME: ${{ matrix.image }}-${{ matrix.arch }}
           DIGEST: ${{ steps.push.outputs.digest }}
@@ -414,6 +431,7 @@ jobs:
           printf '%s\n' "$DIGEST" > "$RUNNER_TEMP/digest/$NAME"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
         with:
           name: digest-${{ matrix.image }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/digest/${{ matrix.image }}-${{ matrix.arch }}
@@ -428,6 +446,8 @@ jobs:
   verify:
     name: run the stack (${{ matrix.arch }})
     needs: [plan, build]
+    # needs pushed images; tag and pin need this job, so they skip with it
+    if: github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
