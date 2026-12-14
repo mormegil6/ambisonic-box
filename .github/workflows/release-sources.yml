@@ -1,0 +1,88 @@
+name: release sources
+
+# Attaches the corresponding source of the FFmpeg binary in the published
+# earshot image to each GitHub release. That binary is built from ffmpeg.org's
+# release tarball under GPL v3 (--enable-gpl --enable-version3), and GPL v3
+# section 6 makes whoever distributes the binary answerable for the source
+# staying available as long as the binary is offered. A link to ffmpeg.org
+# alone leaves that to a server we do not control, so every release carries:
+#
+#   ffmpeg-<version>.tar.xz   the exact tarball the image was built from,
+#                             verified against the SHA-256 pinned in the
+#                             Dockerfile before it is attached
+#   earshot-Dockerfile        the build recipe: configure flags and every step
+#                             from that tarball to the binary in the image
+#   SOURCE.txt                which commit and pin the two files come from
+#
+# It runs when a release is published (releases are created by hand after the
+# tag, see scripts/set-version.sh), and by hand for an existing release. An
+# asset already on the release is left as it is: a release, once published,
+# does not change.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of an existing release (v1.2.3)'
+        required: true
+
+permissions: {}
+
+jobs:
+  attach:
+    # the vod-clips release carries media, not images, and has no earshot build
+    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.release.tag_name, 'vod')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          # the earshot Dockerfile lives in the submodule
+          submodules: true
+          persist-credentials: false
+
+      - name: fetch and verify the FFmpeg tarball
+        run: |
+          set -euo pipefail
+          df=services/earshot/src/Dockerfile
+          ver=$(sed -n 's/^ARG FFMPEG_VERSION=//p' "$df")
+          sum=$(sed -n 's/^ARG FFMPEG_SHA256=//p' "$df")
+          [ -n "$ver" ] && [ -n "$sum" ] || { echo "::error::FFMPEG_VERSION or FFMPEG_SHA256 not found in $df"; exit 1; }
+          mkdir out
+          curl -fsSL --retry 5 --retry-all-errors -o "out/ffmpeg-$ver.tar.xz" "https://ffmpeg.org/releases/ffmpeg-$ver.tar.xz"
+          echo "$sum  out/ffmpeg-$ver.tar.xz" | sha256sum -c -
+          cp "$df" out/earshot-Dockerfile
+          earshot=$(git -C services/earshot/src rev-parse HEAD)
+          {
+            echo "Corresponding source for the FFmpeg binary in the earshot image of $TAG."
+            echo
+            echo "ffmpeg-$ver.tar.xz: the FFmpeg $ver release tarball from https://ffmpeg.org/releases/,"
+            echo "  SHA-256 $sum, the value pinned in the Dockerfile and checked at build time."
+            echo "earshot-Dockerfile: services/earshot/src/Dockerfile at Earshot commit $earshot"
+            echo "  (https://github.com/mormegil6/Earshot/blob/$earshot/Dockerfile), with the configure"
+            echo "  flags and every build step. FFmpeg is built unmodified."
+            echo
+            echo "ambisonic-box commit: $(git rev-parse HEAD)"
+          } > out/SOURCE.txt
+          ls -l out
+
+      - name: attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+          for f in out/*; do
+            n=$(basename "$f")
+            if printf '%s\n' "$have" | grep -qx "$n"; then
+              echo "$n is already on $TAG, left as it is"
+            else
+              gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
+            fi
+          done
