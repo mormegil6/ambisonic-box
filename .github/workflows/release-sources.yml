@@ -12,7 +12,18 @@ name: release sources
 #                             Dockerfile before it is attached
 #   earshot-Dockerfile        the build recipe: configure flags and every step
 #                             from that tarball to the binary in the image
-#   SOURCE.txt                which commit and pin the two files come from
+#   ffmpeg-<version>-earshot.patch
+#                             only for a release that changed FFmpeg's source
+#                             (up to v1.5.5: the Dockerfile rewrote one line of
+#                             libavformat/dashenc.c to floor
+#                             suggestedPresentationDelay): the change as a
+#                             patch, made by applying the Dockerfile's own sed
+#                             to the verified tarball
+#   SOURCE.txt                which commit and pin the files come from, and
+#                             whether FFmpeg was built modified (GPL v3 5a)
+#
+# Any other edit of the FFmpeg tree in the Dockerfile stops the job: what it
+# attaches must describe the binary exactly.
 #
 # It runs when a release is published (releases are created by hand after the
 # tag, see scripts/set-version.sh), and by hand for an existing release. An
@@ -59,6 +70,27 @@ jobs:
           echo "$sum  out/ffmpeg-$ver.tar.xz" | sha256sum -c -
           cp "$df" out/earshot-Dockerfile
           earshot=$(git -C services/earshot/src rev-parse HEAD)
+          # The only change to FFmpeg's source any release has made: the
+          # suggestedPresentationDelay floor in dashenc.c. Anything else that
+          # edits or patches the tree is not described here, so it stops the job.
+          other=$(grep -nE 'sed -i|git apply|patch -p|\.patch|\.diff' "$df" | grep -v 'suggestedPresentationDelay=.*libavformat/dashenc.c' || true)
+          [ -z "$other" ] || { echo "::error::the Dockerfile edits more than this job describes: $other"; exit 1; }
+          if grep -q 'libavformat/dashenc.c' "$df"; then
+            floor=$(sed -n 's/^ARG DASH_SPD_FLOOR=//p' "$df")
+            [ -n "$floor" ] || { echo "::error::dashenc.c is patched but DASH_SPD_FLOOR is not found in $df"; exit 1; }
+            mkdir -p src/a src/b
+            tar -xJf "out/ffmpeg-$ver.tar.xz" -C src/a
+            cp -a "src/a/ffmpeg-$ver" "src/b/ffmpeg-$ver"
+            sed -i "/suggestedPresentationDelay=/s|c->last_duration / AV_TIME_BASE|FFMAX(c->last_duration / AV_TIME_BASE, ${floor})|" "src/b/ffmpeg-$ver/libavformat/dashenc.c"
+            (cd src && diff -ru "a/ffmpeg-$ver" "b/ffmpeg-$ver" > "../out/ffmpeg-$ver-earshot.patch") || [ $? -eq 1 ]
+            grep -q "FFMAX(c->last_duration / AV_TIME_BASE, ${floor})" "out/ffmpeg-$ver-earshot.patch" || { echo "::error::the dashenc.c change did not apply to the tarball"; exit 1; }
+            modified=$(printf '%s\n' \
+              "Modified: the Dockerfile rewrites one line of libavformat/dashenc.c, so that the live" \
+              "  manifest's suggestedPresentationDelay is at least ${floor} s, before configure runs;" \
+              "  ffmpeg-$ver-earshot.patch is that change, applied to the tarball above.")
+          else
+            modified="FFmpeg is built unmodified."
+          fi
           {
             echo "Corresponding source for the FFmpeg binary in the earshot image of $TAG."
             echo
@@ -66,7 +98,8 @@ jobs:
             echo "  SHA-256 $sum, the value pinned in the Dockerfile and checked at build time."
             echo "earshot-Dockerfile: services/earshot/src/Dockerfile at Earshot commit $earshot"
             echo "  (https://github.com/mormegil6/Earshot/blob/$earshot/Dockerfile), with the configure"
-            echo "  flags and every build step. FFmpeg is built unmodified."
+            echo "  flags and every build step."
+            echo "$modified"
             echo
             echo "ambisonic-box commit: $(git rev-parse HEAD)"
           } > out/SOURCE.txt
