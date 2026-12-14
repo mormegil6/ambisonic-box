@@ -417,10 +417,18 @@ grep -q 'value="16"' "$mpd" || fail "manifest does not advertise 16 audio channe
 # nginx-transcoder/entrypoint.sh, which is the source of truth: change both
 # together or this asserts a codec the encoder no longer emits. Asserted per
 # AdaptationSet block rather than by a bare grep for value="2", so an attribute
-# sitting in the wrong set cannot satisfy it.
-case " $FFMPEG_FLAGS " in
-    *" -dash_segment_type mp4 "*) KEEPALIVE_CODEC=mp4a.40.2 ;;
-    *)                            KEEPALIVE_CODEC=opus ;;
+# sitting in the wrong set cannot satisfy it. The flags are read word by word,
+# the value after the last -dash_segment_type deciding, as the entrypoint does.
+seg_type='' prev=''
+set -f
+for word in $FFMPEG_FLAGS; do
+    [ "$prev" = -dash_segment_type ] && seg_type=$word
+    prev=$word
+done
+set +f
+case "$seg_type" in
+    mp4) KEEPALIVE_CODEC=mp4a.40.2 ;;
+    *)   KEEPALIVE_CODEC=opus ;;
 esac
 python3 - "$mpd" "$KEEPALIVE_CODEC" <<'PY' || fail "manifest lacks the silent stereo keep-alive set (no AdaptationSet with codecs=\"$KEEPALIVE_CODEC\" and AudioChannelConfiguration value=\"2\")"
 import re, sys

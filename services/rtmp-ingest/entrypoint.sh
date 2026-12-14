@@ -84,7 +84,7 @@ esac
 # at /run/nginx for the same reason.
 mkdir -p /run/nginx/tmp
 
-# substitute only these three; everything else ($arg_name, $loop_auth, ...) is
+# substitute only these four; everything else ($arg_name, $loop_auth, ...) is
 # nginx syntax and MUST survive. The explicit list is what protects it: a bare
 # envsubst would eat $loop_auth and silently break the loop-token scope check.
 if [ -z "${DASH_NAME}" ]; then
@@ -95,13 +95,27 @@ if [ -z "${DASH_NAME}" ]; then
     echo "[rtmp-ingest]   docker compose up -d --force-recreate rtmp-ingest" >&2
     exit 1
 fi
-envsubst '${LOOP_SOURCE_KEY} ${RTMP_OWNER_KEY} ${DASH_NAME}' < /etc/nginx/nginx.conf.template > /run/nginx/nginx.conf
+# The token the relay presents to earshot (push ... tcUrl=, earshot's
+# RTMP_AUTH_TOKEN). nginx-rtmp escapes the tcUrl in the callback earshot
+# receives, and earshot accepts only these characters for the same reason, so
+# a token outside them would get every relayed publish refused.
+case "${RTMP_RELAY_TOKEN:-}" in
+    '')
+        echo "[rtmp-ingest] WARNING: RTMP_RELAY_TOKEN is empty, so earshot accepts a publish from any" >&2
+        echo "[rtmp-ingest] container on the compose network. ./scripts/setup.sh generates one." >&2 ;;
+    *[!A-Za-z0-9._~-]*)
+        echo "[rtmp-ingest] RTMP_RELAY_TOKEN may contain only letters, digits and . _ ~ -" >&2
+        exit 1 ;;
+esac
 
-# Guest test endpoint: OFF unless GUEST_ENABLED=1. The snippets contain no
-# ${...}, so they are copied verbatim; disabled means empty includes and the
-# keyless application simply does not exist in the rendered config.
+envsubst '${LOOP_SOURCE_KEY} ${RTMP_OWNER_KEY} ${DASH_NAME} ${RTMP_RELAY_TOKEN}' < /etc/nginx/nginx.conf.template > /run/nginx/nginx.conf
+
+# Guest test endpoint: OFF unless GUEST_ENABLED=1. The rtmp half carries the
+# relay token and is substituted like nginx.conf; the http half contains no
+# ${...} and is copied verbatim. Disabled means empty includes and the keyless
+# application simply does not exist in the rendered config.
 if [ "${GUEST_ENABLED:-0}" = "1" ]; then
-    cp /etc/nginx/guest-rtmp.conf.in /run/nginx/guest-rtmp.conf
+    envsubst '${RTMP_RELAY_TOKEN}' < /etc/nginx/guest-rtmp.conf.in > /run/nginx/guest-rtmp.conf
     cp /etc/nginx/guest-http.conf.in /run/nginx/guest-http.conf
     echo "[rtmp-ingest] guest endpoint ENABLED (rtmp://<host>:1935/guest)"
 else

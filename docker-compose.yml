@@ -51,9 +51,13 @@ services:
       - HTTPS_PORT=443
       - RTMP_PORT=1935
       - SSL_ENABLED=false
-      # earshot:1935 is not host-published; auth is enforced at rtmp-ingest.
-      # Empty token => earshot's /auth accepts the internal relay.
-      - RTMP_AUTH_TOKEN=
+      # earshot:1935 is not host-published, and the senders' keys are checked
+      # at rtmp-ingest. This token is what earshot checks: rtmp-ingest's relay
+      # presents it (as its tcUrl, the push lines in services/rtmp-ingest), so
+      # nothing else on the compose network can publish into the transcoder
+      # past rtmp-ingest. scripts/setup.sh generates it. While it is empty
+      # earshot accepts any publish and says so at start.
+      - RTMP_AUTH_TOKEN=${RTMP_RELAY_TOKEN:-}
       - RTMP_AUTH_URL=http://127.0.0.1:80/auth
       # Public DASH manifest filename. Fixed on purpose and decoupled from
       # RTMP_OWNER_KEY/LOOP_SOURCE_KEY: the publish name used to name this file,
@@ -229,6 +233,8 @@ services:
       # name, so it grants the one publish loop-source makes and nothing else.
       # Must match the value loop-source uses, which is this same variable.
       - DASH_NAME=${DASH_NAME:-hoast_demo}
+      # presented to earshot on every relayed publish (earshot's RTMP_AUTH_TOKEN, above)
+      - RTMP_RELAY_TOKEN=${RTMP_RELAY_TOKEN:-}
       # the real public-facing owner secret: gates any /owner publish arriving
       # by NAME (an OBS Stream Key push straight to :1935), the credential a
       # leak of which would actually matter.

@@ -2,33 +2,44 @@
 """The keep-alive codec earshot picks matches the container FFMPEG_FLAGS asks for.
 
 earshot's entrypoint (services/earshot/src/nginx-transcoder/entrypoint.sh)
-chooses the silent keep-alive track's codec by a text match on FFMPEG_FLAGS:
-AAC only when the flags contain " -dash_segment_type mp4 " with single spaces,
-Opus otherwise. A spelling the match misses (two spaces, a tab, the value
-written as -dash_segment_type=mp4) would put Opus in fMP4, which Safari's MSE
-refuses, and a spelling it wrongly hits would put AAC in WebM, which the muxer
-refuses at header time, taking the whole transcode down. The match lives in the
-submodule; this test holds the spellings this repo ships to it.
+chooses the silent keep-alive track's codec from FFMPEG_FLAGS: it reads the
+flags word by word and takes the word after the last -dash_segment_type; AAC
+when that is mp4, Opus otherwise. Opus in fMP4 is refused by Safari's MSE and
+AAC in WebM by the muxer at header time, taking the whole transcode down, so
+the rule has to read the flags as ffmpeg does. It replaced a text match on
+" -dash_segment_type mp4 " that missed two spaces or a tab between the words.
+The rule lives in the submodule; this test holds the spellings this repo ships
+to it.
 
 Run:  python3 tests/config/test_keepalive_codec.py
 
 Checks:
-  - for the docker-compose.yml default and every FFMPEG_FLAGS line in
-    .env.example, the text match gives the same codec as reading the flags
-    token by token (the last -dash_segment_type wins, as in ffmpeg), and each
-    of them names -dash_segment_type explicitly;
-  - the entrypoint and scripts/test-pipeline.sh, which mirrors it, still use
-    the same match (the entrypoint half is skipped when the
-    services/earshot/src submodule is not checked out).
+  - the docker-compose.yml default and every FFMPEG_FLAGS line in
+    .env.example name -dash_segment_type explicitly, as mp4 or webm;
+  - the entrypoint and scripts/test-pipeline.sh, which mirrors it, still read
+    the flags word by word (the entrypoint half is skipped when the
+    services/earshot/src submodule is not checked out);
+  - the shell rule itself, run through sh on spellings the old text match
+    got wrong, gives the codec the flags ask for.
 """
 import os
 import re
+import subprocess
 import unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ENTRYPOINT = os.path.join(REPO, "services", "earshot", "src", "nginx-transcoder", "entrypoint.sh")
 PIPELINE = os.path.join(REPO, "scripts", "test-pipeline.sh")
-PATTERN = '*" -dash_segment_type mp4 "*)'
+# the loop both scripts share, whitespace aside
+LOOP = (
+    "set -f",
+    'for word in $FFMPEG_FLAGS; do',
+    '[ "$prev" = -dash_segment_type ] && seg_type=$word',
+    "prev=$word",
+    "done",
+    "set +f",
+    'case "$seg_type" in',
+)
 
 
 def read(path):
@@ -49,9 +60,26 @@ def shipped_flags():
     return out
 
 
-def text_match_says_mp4(flags):
-    # entrypoint.sh: case " ${FFMPEG_FLAGS:-} " in *" -dash_segment_type mp4 "*)
-    return " -dash_segment_type mp4 " in " " + flags + " "
+def shell_rule(flags):
+    """Run the entrypoint's loop, copied from it, through sh."""
+    script = (
+        "seg_type='' prev=''\n" + extract_rule(read(ENTRYPOINT)) +
+        '\necho "$KEEPALIVE_CODEC"\n'
+    )
+    env = dict(os.environ, FFMPEG_FLAGS=flags)
+    return subprocess.run(["sh", "-c", script], env=env, capture_output=True,
+                          text=True, check=True).stdout.strip()
+
+
+def extract_rule(text):
+    """From 'set -f' to the esac that closes the codec case."""
+    start = text.index("set -f")
+    end = text.index("esac", text.index('case "$seg_type" in')) + len("esac")
+    return text[start:end]
+
+
+def squeeze(text):
+    return re.sub(r"[ \t]+", " ", text)
 
 
 def segment_type(flags):
@@ -69,30 +97,44 @@ class KeepaliveCodec(unittest.TestCase):
         self.assertGreaterEqual(len(flags), 3, "expected the compose default and two .env.example lines")
         for where, f in flags:
             with self.subTest(where=where):
-                st = segment_type(f)
-                self.assertIn(st, ("mp4", "webm"),
+                self.assertIn(segment_type(f), ("mp4", "webm"),
                               f"{where} does not set -dash_segment_type to mp4 or webm: {f}")
-                self.assertEqual(text_match_says_mp4(f), st == "mp4",
-                                 f"{where}: earshot's text match reads these flags as "
-                                 f"{'mp4' if text_match_says_mp4(f) else 'not mp4'} but the flags say "
-                                 f"-dash_segment_type {st}; write it with single spaces")
-
-    def test_match_helper_matches_tokens_on_odd_spellings(self):
-        # what the text match is known to miss: proof the first test would catch it
-        self.assertFalse(text_match_says_mp4("-c:v copy -dash_segment_type  mp4"))
-        self.assertEqual(segment_type("-c:v copy -dash_segment_type  mp4"), "mp4")
 
     def test_pipeline_mirror(self):
-        self.assertIn('case " $FFMPEG_FLAGS " in', read(PIPELINE))
-        self.assertIn(PATTERN, read(PIPELINE))
+        text = squeeze(read(PIPELINE))
+        for line in LOOP:
+            with self.subTest(line=line):
+                self.assertIn(squeeze(line), text)
+        self.assertIn("mp4) KEEPALIVE_CODEC=mp4a.40.2 ;;", text)
 
     @unittest.skipUnless(os.path.isfile(ENTRYPOINT), "services/earshot/src submodule not checked out")
-    def test_entrypoint_match(self):
-        text = read(ENTRYPOINT)
-        self.assertIn('case " ${FFMPEG_FLAGS:-} " in', text,
-                      "earshot's entrypoint no longer matches FFMPEG_FLAGS this way; update this test "
-                      "and scripts/test-pipeline.sh to its new rule")
-        self.assertIn(PATTERN + " KEEPALIVE_CODEC=aac", re.sub(r"[ \t]+", " ", text))
+    def test_entrypoint_rule(self):
+        text = squeeze(read(ENTRYPOINT))
+        for line in LOOP:
+            with self.subTest(line=line):
+                self.assertIn(squeeze(line).replace("$FFMPEG_FLAGS", "${FFMPEG_FLAGS:-}"), text,
+                              "earshot's entrypoint no longer reads FFMPEG_FLAGS this way; update this "
+                              "test and scripts/test-pipeline.sh to its new rule")
+        self.assertIn("mp4) KEEPALIVE_CODEC=aac ;;", text)
+
+    @unittest.skipUnless(os.path.isfile(ENTRYPOINT), "services/earshot/src submodule not checked out")
+    def test_entrypoint_rule_runs(self):
+        cases = {
+            "-c:v copy -dash_segment_type mp4": "aac",
+            "-c:v copy -dash_segment_type  mp4": "aac",       # two spaces: the old match missed it
+            "-dash_segment_type\tmp4 -c:v copy": "aac",       # a tab
+            "-dash_segment_type mp4 -map 0:a?:0 *": "aac",     # globbing stays off
+            "-dash_segment_type mp4 -dash_segment_type webm": "libopus",  # the last one wins
+            "-c:v libvpx-vp9 -dash_segment_type webm": "libopus",
+            "-c:v copy": "libopus",
+            "": "libopus",
+        }
+        for flags, codec in cases.items():
+            with self.subTest(flags=flags):
+                self.assertEqual(shell_rule(flags), codec)
+        for where, f in shipped_flags():
+            with self.subTest(where=where):
+                self.assertEqual(shell_rule(f), "aac" if segment_type(f) == "mp4" else "libopus")
 
 
 if __name__ == "__main__":

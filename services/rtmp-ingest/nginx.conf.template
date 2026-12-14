@@ -26,6 +26,14 @@ rtmp {
     server {
         listen 1935;
         chunk_size 4000;
+        # GET, not post, though post would keep the stream key out of every
+        # request line. nginx-rtmp 1.2.2 can send the callbacks as a form body
+        # (its Content-Length is exact, so publisher text could not start a
+        # second request there either), but /auth below decides with $arg_token
+        # and $arg_name, which nginx reads from the query string only, and the
+        # proxying locations pass no body on to telemetry, which reads the
+        # query too. post would need a body reader in front of /auth (njs, or
+        # the check moved into telemetry) and a body-reading telemetry.
         notify_method get;
         # 4K H.264 keyframes routinely exceed nginx-rtmp's 1M default
         # (demo.mp4 peaks at ~1.2M); "too big message" kills the publisher
@@ -53,8 +61,10 @@ rtmp {
             # owner's departure clears the owner-live latch and hands the
             # slot back to the demo loop's normal on-demand rule
             on_publish_done http://127.0.0.1:8080/owner_done;
-            # relay the authenticated stream to the transcoder (internal network only)
-            push rtmp://earshot:1935/live;
+            # relay the authenticated stream to the transcoder (internal network
+            # only). nginx-rtmp cannot add arguments to the name it pushes, so
+            # the token earshot checks travels as the connection's tcUrl.
+            push rtmp://earshot:1935/live tcUrl=${RTMP_RELAY_TOKEN};
         }
 
         # Guest test endpoint (see guest-rtmp.conf). The entrypoint writes the
