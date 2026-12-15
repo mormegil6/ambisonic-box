@@ -693,6 +693,9 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         const el = L ? new SimElement(clock, Infinity, false)
             : new SimElement(clock, sc.duration || fx.segs[fx.segs.length - 1].t + fx.segs[fx.segs.length - 1].d, !!sc.loop);
         if (sc.clockRate) el.rate = sc.clockRate;
+        // the presented-frame clock: requestVideoFrameCallback on the element and
+        // getOutputTimestamp on the context (sim.mjs, SimElement.frames)
+        if (sc.frames) { el.frames(sc.frames); ctx.enableOutputTimestamp(); }
         if (L) el._pos = L.onAirS - L.delayS;
         else if (sc.startAt) el._pos = sc.startAt;
         // decode latency: serial, like the one decoder the browser has
@@ -1068,7 +1071,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         // what the run must also have done, beyond the sound (live window slides and the like)
         if (sc.check) checkProblems.push(...(sc.check({ counters, fetchLog, decodeLog, mpdLog: live ? live.mpdLog : [],
             handovers, recoveries, statusLog, degradedAt, pumpLog, timeline: el.timeline,
-            epochLog, dashMpdLog: dashMpd ? dashMpd.log : [] }) || []));
+            epochLog, dashMpdLog: dashMpd ? dashMpd.log : [], lagTrace: verdict.lagTrace || [], sr: SR }) || []));
         if (checkProblems.length) {
             verdict.problems.push(...checkProblems);
             if (verdict.kinds) verdict.kinds.push(...checkProblems.map(() => ({ label: 'check', ms: 0 })));

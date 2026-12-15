@@ -38,6 +38,11 @@
 // may be wrong. A failure beyond its bound fails the suite (run.mjs,
 // beyondExpected). The bounds below were measured on hoast360 14a0ccc,
 // except where a scenario says otherwise.
+// frames: the presented-frame clock, { fps, refreshHz, swingMs,
+// swingPeriodS, foreignMs } (sim.mjs, SimElement.frames): the element
+// reports its frames through requestVideoFrameCallback and the context
+// gives getOutputTimestamp; without it neither exists, as in the scenarios
+// written before the feed used them.
 // clockRate: media seconds the picture moves per context second (sim.mjs,
 // SimElement.rate), for clocks that disagree; lagTolMs: how far the sound may
 // then sit off the picture, as a whole-sample shift of an exact copy or a
@@ -238,6 +243,25 @@ function driftCheck({ counters }) {
     return p;
 }
 
+// the sound's distance from the picture after fromS: the largest
+// per-second median of the lags the judge let through (sc.lagTolMs), at
+// most maxMs
+function settledLag(maxMs, fromS) {
+    return ({ lagTrace, sr }) => {
+        const perS = new Map();
+        lagTrace.forEach(([t, l]) => { if (t < fromS) return; const k = Math.floor(t); if (!perS.has(k)) perS.set(k, []); perS.get(k).push(Math.abs(l)); });
+        let worst = 0, at = null;
+        perS.forEach((v, k) => { v.sort((x, y) => x - y); const m = v[Math.floor(v.length / 2)] / sr * 1000; if (m > worst) { worst = m; at = k; } });
+        return worst > maxMs ? ['the sound sat ' + worst.toFixed(2) + ' ms off the picture at ' + at + ' s, after ' + fromS + ' s (at most ' + maxMs + ' ms)'] : [];
+    };
+}
+// exact reports: nothing to correct, so no step and no resync
+function driftCheckNoFine({ counters }) {
+    const p = [];
+    if (counters.steps) p.push(counters.steps + ' drift step(s) of up to 5 ms were made');
+    if (counters.resyncs) p.push(counters.resyncs + ' resync(s)');
+    return p;
+}
 export const SCENARIOS = [
     {
         name: 'baseline',
@@ -1871,5 +1895,72 @@ export const SCENARIOS = [
         plan: () => only({ 6: () => garbageOf(6), 7: () => garbageOf(7), 8: () => garbageOf(8), 9: () => garbageOf(9) })(),
         coldAfterHole: true,
         holes: (fx) => [[span(fx, 6)[0], span(fx, 9)[1]]],
+    },
+    // THE PRESENTED-FRAME CLOCK (hoast360 rf63). The feed pairs the frame
+    // on the screen (requestVideoFrameCallback) with the sample at the
+    // speakers (getOutputTimestamp) and holds the sound on that pair. With
+    // reports that put each frame where the element clock does, the sound
+    // must be exact, on both routes and across a seek.
+    {
+        name: 'frame-clock',
+        what: 'the element reports every frame on time and the context its output timestamp; seek from 8 s to 20 s',
+        runS: 30,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 8, seek: 20 }],
+        check: driftCheckNoFine,
+    },
+    {
+        name: 'chromium-frame-clock',
+        what: 'Chromium route; the element reports every frame on time and the context its output timestamp',
+        runS: 24,
+        native: true,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        check: driftCheckNoFine,
+    },
+    // Chrome lets the picture drift up to half a frame from its clock and then
+    // skips a frame: on a Zenfone 9 (119.4 Hz) a 30 fps clip swings 33 ms
+    // deep about every 9 s (studies/av-offset, zfl, 2026-12-15). The sound
+    // must hold on the middle of the swing, not follow it: from 22 s on it
+    // sits within 1.5 ms of the picture with 4 steps in all, where the
+    // 9-frame median of an earlier test build, never committed, swung
+    // it 14 ms either way with 36 steps. What still fails is the start: the
+    // first frames' reports sit where the swing happens to be, up to half a
+    // frame off its middle, the anchor takes them, and a correction is heard
+    // only after the 12 s of chain already scheduled (HORIZON_S) have played,
+    // so the sound starts 14 ms late here and stays there until 15 s. The rig
+    // shows the same on the Zenfone (zfx, 12 flat runs): pairs in the first
+    // 12 s average +17.9 ms with 15.7 ms between runs, pairs from 18 s on
+    // 0.0 ms with 8.5.
+    {
+        name: 'frame-clock-swing',
+        what: 'the frame reports swing from 16.7 ms late to 16.7 ms early every 9 s, centred on the picture',
+        runS: 40,
+        frames: { fps: 30, refreshHz: 119.4, swingMs: 1000 / 60, swingPeriodS: 9 },
+        lagTolMs: 20,
+        check: settledLag(2, 22),
+        xfail: { wp: 'new', why: 'a run starts on the first frames\' reports, up to half a frame off the middle of Chrome\'s swing, and a correction is heard only after the 12 s already scheduled: the sound starts up to 16.7 ms off and stays there about 15 s' },
+        // bound measured on hoast360 236f870
+        bound: { kinds: { silent: { n: 22, ms: 10 }, loud: { n: 1, ms: 10, over: 10.41 }, wrong: { n: 1, ms: 10 } }, cleanBeforeS: 1.5 },
+    },
+    // Safari reports the frame times on another clock under MediaSource,
+    // hundreds of thousands of seconds off (WebKit, scratch/rvfc-clock): the
+    // feed must ignore them and keep the sound exact on the element clock.
+    {
+        name: 'frame-clock-foreign',
+        what: 'the frame reports are 150379614 ms off performance.now(), as Safari\'s are under MediaSource',
+        runS: 20,
+        frames: { fps: 30, refreshHz: 60, foreignMs: -150379614 },
+        actions: [{ at: 8, seek: 12 }],
+    },
+    {
+        name: 'frame-clock-fast',
+        what: 'the audio context runs 40 ppm fast against the picture, which reports every frame on time',
+        runS: 38,
+        clockRate: 1 - 40e-6,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 1.5,
+        check: driftCheck,
     },
 ];

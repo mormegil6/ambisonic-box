@@ -238,6 +238,17 @@ export class SimAudioContext {
         this.decodeAudioDataImpl = null;
     }
     get currentTime() { return this.clock.now / 1000; }
+    // AudioContext.getOutputTimestamp, when a scenario turns the frame clock
+    // on (run.mjs, sc.frames): the context time of the sample at the speakers
+    // and the performance.now() time it is heard at, read at the last render
+    // quantum (128 samples) as a browser reads it. outputLatency is 0 here, so
+    // a sample is heard at its own context time.
+    enableOutputTimestamp() {
+        this.getOutputTimestamp = () => {
+            const q = Math.floor(this.clock.now / 1000 * this.sampleRate / 128) * 128 / this.sampleRate;
+            return { contextTime: q, performanceTime: q * 1000 };
+        };
+    }
     addEventListener() { }
     removeEventListener() { }
     createGain() { return new Gain(this); }
@@ -388,6 +399,46 @@ export class SimElement {
         this._pos = to;
         if (run != null) this.run = run;
         if (wasPlaying) { this._since = this.clock.now; this._openSpan('rebase'); }
+    }
+    // requestVideoFrameCallback, when a scenario turns it on (run.mjs,
+    // sc.frames). At each vsync (refreshHz) the frame the next one shows is
+    // the one whose time the element clock has reached then; each new frame
+    // is reported once, with mediaTime its time and expectedDisplayTime the
+    // moment the element clock reaches it, so the reports put the picture
+    // exactly where the judge puts it. Two departures a scenario can ask
+    // for, both measured: swingMs, a sawtooth from +swingMs to -swingMs over
+    // swingPeriodS added to expectedDisplayTime, as Chrome lets a picture
+    // drift half a frame against its clock and then skips a frame (a 30 fps
+    // clip on a 119.4 Hz Zenfone 9, studies/av-offset, zfl, 2026-12-15),
+    // centred on the clock; and foreignMs, a constant added to both times, as
+    // Safari reports them on another clock under MediaSource (WebKit,
+    // scratch/rvfc-clock, 2026-12-14). What it does not model: a frame shown
+    // late or not at all, and a report that arrives late.
+    frames(opts) {
+        this._fr = Object.assign({ fps: 30, refreshHz: 60, swingMs: 0, swingPeriodS: 9, foreignMs: 0 }, opts);
+        this._rvfc = []; this._frLast = null; this._presented = 0;
+        this.requestVideoFrameCallback = (cb) => { this._rvfc.push(cb); return this._rvfc.length; };
+        this.clock.setInterval(() => this._vsync(), 1000 / this._fr.refreshHz);
+    }
+    _vsync() {
+        const fr = this._fr, R = 1000 / fr.refreshHz, now = this.clock.now;
+        const m = this.mediaAt(now + R);
+        if (m === null) return;
+        const f = Math.floor(m * fr.fps + 1e-9);
+        if (f === this._frLast) return;
+        this._frLast = f;
+        const mt = f / fr.fps;
+        let s = null;
+        for (let i = this.timeline.length - 1; i >= 0; i--) {
+            const t = this.timeline[i];
+            if (now + R >= t.fromMs && now + R < t.toMs) { s = t; break; }
+        }
+        const due = s.fromMs + (mt - s.media0) / (s.rate || 1) * 1000;
+        const swing = fr.swingMs ? fr.swingMs * (1 - 2 * ((due / 1000 / fr.swingPeriodS) % 1)) : 0;
+        const edt = due + swing + fr.foreignMs;
+        this._presented++;
+        const cbs = this._rvfc; this._rvfc = [];
+        cbs.forEach(cb => cb(now, { mediaTime: mt, expectedDisplayTime: edt, presentationTime: edt - R, presentedFrames: this._presented }));
     }
     // media time the picture shows at clock ms, or null while it is not running
     mediaAt(ms) {
