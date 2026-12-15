@@ -29,3 +29,21 @@ It checks that:
 - the player library still decides the audio route with the conditions the rule mirrors (skipped when the `hoast360` submodule is not checked out).
 
 The player-key job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) runs it with the submodule checked out.
+
+## Which ambisonic order the page asks the player for
+
+The player needs the ambisonic order before it starts, to build its decoder. The page reads it from the channel count in the Opus stream's own header, in the init segment of the manifest's Opus set (`dOps` in fMP4, `OpusHead` in WebM; for a whole-file WebM set, only the header's byte range), and falls back to the set's `AudioChannelConfiguration` only when that header cannot be read. The manifest's value is not reliable: FFmpeg writes a plain count under a scheme that expects a layout code ([FFmpeg #26837](https://code.ffmpeg.org/FFmpeg/FFmpeg/issues/26837)), and a proposed fix would drop the element for 16 channels.
+
+```bash
+python3 tests/player-page/test_hoa_order.py
+```
+
+It runs `orderFromMpd` from [player.js](../../services/hoast-player/js/player.js) in node against a local HTTP server and checks that:
+
+- the header's count wins when the manifest says something else;
+- a manifest with no `AudioChannelConfiguration` still gives 3rd order for a 16-channel stream;
+- a missing init segment falls back to the manifest's count;
+- the stereo keep-alive set's `value="2"` is never read;
+- a whole-file WebM set is read from its header's byte range, and only that much is used when the server ignores `Range`;
+- the real VOD and live init segments give 16 channels, when this checkout has them.
+

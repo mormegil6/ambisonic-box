@@ -220,30 +220,139 @@ function projectionOptions(declared, source) {
     return { projection: PROJECTIONS[pr.value].player };
 }
 
+// The Opus sets of a manifest: for each, the channel count its
+// AudioChannelConfiguration gives (0 if none) and the URL of its init
+// segment ('' if the manifest names none), resolved against the
+// manifest's own URL, and the byte range of that header when the init
+// is the start of a whole file ('' otherwise). The silent stereo AAC keep-alive set also carries
+// an AudioChannelConfiguration, value="2"; only the Opus set describes
+// the ambisonic order, so the others are skipped, never read in muxer
+// order: on a 4-channel first-order stream a value="2" match falls
+// through to order 3 and builds a 16-convolver graph for a 4-channel
+// feed. A BaseURL is followed only where it names the whole file of an
+// on-demand set; an init URL that does not resolve only means the
+// manifest's count is used.
+function opusSetsFromMpd(text, mpdUrl) {
+    var sets = [];
+    text.split(/(?=<AdaptationSet)/).forEach(function (blk) {
+        if (!/codecs="opus"/i.test(blk)) return;
+        var mm = blk.match(/audio_channel_configuration[^>]*value="(\d+)"/i)
+              || blk.match(/AudioChannelConfiguration[^>]*value="(\d+)"/);
+        var init = '';
+        var im = blk.match(/<SegmentTemplate[^>]*\binitialization="([^"]+)"/);
+        if (im) {
+            var rep = blk.match(/<Representation[^>]*\bid="([^"]+)"/);
+            var bw = blk.match(/<Representation[^>]*\bbandwidth="(\d+)"/);
+            init = im[1].replace(/&amp;/g, '&')
+                        .replace(/\$RepresentationID\$/g, rep ? rep[1] : '')
+                        .replace(/\$Bandwidth\$/g, bw ? bw[1] : '');
+            if (/\$/.test(init.replace(/\$\$/g, ''))) init = '';
+            else {
+                try { init = new URL(init.replace(/\$\$/g, '$'), mpdUrl).href; }
+                catch (e) { init = ''; }
+            }
+        }
+        var range = '';
+        if (!im) {
+            // On-demand profile: one file per track, its header at a
+            // byte range (SegmentBase/Initialization range="a-b").
+            var bu = blk.match(/<BaseURL>\s*([^<\s]+)\s*<\/BaseURL>/);
+            var rg = blk.match(/<Initialization[^>]*\brange="(\d+-\d+)"/);
+            if (bu && rg) {
+                try { init = new URL(bu[1].replace(/&amp;/g, '&'), mpdUrl).href; range = rg[1]; }
+                catch (e) { init = ''; }
+            }
+        }
+        sets.push({ ch: mm ? parseInt(mm[1], 10) : 0, init: init, range: range });
+    });
+    return sets;
+}
+
+// The channel count an Opus stream's own header gives, read from its
+// init segment: the dOps box in fMP4 (ISO BMFF Opus mapping: version,
+// then OutputChannelCount) or the OpusHead in WebM's CodecPrivate
+// (RFC 7845: magic, version, then the channel count). 0 if neither is
+// found. The header is what the decoder will actually be fed, so it
+// outranks the manifest, whose AudioChannelConfiguration FFmpeg writes
+// as a plain count under a scheme that expects a layout code
+// (FFmpeg #26837): a fix there may change or drop the value.
+function opusChannelsFromInit(bytes) {
+    var b = bytes, i, n = b.length;
+    for (i = 4; i + 6 <= n; i++) {
+        // 'dOps' preceded by the box size
+        if (b[i] === 0x64 && b[i + 1] === 0x4f && b[i + 2] === 0x70 && b[i + 3] === 0x73 && b[i + 4] === 0)
+            return b[i + 5];
+    }
+    for (i = 0; i + 10 <= n; i++) {
+        // 'OpusHead'
+        if (b[i] === 0x4f && b[i + 1] === 0x70 && b[i + 2] === 0x75 && b[i + 3] === 0x73 &&
+            b[i + 4] === 0x48 && b[i + 5] === 0x65 && b[i + 6] === 0x61 && b[i + 7] === 0x64)
+            return b[i + 9];
+    }
+    return 0;
+}
+
+// The first `max` bytes of a response body, then the rest is cancelled.
+function readPrefix(reader, max) {
+    var parts = [], got = 0;
+    function step() {
+        return reader.read().then(function (x) {
+            if (!x.done) { parts.push(x.value); got += x.value.length; }
+            if (x.done || got >= max) {
+                if (!x.done) reader.cancel();
+                var out = new Uint8Array(Math.min(got, max)), o = 0;
+                parts.forEach(function (p) {
+                    var take = Math.min(p.length, out.length - o);
+                    out.set(p.subarray(0, take), o); o += take;
+                });
+                return out;
+            }
+            return step();
+        });
+    }
+    return step();
+}
+
 function orderFromMpd(url) {
+    var mpdUrl;
+    try { mpdUrl = new URL(url, location.href).href; } catch (e) { mpdUrl = url; }
+    var fromMpd = 0;
     return fetch(url, { cache: 'no-store' })
         .then(function (r) { return r.ok ? r.text() : ''; })
         .then(function (t) {
             LAST_MPD_VER = t ? mpdFingerprint(t) : '';
-            // The silent stereo AAC keep-alive set also carries an
-            // AudioChannelConfiguration, value="2". Only the Opus set
-            // describes the ambisonic order, so read it from there and
-            // never from whichever set the muxer emitted first: on a
-            // 4-channel first-order stream a value="2" match falls
-            // through to order 3 and builds a 16-convolver graph for a
-            // 4-channel feed.
-            var ch = 0;
-            t.split(/(?=<AdaptationSet)/).forEach(function (blk) {
-                if (!/codecs="opus"/i.test(blk)) return;
-                var mm = blk.match(/audio_channel_configuration[^>]*value="(\d+)"/i)
-                      || blk.match(/AudioChannelConfiguration[^>]*value="(\d+)"/);
-                var n = mm ? parseInt(mm[1], 10) : 0;
-                if (n > ch) ch = n;
-            });
-            if (!ch) ch = 16;
+            var sets = opusSetsFromMpd(t, mpdUrl);
+            sets.forEach(function (s) { if (s.ch > fromMpd) fromMpd = s.ch; });
+            var withInit = sets.filter(function (s) { return s.init; });
+            // One init segment per Opus set, and these streams carry one
+            // set. Each fetch is a few hundred bytes; any failure falls
+            // back to the manifest's count.
+            return Promise.all(withInit.map(function (s) {
+                var opt = { cache: 'no-store' };
+                if (s.range) opt.headers = { Range: 'bytes=' + s.range };
+                return fetch(s.init, opt)
+                    .then(function (r) {
+                        if (!r.ok) return null;
+                        // A server that ignores Range answers 200 with the
+                        // whole file: read only the header's bytes of it.
+                        if (s.range && r.status !== 206 && r.body && r.body.getReader)
+                            return readPrefix(r.body.getReader(), parseInt(s.range.split('-')[1], 10) + 1);
+                        return r.arrayBuffer().then(function (b) { return new Uint8Array(b); });
+                    })
+                    .then(function (bytes) { return bytes ? opusChannelsFromInit(bytes) : 0; })
+                    .catch(function () { return 0; });
+            }));
+        })
+        .then(function (counts) {
+            var fromHead = 0;
+            counts.forEach(function (c) { if (c > fromHead) fromHead = c; });
+            var ch = fromHead || fromMpd || 16;
+            var src = fromHead ? 'stream header' : fromMpd ? 'manifest' : 'default';
+            if (fromHead && fromMpd && fromHead !== fromMpd && window.console)
+                console.warn('HOA channels: stream header says', fromHead, 'manifest says', fromMpd, '- using the header');
             var order = { 4: 1, 9: 2, 16: 3, 25: 4 }[ch];
             if (!order) order = 3;
-            if (window.console) console.log('HOA order', order, '(' + ch + ' ch) from manifest');
+            if (window.console) console.log('HOA order', order, '(' + ch + ' ch) from ' + src);
             document.documentElement.setAttribute('data-hoa-order', order + ':' + ch);
             return order;
         })
