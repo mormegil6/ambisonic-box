@@ -1922,27 +1922,29 @@ export const SCENARIOS = [
     // Chrome lets the picture drift up to half a frame from its clock and then
     // skips a frame: on a Zenfone 9 (119.4 Hz) a 30 fps clip swings 33 ms
     // deep about every 9 s (studies/av-offset, zfl, 2026-12-15). The sound
-    // must hold on the middle of the swing, not follow it: from 22 s on it
-    // sits within 1.5 ms of the picture with 4 steps in all, where the
-    // 9-frame median of an earlier test build, never committed, swung
-    // it 14 ms either way with 36 steps. What still fails is the start: the
-    // first frames' reports sit where the swing happens to be, up to half a
-    // frame off its middle, the anchor takes them, and a correction is heard
-    // only after the 12 s of chain already scheduled (HORIZON_S) have played,
-    // so the sound starts 14 ms late here and stays there until 15 s. The rig
-    // shows the same on the Zenfone (zfx, 12 flat runs): pairs in the first
-    // 12 s average +17.9 ms with 15.7 ms between runs, pairs from 18 s on
-    // 0.0 ms with 8.5.
+    // must hold on the middle of the swing, not follow it: from 14 s on it
+    // sits within 1.7 ms of the picture with 4 steps in all, where the
+    // 9-frame median of an earlier test build, never committed, swung it 14
+    // ms either way with 36 steps. The start still fails, and cannot fully
+    // pass: the first frames' reports sit where the swing happens to be, up
+    // to half a frame off its middle, and the window knows the middle only
+    // once the picture has swung through it, about 9 s here. With the whole
+    // 12 s scheduled ahead (HORIZON_S) the correction was heard only from
+    // 16 s and settled at 22 s (hoast360 236f870); scheduling 2 s ahead while
+    // the window is young (PF_YOUNG_HORIZON_S) brings the first correction
+    // to 7 s and the settled sound to 13 s. On the Zenfone (zfh, 12 flat runs
+    // each way) pairs in a run's first 12 s sat 10.9 ms from the picture on
+    // average with the short schedule, 18.2 ms without it.
     {
         name: 'frame-clock-swing',
         what: 'the frame reports swing from 16.7 ms late to 16.7 ms early every 9 s, centred on the picture',
         runS: 40,
         frames: { fps: 30, refreshHz: 119.4, swingMs: 1000 / 60, swingPeriodS: 9 },
         lagTolMs: 20,
-        check: settledLag(2, 22),
-        xfail: { wp: 'new', why: 'a run starts on the first frames\' reports, up to half a frame off the middle of Chrome\'s swing, and a correction is heard only after the 12 s already scheduled: the sound starts up to 16.7 ms off and stays there about 15 s' },
-        // bound measured on hoast360 236f870
-        bound: { kinds: { silent: { n: 22, ms: 10 }, loud: { n: 1, ms: 10, over: 10.41 }, wrong: { n: 1, ms: 10 } }, cleanBeforeS: 1.5 },
+        check: settledLag(2, 14),
+        xfail: { wp: 'new', why: 'a run starts on the first frames\' reports, up to half a frame off the middle of Chrome\'s swing, which the window finds only once the picture has swung through it: the sound starts up to 16.7 ms off and settles in about 13 s' },
+        // bound measured with PF_YOUNG_HORIZON_S (hoast360, 2026-12-15)
+        bound: { kinds: { silent: { n: 9, ms: 10 }, loud: { n: 1, ms: 10, over: 11.24 }, wrong: { n: 2, ms: 10 } }, cleanBeforeS: 1.5 },
     },
     // Safari reports the frame times on another clock under MediaSource,
     // hundreds of thousands of seconds off (WebKit, scratch/rvfc-clock): the
@@ -1962,5 +1964,38 @@ export const SCENARIOS = [
         frames: { fps: 30, refreshHz: 60 },
         lagTolMs: 1.5,
         check: driftCheck,
+    },
+    // The same busy main threads on the frame clock: while its window is
+    // young the feed schedules only 2 s ahead (PF_YOUNG_HORIZON_S), so a
+    // late timer or a long task has less sound in hand to cover it.
+    {
+        name: 'frame-clock-long-tasks',
+        what: 'frame clock; 0.7 s long tasks every second, on a device whose decode takes 0.5 s',
+        runS: 20,
+        startLimitS: 4.5,
+        decodeMs: 500,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        mainThread: { tasks: longTasks(0.5, 20, 1, 0.7) },
+    },
+    {
+        name: 'frame-clock-late',
+        what: 'frame clock; every timer, fetch and decode callback runs 600 ms late, on a device whose decode takes 0.4 s',
+        runS: 20,
+        startLimitS: 4.5,
+        decodeMs: 400,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        mainThread: { lateMs: 600 },
+    },
+    {
+        name: 'frame-clock-slow-busy',
+        what: 'frame clock; a slow device (decode 0.6 s) whose main thread runs 400 ms long tasks every second',
+        runS: 22,
+        startLimitS: 6,
+        decodeMs: 600,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        mainThread: { tasks: longTasks(0.5, 22, 1, 0.4) },
     },
 ];
