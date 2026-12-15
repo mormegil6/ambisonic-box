@@ -69,6 +69,7 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 | `analyze-targeted.py` | a fallback for recordings whose light edges are too weak for `analyze-rig.py`: looks for each flash only near its beep |
 | `analyze-skew.py` | the sound card's own skew between two inputs, from a recording of `rig/www/click-ios.html` |
 | `plot-rig.py` | draws `rig-offsets.png` and `rig-offsets.svg`, the Part 2 figure, from `rig-results.tsv` |
+| `rig-hours.py` | how much the rig has recorded, per device, from the recordings in `runs/`; prints the table below |
 | `rig/www/diag-ios.html`, `rig/www/native-ios.html`, `rig/www/click-ios.html` | the bare page, the browser's own playback and the skew test, in versions for the iPhone |
 | `rig/diag.cjs`, `rig/www/diag.html` | a Web Audio beep and a page-painted flash due together by Chrome's clocks, to separate the display path from the video element |
 | `rig/echo.cjs`, `rig/www/echo.html` | audio round trip: the Pi clicks into the phone's microphone input (Maya out 1/2) and into input 4 as a reference (out 4 to in 4), and the page echoes the microphone to the output |
@@ -79,6 +80,19 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 | `rig-results.tsv` | every rig run behind the results, with the LED check |
 
 **Checking the rig's own timing.** Drive an LED from a Pi GPIO pin (GPIO17, physical pin 11, through 330 Ω to the LED and on to ground) and feed the same pin through a second 10 kΩ / 10 kΩ divider into input 4 as the electrical reference, with the photodiode taped to the LED and both covered. `rig/led-check.sh <tag>` does it: it blinks the pin 20 times, records on the Pi, times each edge at half its height and appends a row to `rig-results.tsv`. On the soldered rig the light's edge came 0.21 and 0.22 ms after the electrical one (sd 0.03 ms, two runs a minute apart), so the rig adds nothing that matters at this scale. The reading depends on how the sensor sits: held to the LED by hand it gave 0.3 to 0.6 ms, and with the module's back toward the light or the potentiometer turned down, 0.9 to 1.2 ms. Run it before and after each phone run.
+
+**Time on the rig.** Recorded time and runs per device from the first rig run (2026-11-27) to 2026-12-15, by `python3 rig-hours.py`. It counts only the recordings, about a minute per run, not the time around them: setting up, sweeping the sensor's place, and repeating spoiled sets.
+
+| device | recorded | runs |
+|---|---|---|
+| Zenfone 9 | 6.2 h | 324 |
+| OnePlus 5T | 4.6 h | 248 |
+| iPhone | 2.8 h | 92 |
+| Galaxy S25 | 1.9 h | 90 |
+| MacBook Pro | 1.7 h | 91 |
+| ASUS VA24EQSB monitor | 7 min | 7 |
+| rig checks | 4 min | 7 |
+| all | 17.5 h | 859 |
 
 
 ## Console tools

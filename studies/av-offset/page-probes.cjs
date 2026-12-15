@@ -1,6 +1,11 @@
 // Page-side probes shared by both drivers: INSTRUMENT records the luma of every painted video frame, CLICKS plays three calibration clicks that tie the capture clock to the page clock.
 const INSTRUMENT = `(() => {
   window.__lum = [];
+  // every decodeAudioData call (the binaural filters go through it) with when it settled, for a run that stays silent
+  window.__dad = []; const _d = BaseAudioContext.prototype.decodeAudioData;
+  BaseAudioContext.prototype.decodeAudioData = function (b, ok, err) { const e = { t: Math.round(performance.now()), n: b && b.byteLength }; window.__dad.push(e);
+    const pr = _d.call(this, b, x => { e.ok = Math.round(performance.now()); ok && ok(x); }, x => { e.err = String(x); err && err(x); });
+    if (pr && pr.then) pr.then(() => { e.ok = e.ok || Math.round(performance.now()); }, x => { e.err = e.err || String(x); }); return pr; };
   const poll = setInterval(() => {
     const v = document.querySelector('video');
     if (!v || v.__hooked) return;
@@ -13,6 +18,8 @@ const INSTRUMENT = `(() => {
         const d = x.getImageData(0, 0, 16, 8).data; let s = 0;
         for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2];
         window.__lum.push([now, md.expectedDisplayTime, md.mediaTime, s / (d.length / 4 * 3 * 255)]);
+        // the rest of the frame's metadata, beside __lum (whose four columns analyze.py reads): presentationTime, presentedFrames
+        (window.__rv = window.__rv || []).push([md.presentationTime, md.presentedFrames]);
       } catch (e) { window.__lumErr = String(e); }
       v.requestVideoFrameCallback(cb);
     };

@@ -1,7 +1,13 @@
-// WebDriver variant for Firefox and Safari. usage: node measure-wd.mjs <tag> <firefox|safari> <nob|ctrl|trim|live|elst>   env: BUNDLE=/path DUR=40 BASE=https://stream.bmroz.eu DEVICE='BlackHole 2ch' FIREFOX_BIN=/path/to/firefox (default: the installed Firefox) WINDOW_RECT=x,y,w,h
+// WebDriver variant for Firefox and Safari. usage: node measure-wd.mjs <tag> <firefox|safari> <nob|ctrl|trim|live|elst>   env: BUNDLE=/path DUR=40 BASE=https://stream.bmroz.eu DEVICE='BlackHole 2ch' FIREFOX_BIN=/path/to/firefox (default: the installed Firefox) WINDOW_RECT=x,y,w,h FLAT=1 (as measure.cjs)
 import { spawn } from 'child_process'; import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 import { startProxy } from './proxy.mjs';
 const require = createRequire(import.meta.url); const { CLICKS } = require('./page-probes.cjs');
+// FLAT=1: the player's own <video> flat over the whole page, the WebGL sphere hidden, as measure-android.mjs and the
+// iPhone driver do; the sound path is unchanged, so 360 against flat isolates the picture
+const FLAT = process.env.FLAT === '1';
+const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;visibility:visible!important;opacity:1!important;'
+  + 'position:fixed!important;left:0!important;top:0!important;width:100vw!important;height:100vh!important;'
+  + 'z-index:2147483646!important;object-fit:fill!important;transform:none!important}';
 const [tag, browser, clip] = process.argv.slice(2);
 const dur = +(process.env.DUR || 40), bundle = process.env.BUNDLE || '';
 const DEVICE = process.env.DEVICE || 'BlackHole 2ch';
@@ -58,14 +64,17 @@ async function call(method, p, body) {
     }
     const pl = await execAsync('const done = arguments[arguments.length - 1]; const v = document.querySelector("video"); Promise.resolve(v.play()).then(() => done("ok"), e => done("play failed: " + e));');
     if (pl !== 'ok') errs.push(String(pl));
+    if (FLAT) console.log('flat:', await exec(`const st = document.createElement('style'); st.textContent = arguments[0]; document.head.appendChild(st);
+      const v = document.querySelector('video'), c = document.querySelector('canvas'), r = v.getBoundingClientRect();
+      return JSON.stringify({ video: [r.left, r.top, r.width, r.height], canvas: c ? getComputedStyle(c).display : null });`, [FLAT_CSS]));
     await sleep(dur * 1000);
     const resJson = await exec(`const f = window.__hoastAudioFeed && window.__hoastAudioFeed(); const v = document.querySelector('video');
       return JSON.stringify({ lum: window.__lum, lumErr: window.__lumErr || null, timeOrigin: performance.timeOrigin, ct: v.currentTime, ua: navigator.userAgent,
-        feed: f ? { state: f.state, N: f.N, decoded: f.decoded, drift: f.drift, shiftMs: f.presentationShiftMs, elstEdit: f.elstEdit, engineEdit: f.engineEdit } : null });`);
+        feed: f ? { state: f.state, N: f.N, decoded: f.decoded, drift: f.drift, shiftMs: f.presentationShiftMs, elstEdit: f.elstEdit, engineEdit: f.engineEdit, frameClock: f.frameClock } : null });`);
     const res = JSON.parse(resJson);
     const version = (res.ua.match(/(Firefox\/[\d.]+|Version\/[\d.]+)/) || [''])[0];
     rec.stdin.write('q\n'); await new Promise(r => rec.on('close', r));
-    fs.writeFileSync(path.join(outDir, tag + '.json'), JSON.stringify({ tag, exe: browser, version, clip, args: [], bundle: bundle || 'deployed', served: null, clicks, ...res, errs }));
+    fs.writeFileSync(path.join(outDir, tag + '.json'), JSON.stringify({ tag, exe: browser, version, clip, args: [], bundle: bundle || 'deployed', flat: FLAT, served: null, clicks, ...res, errs }));
     console.log(tag, version, 'frames=' + res.lum.length, 'ct=' + res.ct.toFixed(1), JSON.stringify(res.feed), errs.length ? 'ERRS ' + errs.join(' | ') : '');
   } finally { try { await call('DELETE', `/session/${id}`); } catch {} proxy.close(); driver.kill(); try { rec.kill(); } catch {} }
 })().catch(e => { console.error('FAILED', e.stack.split('\n').slice(0,4).join(' | ')); try { driver.kill(); } catch {} process.exit(1); });
