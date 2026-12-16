@@ -21,6 +21,10 @@ Offset on this page = time of the beep minus time of the flash, in milliseconds.
 | MacBook Pro, built-in, 120 Hz | Safari 27.2 | -39 to -41 (4) | -25 to -29 (4) | -58 | test build of v1.6.2 |
 | ASUS VA24EQSB monitor, 75 Hz | Chrome 157 / Safari 27.2 | -66, -78 / -34 | | -14 / -20 | v1.3.14 |
 
+![Sound against picture at the screen for each screen: this player with the 360° picture and shown flat, and the browser's own playback](current-offsets.png)
+
+*Each dot is one run of ten pairs, from the same runs as the table. The dashed line is the BT.1359 detectability limit for sound ahead of picture. The two S25 runs of Chrome's own playback that came 154 and 160 ms late are off the scale, at the arrow. On the Mac, Chrome's own playback is Chrome 157. [`plot-current.py`](plot-current.py) draws it from `rig-results.tsv`, as PNG and SVG.*
+
 Only the Zenfone has been measured on v1.6.3 itself. The other rows are the newest player measured on that screen. In Safari, v1.6.2 and v1.6.3 behave like v1.6.1. On the OnePlus, v1.6.3 differs from the test build in a way that matters (below).
 
 - **Android, through the headphone jack: the sound within about 20 ms of the picture, usually a little late, on the builds measured.** Since v1.6.2 the player times the sound in Chrome by the display time Chrome reports for each frame (`requestVideoFrameCallback`), plus a fixed 27 ms on Android for what that time leaves out. Before, the sound came 32 to 71 ms ahead of the picture on all three phones.
@@ -54,6 +58,7 @@ The thresholds come from subjective tests on television material, so they are a 
 
 - [HISTORY.md](HISTORY.md): every measurement by date, with its method, tables and limits.
 - `rig-results.tsv`: the photodiode rig's runs, one line each, the raw record behind both files. Every run was analysed again on 2026-12-13 with the corrected beep timing.
+- `current-offsets.png`, `current-offsets.svg`, `plot-current.py`: the figure above and the script that draws it.
 - `rig-offsets.png`, `rig-offsets.svg`, `plot-rig.py`: the figure of the rig's runs up to 2026-12-12 and the script that draws it.
 - `results.tsv`, `results-first-clips.tsv`, `offsets.png`, `offsets.svg`, `plot-offsets.py`: the browser-timing record and its figure.
 - `analyze-rig.py`, `test_analyze_rig.py`: the rig's analyser and the test that checks it against recordings with known offsets. `analyze-targeted.py` times a recording too dim for the analyser. `analyze-skew.py` measures the timing difference between two of the sound card's inputs, a check of the rig.
