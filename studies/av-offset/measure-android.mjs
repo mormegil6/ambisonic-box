@@ -5,6 +5,7 @@
 // env:   ADB_SERIAL (the phone, as `adb devices` lists it)  PI=pi-hole (ssh host)  PI_CARD=hw:3,0  PI_CH=4  DUR=40
 //          DEVTOOLS_SOCKET (default chrome_devtools_remote; on some phones only chrome_devtools_remote_<Chrome pid> answers)
 //          AUDIO_DELAY=<ms> opens the page with ?audioDelay=<ms> (the page delays its sound by that much)
+//          QS=<a=b&c=d> adds those options to the page address (QS=legacydpr renders the 360 view at pixel ratio 1)
 //          FLAT=1 shows the player's own <video> flat over the whole page and hides the WebGL sphere once playback has
 //          started, as the iPhone driver's --flat does; the sound path is unchanged, so 360 against flat isolates the picture
 //        BUNDLE=/path/to/hoast360.bundle.js  BASE=https://stream.bmroz.eu
@@ -37,7 +38,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
   await sleep(1500);
   // Open the page as Chrome's visible tab and find it there: the first page CDP lists can be a background tab, which
   // never paints (with several tabs open on the OnePlus 5T every sweep step went unseen).
-  const url = `http://127.0.0.1:${PROXY}/vod/?clip=colortones${process.env.AUDIO_DELAY ? '&audioDelay=' + process.env.AUDIO_DELAY : ''}&t=${Date.now()}`;
+  const url = `http://127.0.0.1:${PROXY}/vod/?clip=colortones${process.env.AUDIO_DELAY ? '&audioDelay=' + process.env.AUDIO_DELAY : ''}${process.env.QS ? '&' + process.env.QS : ''}&t=${Date.now()}`;
   adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}'`, 'com.android.chrome');
   await sleep(4000);
   const b = await chromium.connectOverCDP(`http://127.0.0.1:${CDP}`);
@@ -87,7 +88,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
     await recDone;
     execFileSync('scp', ['-q', `${PI}:${remote}`, path.join(outDir, tag + '.rig.wav')]);
     const version = (res.ua.match(/Chrome\/[\d.]+/) || [''])[0];
-    fs.writeFileSync(path.join(outDir, tag + '.json'), JSON.stringify({ tag, exe: 'android-chrome', version, clip, bundle: process.env.BUNDLE || 'deployed', flat: FLAT, audioDelayMs: +(process.env.AUDIO_DELAY || 0), ...res, errs }));
+    fs.writeFileSync(path.join(outDir, tag + '.json'), JSON.stringify({ tag, exe: 'android-chrome', version, clip, bundle: process.env.BUNDLE || 'deployed', flat: FLAT, audioDelayMs: +(process.env.AUDIO_DELAY || 0), qs: process.env.QS || '', ...res, errs }));
     console.log(tag, version, 'ct=' + res.ct.toFixed(1), JSON.stringify(res.feed), errs.length ? 'ERRS ' + errs.join(' | ') : '');
   } finally { proxy.close(); try { await b.close(); } catch {} }
 })().catch(e => { console.error('FAILED', e.stack.split('\n').slice(0, 3).join(' | ')); process.exit(1); });
