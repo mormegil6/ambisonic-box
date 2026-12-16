@@ -39,7 +39,7 @@ A single run by hand: `node measure.cjs <tag> "<browser executable>" <clip>` for
 | `screencap.swift`, `screen-check.sh`, `analyze-screen.py` | a check that does not ask the browser: records the screen and the system audio with ScreenCaptureKit while the usual runs play, and times the flash from the captured picture. Needs Screen Recording permission for the terminal app that runs it |
 | `run-matrix.sh` | all engines and clips in one go |
 | `results.tsv` | the raw lines behind [RESULTS.md](RESULTS.md) |
-| `results-first-clips.tsv` | the first round, superseded: its clips were flawed (see Limits in RESULTS.md) |
+| `results-first-clips.tsv` | the first round, superseded: its clips were flawed (see Limits in HISTORY.md) |
 | `plot-offsets.py` | draws `offsets.png` and `offsets.svg` from `results.tsv` (needs matplotlib) |
 
 ## The photodiode rig
@@ -55,7 +55,7 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 
 ![Close-up: the sensor module taped over the video area of the player page](rig/rig-phone.jpg)
 
-*The sensor module taped over the player's video area, with its back toward the screen: the wrong way round, as the next list explains (the runs made this way are discussed in [RESULTS.md](RESULTS.md#limits)). The board's own green power LED still shows here; the indicator LED next to the photodiode was taped over after this photo, as described below. The page is in light mode in this photo; dark mode keeps the screen around the video dark.*
+*The sensor module taped over the player's video area, with its back toward the screen: the wrong way round, as the next list explains (the runs made this way are discussed in [HISTORY.md](HISTORY.md#limits-of-the-entries-of-2026-11-27-to-2026-12-13)). The board's own green power LED still shows here; the indicator LED next to the photodiode was taped over after this photo, as described below. The page is in light mode in this photo; dark mode keeps the screen around the video dark.*
 
 - **Light:** an LM393 light sensor module, powered from the Pi's 3.3 V (physical pin 1) and ground (pin 9 on the rig used; pin 6 was taken by the case fan). Its analog output (AO) goes through a 10 kΩ / 10 kΩ divider into a line input. Tape over its indicator LED, which otherwise shines on the photodiode during each flash, and tape the module over the video, covered from room light. Face the module's front, the side with the potentiometer and the pins, toward the light: the empty back side gave a spike a fifth as high and an edge timed 0.8 ms later. Leave the potentiometer at its maximum: turned down, it halved the spike and made the timing scatter four times wider. The input blocks steady voltage, so each change of light shows as a spike, one polarity for white and the other for black.
 - **Sound:** the phone's USB-C audio adapter, its headphone side into two line inputs. On the setup used: Maya44 USB input 1 = phone right, 2 = phone left, 3 = photodiode. Phone media volume 10 of 15 (15 clips the input).

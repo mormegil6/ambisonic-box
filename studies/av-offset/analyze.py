@@ -4,7 +4,7 @@ usage: python3 analyze.py <tag>      (reads runs/<tag>.json and runs/<tag>.wav, 
 The flash is timed from the frames' media time: its media time is the earliest slot position at which the flash was seen to
 start or end at least twice, and media time is mapped to the page clock by the median of (frame time - media time) over the frames within
 1 s of the flash. Timing it by the first callback that shows a bright frame instead reads one frame late whenever the
-browser delivers no callback for that frame, which Firefox did for 1 to 7 flashes of 10 (RESULTS.md); that number is still
+browser delivers no callback for that frame, which Firefox did for 1 to 7 flashes of 10 (HISTORY.md); that number is still
 printed, as first_callback."""
 import json, subprocess, sys, numpy as np
 tag = sys.argv[1]
