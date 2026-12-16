@@ -230,12 +230,14 @@ The fixed 27 ms of v1.6.2 suited the Zenfone and not the S25. To find what it st
 |---|---|---|---|---|
 | Zenfone 9, Android 14, Chrome 158 | 13.8 | 14.7 to 14.9 | 29.4 to 29.5 | 40 |
 | Galaxy S25, Android 17, Chrome 159 | 6.4 | 6.9 to 7.0 | 6.3, 39.7 or 73.3, by the depth SurfaceFlinger queued the frame at | 148 |
+| OnePlus 5T, Android 10, Chrome 159 | not recorded | not recorded | 27.2 to 27.3 | 84 |
 
 - E leaves out the time the frame waits in the system compositor. On the Zenfone that is 15.7 ms on every flash (438 of 438). On the S25 it is 0, 33 or 67 ms, by the depth at which SurfaceFlinger queues the frame, and the depth can change in the middle of a run; most flashes were at 33 ms.
 - Chrome's internal estimate includes that wait and lands within 1 ms of the present on both phones. Chrome passes it to the page only for WebRTC video (Chromium change 7829772). For a normal video element, src or MSE, the page gets the frame's start time plus one refresh. A bug report asking for the same change for normal video is drafted.
 - What remains after the present is the panel's own delay, 13.8 ms on the Zenfone and 6.4 ms on the S25. No browser can know it.
 - A fixed allowance like the player's 27 ms stands for the sum of the two, 29.5 ms on the Zenfone. No single value fits the S25, whose wait changes during playback.
 - Chrome's own playback and the MSE page gave the same times on both phones, so neither MSE nor this player causes the gap.
+- The OnePlus 5T (Android 10, Chrome 159; 84 runs, 904 flashes) records no SurfaceFlinger frame timeline, so there only E can be placed: the light came 27.3 ms after it, 26.4 to 27.7 ms per run in 82 of 84 runs, the same for MSE and a plain `<video>` source. The page's Web Audio beeps, scheduled by `getOutputTimestamp`, were heard within 0.15 ms of where they were aimed (median of 41 runs).
 - The clock link over Wi-Fi is good to about ±2 ms per run. Twelve S25 runs on a USB cable (±0.3 ms) gave 6.1 to 6.5 ms for the panel, median 6.4, the same as over Wi-Fi; a twelfth run, where the phone's clock stepped by 134 ms between the two exchanges, is left out.
 - On the S25, Chrome's own playback of the clip put its sound about 160 ms after the picture in every traced run, while the Zenfone through the same USB-C adapter stayed in step. Whether Chrome is told the output delay of the S25's USB audio has not been checked yet.
 
