@@ -211,6 +211,17 @@ The Zenfone (Chrome 158, headphone jack) ran four sets, driven from the Raspberr
 | 120 Hz | +3.0 to +10.4, median 7.3 (11 runs) | -3.4 to +8.1, median 6.2 (11) | -4.9 to -11.8 (4) |
 | 60 Hz | +0.5 to +9.7 (4) | +0.5 to +17.3 (4) | -5.8, -1.4, +15.3 |
 
+## 2026-12-16: v1.6.3 on the OnePlus 5T
+
+The OnePlus 5T (Chrome 159, 60 Hz, headphone jack) ran v1.6.3 as released, driven from the Pi with the phone under a cloth: 6 runs with the 360° view, 6 flat and 4 of Chrome's own playback, in shuffled order.
+
+| OnePlus 5T | 360° | Flat | Chrome's own playback |
+|---|---|---|---|
+| v1.6.3 | -15.9 to -29.6, median -20.0 | +5.1 to +22.4, median 16.2 | -2.1 to -0.3 |
+| v1.6.2 (2026-12-14) | +11.5 to +20.9 | -6.6 to +17.3 | -5.0 to +13.4 (2026-12-13) |
+
+The 360° view moved about 35 ms earlier (medians) between the two releases, as the canvas change predicted: v1.6.3's normal canvas costs this phone 38 ms, and the player allows 7. The flat view, which v1.6.3 did not change, read about 15 ms later than on v1.6.2 (median 16.2 against 1.6); whether that is the start schedule of v1.6.2 or run-to-run spread is not known.
+
 ## 2026-12-16: what Chrome's display time leaves out
 
 The fixed 27 ms of v1.6.2 suited the Zenfone and not the S25. To find what it stands for, each phone ran a page that times a flash with `requestVideoFrameCallback`, both through MSE and as a plain `<video>` source, at both refresh rates, under a Perfetto trace of Chrome and SurfaceFlinger. The rig's recording was put on the trace's clock: the Pi's sample count to the Pi's clock, then to the phone's clock by 300 timed adb exchanges before and after each run (the fastest tenth kept). For each flash this gives three times on one clock: the `expectedDisplayTime` the page received (E), Chrome's own internal estimate of the display time, and SurfaceFlinger's present of the frame that carried the flash.

@@ -15,7 +15,7 @@ here = os.path.dirname(os.path.abspath(__file__))
 ROWS = [
     ('Zenfone 9, jack, 120 Hz, Chrome 158 (v1.6.3)', r'(zfv-V-r\d+|zfm-A-\d+)-v163-360$', r'(zfv-V-r\d+|zfm-A-\d+)-v163-flat$', r'zfm-A-\d+-native$'),
     ('Zenfone 9, jack, 60 Hz, Chrome 158 (v1.6.3)', r'zfm-B-\d+-v163-360$', r'zfm-B-\d+-v163-flat$', r'zfm-B-\d+-native$'),
-    ('OnePlus 5T, jack, 60 Hz, Chrome 159 (v1.6.2)', r'opn-real-360-\d+$', r'opn-real-flat-\d+$', r'op5t-native-\d+$'),
+    ('OnePlus 5T, jack, 60 Hz, Chrome 159 (v1.6.3)', r'opv-\d+-v163-360$', r'opv-\d+-v163-flat$', r'opv-\d+-native$'),
     ('Galaxy S25, USB-C adapter, Chrome 159 (v1.6.2)', r's25[ce]-real-360-\d+$', r's25[ce]-real-flat-\d+$', r's25-native-\d+$'),
     ('iPhone XS, Safari 18.7 (v1.6.1)', r'(iosc|iosn2)-dep-360-\d+$', r'(iosc|iosn2)-dep-flat-\d+$', r'iosb-native-\d+$'),
     ('MacBook Pro, Chrome 159 (v1.6.2)', r'mac2-chrome-rea[l2]-360-\d+$', r'mac2-chrome-rea[l2]-flat-\d+$', r'mn\d-chrome$'),
