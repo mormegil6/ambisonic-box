@@ -78,7 +78,9 @@ The table shows one run per cell. The repeated row is a second Safari pass over 
 - Checks on the page had passed on v1.3.13 while the sound was late at the output. Its probe of the engine tested the empty edit only, and the page's clocks agreed with each other.
 - These numbers stop at the browser's report of when a frame is shown. A screen recording made on the same Mac ([`screen-check.sh`](screen-check.sh), ScreenCaptureKit, picture and system audio on the host clock) read 2 to 13 ms later than the harness in Chrome 157 and Safari 27.2 over all five clips, so it agrees with the browser's report and shares whatever that report leaves out.
 
-## 2026-11-27 to 2026-12-12, Part 2: at the screen, by the photodiode rig (v1.3.14; the iPhone on the release of 2026-12-12)
+## 2026-11-27 to 2026-12-12, Part 2: at the screen, by the photodiode rig
+
+The player was v1.3.14; the iPhone played the release deployed on 2026-12-12.
 
 A photodiode is taped over the video and a Raspberry Pi records it together with the device's headphone output on one sound card (an ESI Maya44 USB). Light and sound share one sample clock, and the offset comes from the recording alone. [`analyze-rig.py`](analyze-rig.py) times each flash at half the height of the photodiode's edge and each beep at half of its 1 kHz envelope. The six short iPhone player runs of 2026-12-12 gave light edges too weak for it to find unaided and were timed by [`analyze-targeted.py`](analyze-targeted.py), which looks for each flash only near its beep; the two 20-minute runs were timed by `analyze-rig.py`. How the rig is built and run is in [README.md](README.md#the-photodiode-rig).
 

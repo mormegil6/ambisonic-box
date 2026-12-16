@@ -44,7 +44,7 @@ A single run by hand: `node measure.cjs <tag> "<browser executable>" <clip>` for
 
 ## The photodiode rig
 
-Times a real device's screen and sound with nothing from the device itself: a photodiode on the screen and the device's sound output, recorded together by one sound card on a Raspberry Pi. Used on an Android phone, on this Mac's built-in display and on an external monitor (results in [RESULTS.md](RESULTS.md#part-2-at-the-screen-by-the-photodiode-rig)).
+Times a real device's screen and sound with nothing from the device itself: a photodiode on the screen and the device's sound output, recorded together by one sound card on a Raspberry Pi. Used on an Android phone, on this Mac's built-in display and on an external monitor (results in [RESULTS.md](HISTORY.md#2026-11-27-to-2026-12-12-part-2-at-the-screen-by-the-photodiode-rig)).
 
 <p>
 <img src="rig/rig-overview.jpg" width="49%" alt="The rig on a desk: Raspberry Pi 4, breadboard with the divider, ESI Maya44 USB, and the phone under a cloth">
