@@ -154,17 +154,17 @@ On the evening of 2026-12-12 the iPhone played a 20-minute copy of the reference
 
 A later build of the player also corrects drift inside that 20 ms band: where two decoded audio chunks join, it moves the next chunk by up to 8 samples inside their crossfade (hoast360 commits 7d99928 and b8d24d6, released in v1.6.1). In the simulated listening test ([tests/player-audio](../../tests/player-audio/README.md)), the `clock-fast` and `clock-slow` scenarios run the audio clock 40 ppm off the picture's and keep the sound within 1 ms of it.
 
-On 2026-12-13 the same phone ran the same 20 minutes with a test build of that player (hoast360 b8d24d6). The sensor sat 9 px lower in the 166 px player box than the day before; the first two minutes read -49 ms against -52 ms, within the spread between runs, so the move does not explain the difference. The offset held still (every other 2-minute block shown; each run's summary row is in [rig-results.tsv](rig-results.tsv)):
+On 2026-12-13 the same phone ran the same 20 minutes with a pre-release of v1.6.1 (hoast360 b8d24d6). The sensor sat 9 px lower in the 166 px player box than the day before; the first two minutes read -49 ms against -52 ms, within the spread between runs, so the move does not explain the difference. The offset held still (every other 2-minute block shown; each run's summary row is in [rig-results.tsv](rig-results.tsv)):
 
 | 2-minute block | 0-2 | 4-6 | 8-10 | 12-14 | 16-18 | 18-20 |
 |---|---|---|---|---|---|---|
 | 2026-12-12, player before v1.6.1 (ms) | -51.6 | -56.0 | -58.1 | -60.9 | -66.0 | -67.7 |
-| 2026-12-13, test build (ms) | -49.3 | -49.5 | -50.6 | -50.0 | -49.9 | -49.0 |
+| 2026-12-13, v1.6.1 pre-release (ms) | -49.3 | -49.5 | -50.6 | -50.0 | -49.9 | -49.0 |
 | 2026-12-13, v1.6.1 player (ms) | -48.6 | -49.4 | -49.9 | -48.6 | -47.8 | -50.7 |
 
 Each cell is the median of about 30 pairs. Over the whole run the offset drifted at 0.4 ppm, about 0.5 ms in 20 minutes, against 15 ppm the day before. The player made 110 small corrections, a net 624 samples (13 ms), which puts this run's clock difference at about 11 ppm, against 17 ppm the day before, so the same phone's clock difference varies between runs. The player needed neither its 5 ms step nor a full restart of the audio, and its own drift reading stayed within 0.1 ms of zero as a 2-minute median (within 1.8 ms second by second).
 
-Later that day the phone ran the same 20 minutes again with the player as released in v1.6.1 (hoast360 2fa6363, the bundle the stack serves), to check the release itself rather than the test build. The sensor sat about 10 px higher and 19 px further right than in the test build's run, still inside the player box. The offset again held still: it drifted at -0.2 ppm, and every 2-minute block's median lay between -47.8 and -50.7 ms. The player made 124 small corrections, a net 656 samples (14 ms), a clock difference of about 11 ppm as in the test build's run, and again needed neither its 5 ms step nor a restart of the audio.
+Later that day the phone ran the same 20 minutes again with the player as released in v1.6.1 (hoast360 2fa6363, the bundle the stack serves), to check the release itself rather than the pre-release. The sensor sat about 10 px higher and 19 px further right than in the pre-release's run, still inside the player box. The offset again held still: it drifted at -0.2 ppm, and every 2-minute block's median lay between -47.8 and -50.7 ms. The player made 124 small corrections, a net 656 samples (14 ms), a clock difference of about 11 ppm as in the pre-release's run, and again needed neither its 5 ms step nor a restart of the audio.
 
 ## 2026-12-13: three Android phones on the deployed player
 
@@ -178,11 +178,11 @@ Three phones played the reference clip on the player deployed that day, with the
 
 On all three phones the player put the sound 30 to 70 ms ahead of the picture and held it there for 20 minutes, so the error was a constant on the picture's side, not drift. Chrome's own playback stayed within about 15 ms, except two of the three S25 runs, where the sound came 154 and 160 ms late and grew later within the run by about 1 ms a second. A later S25 set on the same player, alternating the 360° picture and the flat one, read -18 to -52 and -20 to -56: on this phone, unlike the iPhone, showing the picture flat did not help.
 
-## 2026-12-14: the sound tied to the frame on the screen (test build, released in v1.6.2)
+## 2026-12-14: the sound tied to the frame on the screen (the v1.6.2 pre-release)
 
-A test build changed how the player places the sound in Chrome. Instead of the video element's clock it uses the display time Chrome reports for each frame (`requestVideoFrameCallback`), and on Android it plays the sound a fixed 27 ms later than that time. On Android it also drew the 360° view on Chrome's low-latency canvas. The deployed player and the test build alternated, usually six rounds each, the reference clip throughout.
+A pre-release of v1.6.2 changed how the player places the sound in Chrome. Instead of the video element's clock it uses the display time Chrome reports for each frame (`requestVideoFrameCallback`), and on Android it plays the sound a fixed 27 ms later than that time. On Android it also drew the 360° view on Chrome's low-latency canvas. The deployed player (v1.6.1) and the pre-release alternated, usually six rounds each, the reference clip throughout.
 
-| Screen, sound output | Test build, 360° | Test build, flat | Deployed, 360° | Deployed, flat |
+| Screen, sound output | Pre-release, 360° | Pre-release, flat | Deployed, 360° | Deployed, flat |
 |---|---|---|---|---|
 | Zenfone 9, 120 Hz, jack | +3 to +12 | -3 to +12 | -19 to -26 | -24 to -29 |
 | Zenfone 9, 120 Hz, jack, second set (2 rounds) | +4.5, +5.0 | +6, +11 | -40, -42 | -46, -52 |
@@ -194,15 +194,15 @@ A test build changed how the player places the sound in Chrome. Instead of the v
 | MacBook Pro, Safari | -39 to -41 | -25 to -29 | -39 to -49 | -24 to -28 |
 | iPhone XS, Safari | -49 to -56 | -1 to -5 | -46 to -52 | -5 to 0 |
 
-On the Zenfone and the OnePlus, through the headphone jack, the test build moved the sound from 13 to 66 ms ahead of the picture to between 7 ms ahead and 21 ms behind. On the Mac it moved Chrome's 360° reading by about 16 ms, without the Android constant. The iPhone did not change, because Safari reports frame times on another clock and the player does not use them ([WebKit 336220](https://bugs.webkit.org/show_bug.cgi?id=336220)). On the S25 the test build put the sound 20 to 37 ms late. With the screen held at 120 Hz the deployed player read late there too, unlike in every earlier S25 run; neither is explained. Through the USB-C adapter the Zenfone's readings spread over 30 ms within a cell, where Chrome's own playback through the same adapter read -1 to +2.
+On the Zenfone and the OnePlus, through the headphone jack, the pre-release moved the sound from 13 to 66 ms ahead of the picture to between 7 ms ahead and 21 ms behind. On the Mac it moved Chrome's 360° reading by about 16 ms, without the Android constant. The iPhone did not change, because Safari reports frame times on another clock and the player does not use them ([WebKit 336220](https://bugs.webkit.org/show_bug.cgi?id=336220)). On the S25 the pre-release put the sound 20 to 37 ms late. With the screen held at 120 Hz the deployed player read late there too, unlike in every earlier S25 run; neither is explained. Through the USB-C adapter the Zenfone's readings spread over 30 ms within a cell, where Chrome's own playback through the same adapter read -1 to +2.
 
-The rows labelled `xrlog`, `fix1` to `fix4` and `nogl` in `rig-results.tsv` come from the same days' search for the cause of silent sessions: on the deployed player, when Chrome refused the page a WebGL context (seen on Android with an earlier player tab still open, 13 of 52 sessions), the 360° set-up failed and the picture played on in silence. In `rig-results.tsv`, a run marked NO SOUND has an offset that means nothing (down to minus 1.7 s): the analyser took noise for beeps. The test build plays the plain video with sound instead, released in v1.6.2.
+The rows labelled `xrlog`, `fix1` to `fix4` and `nogl` in `rig-results.tsv` come from the same days' search for the cause of silent sessions: on the deployed player, when Chrome refused the page a WebGL context (seen on Android with an earlier player tab still open, 13 of 52 sessions), the 360° set-up failed and the picture played on in silence. In `rig-results.tsv`, a run marked NO SOUND has an offset that means nothing (down to minus 1.7 s): the analyser took noise for beeps. The pre-release plays the plain video with sound instead, released in v1.6.2.
 
 ## 2026-12-15: v1.6.2's start, v1.6.3's canvas, on the Zenfone
 
 The Zenfone (Chrome 158, headphone jack) ran four sets, driven from the Raspberry Pi with the phone under a cloth.
 
-- **The start (v1.6.2).** The test build of the day before scheduled 12 s of sound ahead, so an error in the first frame-time estimate stayed for about 15 s. Scheduling 2 s ahead while the estimate settles brought the pairs of the first 12 s to 10.9 ms from the picture on average, against 18.2 (12 flat runs each way, permutation p 0.03). With that build, flat runs at 60 Hz read -2.5 to +12.0 (12 runs) against -40 to -56 for v1.6.1 (6 runs), runs at 120 Hz read -4.5 to +10.2 (16 runs), and two 20-minute runs at 120 Hz read +3.7 and +3.6.
+- **The start (v1.6.2).** The pre-release of the day before scheduled 12 s of sound ahead, so an error in the first frame-time estimate stayed for about 15 s. Scheduling 2 s ahead while the estimate settles brought the pairs of the first 12 s to 10.9 ms from the picture on average, against 18.2 (12 flat runs each way, permutation p 0.03). With that build, flat runs at 60 Hz read -2.5 to +12.0 (12 runs) against -40 to -56 for v1.6.1 (6 runs), runs at 120 Hz read -4.5 to +10.2 (16 runs), and two 20-minute runs at 120 Hz read +3.7 and +3.6.
 - **The canvas (v1.6.3).** v1.6.2's low-latency canvas tore along horizontal lines on Android while the 360° view was dragged (seen on a Galaxy S25 in Brave), so the view went back to the normal canvas. The same build on the two canvases, alternating, read -6.4 to +2.2 on the normal canvas and +1.9 to +11.2 on the low-latency one (10 runs each): the normal canvas shows the picture about 8 ms later. v1.6.3 plays the sound 7 ms later while the 360° view is on the normal canvas on Android. The OnePlus 5T measured 38 ms for the same canvas, so there v1.6.3's 360° sound is expected about 30 ms early; that was not measured on v1.6.3.
 - **v1.6.3 as released** (bundle 20b8d8db), 30 runs:
 

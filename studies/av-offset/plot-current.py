@@ -15,11 +15,11 @@ here = os.path.dirname(os.path.abspath(__file__))
 ROWS = [
     ('Zenfone 9, jack, 120 Hz, Chrome 158 (v1.6.3)', r'(zfv-V-r\d+|zfm-A-\d+)-v163-360$', r'(zfv-V-r\d+|zfm-A-\d+)-v163-flat$', r'zfm-A-\d+-native$'),
     ('Zenfone 9, jack, 60 Hz, Chrome 158 (v1.6.3)', r'zfm-B-\d+-v163-360$', r'zfm-B-\d+-v163-flat$', r'zfm-B-\d+-native$'),
-    ('OnePlus 5T, jack, 60 Hz, Chrome 159 (test build)', r'opn-real-360-\d+$', r'opn-real-flat-\d+$', r'op5t-native-\d+$'),
-    ('Galaxy S25, USB-C adapter, Chrome 159 (test build)', r's25[ce]-real-360-\d+$', r's25[ce]-real-flat-\d+$', r's25-native-\d+$'),
+    ('OnePlus 5T, jack, 60 Hz, Chrome 159 (v1.6.2)', r'opn-real-360-\d+$', r'opn-real-flat-\d+$', r'op5t-native-\d+$'),
+    ('Galaxy S25, USB-C adapter, Chrome 159 (v1.6.2)', r's25[ce]-real-360-\d+$', r's25[ce]-real-flat-\d+$', r's25-native-\d+$'),
     ('iPhone XS, Safari 18.7 (v1.6.1)', r'(iosc|iosn2)-dep-360-\d+$', r'(iosc|iosn2)-dep-flat-\d+$', r'iosb-native-\d+$'),
-    ('MacBook Pro, Chrome 159 (test build)', r'mac2-chrome-rea[l2]-360-\d+$', r'mac2-chrome-rea[l2]-flat-\d+$', r'mn\d-chrome$'),
-    ('MacBook Pro, Safari 27.2 (test build)', r'mac2-safari-real-360-\d+$', r'mac2-safari-real-flat-\d+$', r'mn\d-safari$'),
+    ('MacBook Pro, Chrome 159 (v1.6.2)', r'mac2-chrome-rea[l2]-360-\d+$', r'mac2-chrome-rea[l2]-flat-\d+$', r'mn\d-chrome$'),
+    ('MacBook Pro, Safari 27.2 (v1.6.2)', r'mac2-safari-real-360-\d+$', r'mac2-safari-real-flat-\d+$', r'mn\d-safari$'),
     ('ASUS monitor, Chrome 157 (v1.3.14)', r'as-player-chrome2?$', None, r'as-native-chrome$'),
     ('ASUS monitor, Safari 27.2 (v1.3.14)', r'as-player-safari2$', None, r'as-native-safari$'),
 ]
