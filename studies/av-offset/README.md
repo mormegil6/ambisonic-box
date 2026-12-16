@@ -95,6 +95,31 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 | all | 17.5 h | 859 |
 
 
+### Traces: Chrome's frame times against the light
+
+Puts the photodiode's flashes and the rig's beeps on the phone's own trace clock, so they can be set against what Chrome predicted for each frame: the `expectedDisplayTime` the page gets, Chrome's internal estimate, and SurfaceFlinger's present (results in [HISTORY.md](HISTORY.md#2026-12-16-what-chromes-display-time-leaves-out), reported as [Chromium 597427358](https://issues.chromium.org/issues/597427358)). The driver runs on the Pi, with the phone on adb over Wi-Fi.
+
+Needs, besides the rig: Chrome on the phone with `chrome://flags#enable-perfetto-system-tracing` enabled, so it joins the system trace; on Android 10, also `adb shell setprop persist.traced.enable 1`. On the Pi: Node.js and `npm ci` in its copy of the repository, at the same path. On the analysing machine: Python with `numpy` and `perfetto` (`pip install numpy perfetto`).
+
+```bash
+cd studies/av-offset/trace
+ADB_SERIAL=<ip:port> WA=1 TREC=1 node tr.cjs <tag>          # muted clip, Web Audio beeps, rig on the trace clock
+ADB_SERIAL=<ip:port> WA=1 TREC=1 MSE=1 node tr.cjs <tag>    # the same clip through Media Source Extensions
+python abs.py <tag>                                          # MSE runs: FLASH0=2.721354 python abs.py <tag>
+```
+
+`OLD=1` for Android 10. `abs.py` prints, per flash, the light minus each of the three times, and per beep the time heard minus where `getOutputTimestamp` aimed it; Android 10 traces carry neither SurfaceFlinger's frame timeline nor Chrome's internal estimate, so there only the page's time is placed. The page puts the video at CSS 22,206, 367 by 184 px, where the sensor sat on the OnePlus 5T; for another phone move it in `tr.html` and sweep the sensor's place first.
+
+| File | Purpose |
+|---|---|
+| `trace/tr.html` | the page: the clip with a flash every 4 s, each frame's `requestVideoFrameCallback` values and each beep's aim written as a performance mark; `?wa=1` muted with Web Audio beeps, `?sound=1` the clip's own sound, `?mse=1` through MSE |
+| `trace/tr.cjs` | one run: opens the page, starts the Perfetto trace, records the rig with `trec.py`, takes the clock offset with `tsync.py` before and after, and copies everything to `runs/` |
+| `trace/trec.py` | records the rig on the Pi and fits the recording's sample clock to the Pi's clock from the card's hardware pointer |
+| `trace/tsync.py` | the offset between the Pi's and the phone's realtime clocks, from 300 timed adb exchanges, the fastest tenth kept |
+| `trace/abs.py` | puts every flash and beep on the trace's clock and compares them with Chrome's times |
+
+The MSE clip, `trace/native-frag.mp4`, is cut from `rig/www/native.mp4` on the first MSE run and not committed. Cutting it holds the first video frame 21.35 ms longer, which moves the flashes to 2.721354 s plus 4 s steps; hence `FLASH0`.
+
 ## Console tools
 
 Three scripts you paste into the browser console on the player page. They were written while the A/V offset was being tracked down (findings in [RESULTS.md](RESULTS.md) and [docs/UPSTREAM.md](../../docs/UPSTREAM.md)). The first two need the colour and tone sync clip playing; [`scripts/make-colortones.sh`](../../scripts/make-colortones.sh) makes it.

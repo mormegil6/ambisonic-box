@@ -1,0 +1,59 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>tr</title>
+<style>html,body{margin:0;background:#000}video{position:absolute;left:22px;top:206px;width:367px;height:184px;background:#000}</style>
+<video playsinline muted></video>
+<script>
+// Single-clock trace page (2026-12-15): Chrome's plain <video> plus a Web Audio context. Every video frame callback and
+// every audio clock reading is written into the system trace as a performance.mark whose NAME carries the values, so the
+// trace can set Chrome's own predictions (expectedDisplayTime, getOutputTimestamp + outputLatency) against what
+// SurfaceFlinger and the audio stack did, on one clock.
+const v = document.querySelector('video'); window.__done = false;
+// ?mse=1 (2026-12-16): the same clip fed through Media Source Extensions (native-frag.mp4, one append), as the player's
+// element gets it; otherwise a plain src. Everything else is the same, so the two can be compared run for run.
+const MSE = new URLSearchParams(location.search).get('mse') === '1'; let ready = Promise.resolve();
+if (MSE) { const ms = new MediaSource(); v.src = URL.createObjectURL(ms);
+  ready = new Promise(res => ms.addEventListener('sourceopen', async () => {
+    const sb = ms.addSourceBuffer('video/mp4; codecs="avc1.64001f, mp4a.40.2"');
+    const buf = await (await fetch('native-frag.mp4')).arrayBuffer();
+    sb.addEventListener('updateend', () => { ms.endOfStream(); res(); }, { once: true }); sb.appendBuffer(buf);
+  }, { once: true })); } else v.src = 'native.mp4';
+// ?sound=1 (rig runs): the clip plays with its own sound, so the rig pairs its beeps and flashes; no Web Audio beeps
+const SOUND = new URLSearchParams(location.search).get('sound') === '1'; if (SOUND) v.muted = false;
+// ?wa=1 (rig runs): the clip plays muted and Web Audio sounds a 0.5 s 1 kHz beep at each flash, aimed with
+// getOutputTimestamp; each beep's aim is marked (beep|aimed heard time on the performance clock|context time|...), so
+// the rig can say how far the sound really was from where Chrome's audio clock put it
+const WA = new URLSearchParams(location.search).get('wa') === '1';
+const LONG = SOUND || WA;
+v.addEventListener('ended', () => { if (LONG) window.__done = true; });
+const f3 = x => (x == null ? 'na' : (+x).toFixed(3));
+function onFrame(now, m) {
+  performance.mark(`rvfc|${f3(m.expectedDisplayTime)}|${f3(now)}|${f3(performance.now())}|${f3(m.mediaTime)}|${m.presentedFrames}|${f3(m.presentationTime)}`);
+  v.requestVideoFrameCallback(onFrame);
+}
+window.__start = async () => {
+  const c = new AudioContext(); await c.resume();
+  const sr = c.sampleRate, n = Math.round(sr * 0.05), buf = c.createBuffer(1, n, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = 0.3 * Math.sin(2 * Math.PI * 1000 * i / sr);
+  await ready; v.requestVideoFrameCallback(onFrame); await v.play();
+  const t0 = c.currentTime + 0.5;
+  if (WA) {
+    const bb = c.createBuffer(1, Math.round(sr * 0.5), sr), bd = bb.getChannelData(0);
+    for (let i = 0; i < bd.length; i++) bd[i] = 0.5 * Math.sin(2 * Math.PI * 1000 * i / sr);
+    const aim = () => {   // the next flash (media 2.7 + 4k s) at least 0.6 s ahead: aim a beep at its on-screen time
+      const mt = v.currentTime, pn = performance.now(); let k = Math.ceil((mt + 0.6 - 2.7) / 4); if (k < 0) k = 0;
+      const fm = 2.7 + 4 * k; if (fm > v.duration - 0.1) return;
+      const due = pn + (fm - mt) * 1000;             // when the flash frame is due, by the element clock (rough)
+      const ts = c.getOutputTimestamp(); const T = ts.contextTime + (due - ts.performanceTime) / 1000;
+      const s = c.createBufferSource(); s.buffer = bb; s.connect(c.destination); s.start(T);
+      performance.mark(`beep|${f3(ts.performanceTime + (T - ts.contextTime) * 1000)}|${f3(T * 1000)}|${f3(ts.contextTime * 1000)}|${f3(ts.performanceTime)}|${f3(c.outputLatency * 1000)}|${f3(fm)}`);
+      setTimeout(aim, (fm - mt) * 1000 + 500);
+    };
+    setTimeout(aim, 300);
+  }
+  if (!LONG) for (let k = 0; k < 40; k++) { const s = c.createBufferSource(); s.buffer = buf; s.connect(c.destination); s.start(t0 + k * 0.5); }
+  const tick = () => { const ts = c.getOutputTimestamp();
+    performance.mark(`aud|${f3(ts.contextTime * 1000)}|${f3(ts.performanceTime)}|${f3(c.currentTime * 1000)}|${f3(performance.now())}|${f3(c.outputLatency * 1000)}|${f3(c.baseLatency * 1000)}|${f3(t0 * 1000)}`);
+    if (!window.__done) setTimeout(tick, 100); };
+  tick(); if (!LONG) setTimeout(() => { window.__done = true; }, 21000);
+  return 'started ' + c.state + ' ol=' + c.outputLatency;
+};
+</script>
