@@ -233,7 +233,7 @@ The fixed 27 ms of v1.6.2 suited the Zenfone and not the S25. To find what it st
 | OnePlus 5T, Android 10, Chrome 159 | not recorded | not recorded | 27.2 to 27.3 | 84 |
 
 - E leaves out the time the frame waits in the system compositor. On the Zenfone that is 15.7 ms on every flash (438 of 438). On the S25 it is 0, 33 or 67 ms, by the depth at which SurfaceFlinger queues the frame, and the depth can change in the middle of a run; most flashes were at 33 ms.
-- Chrome's internal estimate includes that wait and lands within 1 ms of the present on both phones. Chrome passes it to the page only for WebRTC video (Chromium change 7829772). For a normal video element, src or MSE, the page gets the frame's start time plus one refresh. A bug report asking for the same change for normal video is drafted.
+- Chrome's internal estimate includes that wait and lands within 1 ms of the present on both phones. Chrome passes it to the page only for WebRTC video (Chromium change 7829772). For a normal video element, src or MSE, the page gets the frame's start time plus one refresh. A report asking for the same change for normal video was filed the same day as [Chromium 597427358](https://issues.chromium.org/issues/597427358).
 - What remains after the present is the panel's own delay, 13.8 ms on the Zenfone and 6.4 ms on the S25. No browser can know it.
 - A fixed allowance like the player's 27 ms stands for the sum of the two, 29.5 ms on the Zenfone. No single value fits the S25, whose wait changes during playback.
 - Chrome's own playback and the MSE page gave the same times on both phones, so neither MSE nor this player causes the gap.
