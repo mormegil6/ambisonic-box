@@ -70,7 +70,7 @@ The last stage before the speakers is a safety limiter, so that neither a raised
 
 Played through the player, the limiter's gain reduction on the projection clip stayed under 0.2 dB in Chrome, with the clip raised by 5.1 dB. In Firefox, raised by 3.1 dB, it was 0 most of the time and reached 1.45 dB at the onsets of the sharpest bursts.
 
-`?nolimiter` on the player's address leaves the limiter out, for comparison.
+`?nolimiter` on the player's address leaves the limiter out, for comparison; the player's other address options are listed in [ENDPOINTS.md](ENDPOINTS.md#player-url-flags).
 
 ## What the sender sees
 
