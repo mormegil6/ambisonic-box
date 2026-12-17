@@ -142,10 +142,23 @@
       .vjs-loop-button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
       .vjs-loop-button svg{width:17px;height:17px}
       .vjs-loop-button.vjs-loop-on{color:var(--accent)}
-      /* loudness normalisation switch, same shape as the loop toggle */
-      .vjs-loudness-button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
-      .vjs-loudness-button svg{width:17px;height:17px}
-      .vjs-loudness-button.vjs-loudness-on{color:var(--accent)}
+      /* the settings menu (cog): a line under the page's on/off items (loudness), which come first */
+      .vjs-menu li.vjs-settings-toggle-last{border-bottom:1px solid rgba(255,255,255,.3)}
+      /* a little wider than video.js's 10em for the on/off row (its label on
+         two lines), and grown to the left from the cog's right edge so it
+         never passes the player's edge on a phone */
+      .video-js .vjs-http-source-selector .vjs-menu{width:11em;left:auto;right:0}
+      /* an on/off row, not a choice among qualities: no white block when on,
+         the state written at the right instead */
+      .video-js .vjs-menu li.vjs-settings-toggle,.video-js .vjs-menu li.vjs-settings-toggle.vjs-selected{
+        background-color:transparent;color:#fff;display:flex;align-items:center;justify-content:space-between;gap:.6em;padding:.3em .8em;text-align:left;line-height:1.25}
+      .video-js .vjs-menu li.vjs-settings-toggle:hover{background-color:rgba(115,133,159,.5)}
+      .vjs-menu li.vjs-settings-toggle::after{content:"off";opacity:.6}
+      .vjs-menu li.vjs-settings-toggle.vjs-selected::after{content:"on";opacity:1;color:#00aca0}
+      /* video.js clears the background of a menu item focused without a
+         visible focus ring, which the first item is when the menu opens; a
+         selected item keeps its dark text, so it vanished */
+      .video-js .vjs-menu li.vjs-selected:not(.vjs-settings-toggle):focus:not(:focus-visible){background-color:#fff}
 
       /* collapsible public server-status panel */
       details.status{border-top:1px solid var(--line)}
@@ -397,8 +410,8 @@
          workflow fails when the key is not the hash of the committed bundle.
          The WASM Opus decoder beside the bundle needs no key of its own: its
          file name carries a hash of its content. -->
-    <script src="/dist/hoast360.bundle.js?v=e4ff73ce"></script>
-    <script src="/js/player.js?v=0db43484"></script>
+    <script src="/dist/hoast360.bundle.js?v=597c373d"></script>
+    <script src="/js/player.js?v=fedb29f8"></script>
     <script src="/js/live.js?v=8a017225"></script>
     <script src="/js/vod.js?v=6a16e417"></script>
     <script src="/js/status.js?v=114763cb"></script>

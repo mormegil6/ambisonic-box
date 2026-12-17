@@ -145,13 +145,11 @@ function loudnessApply(quick) {
         typeof loudness.peak === 'number' && loudness.peak + loudness.gain > ceil) {
         var safe = Math.max(g, Math.floor(Math.max(0, ceil - loudness.peak) * 10) / 10);
         loudness.gain = hoast360.setLoudnessGain(safe, 0.05);
-        loudnessButtonState();
         if (safe > g) setTimeout(loudnessApply, 100);
         return;
     }
     loudness.gain = hoast360.setLoudnessGain(g, ramp);
     if (typeof loudness.lufs === 'number') loudness.applied = true;
-    loudnessButtonState();
 }
 
 function loudnessTarget(p) {
@@ -199,42 +197,23 @@ var loudnessPeakTimer = setInterval(function () {
 
 LIVE_AT_START.then(function (p) { loudnessTarget(p); loudnessApply(); }).catch(function () {});
 
-function loudnessButtonState() {
-    var b = document.querySelector('.vjs-loudness-button');
-    if (!b) return;
-    b.classList.toggle('vjs-loudness-on', loudness.on);
-    b.setAttribute('aria-pressed', loudness.on ? 'true' : 'false');
-    var t = 'Loudness normalisation ' + (loudness.on ? 'on' : 'off') + ' (target ' + loudness.target + ' LUFS';
-    if (loudness.on && loudness.applied && typeof loudness.lufs === 'number')
-        t += ', ' + (loudness.gain > 0 ? '+' : '') + loudness.gain.toFixed(1) + ' dB';
-    b.title = t + ')';
-    var label = b.querySelector('.vjs-control-text');
-    if (label) label.textContent = b.title;
-}
-
-// The control-bar switch, on both pages, beside the fullscreen button.
-function addLoudnessButton() {
-    if (typeof hoast360.setLoudnessGain !== 'function') return;   // a player bundle older than the feature
-    var p = hoast360.videoPlayer;
-    if (!p || !p.controlBar || !p.controlBar.el()) return setTimeout(addLoudnessButton, 400);
-    var cb = p.controlBar.el();
-    if (cb.querySelector('.vjs-loudness-button')) return;
-    var btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'vjs-control vjs-button vjs-loudness-button';
-    // three level bars under a line: the target
-    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8h18"/><path d="M6 20v-6"/><path d="M12 20V11"/><path d="M18 20v-4"/></svg><span class="vjs-control-text"></span>';
-    btn.addEventListener('click', function () {
-        loudness.on = !loudness.on;
-        try { localStorage.setItem(LOUDNESS_KEY, loudness.on ? 'on' : 'off'); } catch (e) {}
-        loudnessApply(true);
-        loudnessButtonState();
+// The switch: "Normalise loudness" in the settings menu (the cog), on both
+// pages. It is set once and left, as in other players' settings, so it does
+// not take a place in the control bar.
+function addLoudnessToggle() {
+    if (typeof hoast360.addSettingsToggle !== 'function') return;   // a player bundle older than the feature
+    if (!hoast360.videoPlayer) return setTimeout(addLoudnessToggle, 400);
+    hoast360.addSettingsToggle({
+        label: 'Normalise loudness',
+        get: function () { return loudness.on; },
+        set: function (on) {
+            loudness.on = !!on;
+            try { localStorage.setItem(LOUDNESS_KEY, loudness.on ? 'on' : 'off'); } catch (e) {}
+            loudnessApply(true);
+        }
     });
-    var fs = cb.querySelector('.vjs-fullscreen-control');
-    if (fs) cb.insertBefore(btn, fs); else cb.appendChild(btn);
-    loudnessButtonState();
 }
-addLoudnessButton();
+addLoudnessToggle();
 
 // Ambisonic order from the manifest: the pipeline is order-flexible
 // (Earshot's transcode carries any channel count into mapping_family

@@ -4,7 +4,7 @@ The player brings every programme to one level as heard on headphones, so a quie
 
 The level is set once per deployment, as `LOUDNESS_TARGET` in `.env`, in LUFS. The default, −16 LUFS, is the figure [AES77-2023](https://aes.org/publications/standards-store/?id=139) recommends for streamed audio; AES77 suggests going lower for classical material, so a deployment that streams mostly concerts may prefer −18. The setting itself must lie between −40 and −5 LUFS, which catches a mistyped value such as `16`; anything outside falls back to −16 with a line in the telemetry log. The range limits only the setting: a programme of any loudness is handled, as [the rule](#the-rule) below describes.
 
-The viewer can switch normalisation off with the button beside the full-screen button in the control bar (three level bars under a line). The browser remembers the choice.
+The viewer can switch normalisation off in the player's settings menu (the cog in the control bar), where "Normalise loudness" is the first item, marked on or off. The browser remembers the choice.
 
 ## What is measured
 
