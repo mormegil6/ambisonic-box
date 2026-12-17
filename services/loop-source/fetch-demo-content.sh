@@ -12,8 +12,9 @@
 # - Progress: a poller logs downloaded size every 5 s; 185 MB on a first run
 #   must not look like a hang.
 #
-# DEMO_BASE_URL overrides the release base URL (used by the test harness with
-# a local fixture server). When the repo is private, anonymous fetches return
+# DEMO_BASE_URL overrides the release base URL, to fetch from a mirror or to
+# test this script against a local server; every file is still checked
+# against its pinned SHA-256. When the repo is private, anonymous fetches return
 # 404: expected, handled by the fail-soft path (a 404 lands in the fail-soft path
 # check).
 set -u

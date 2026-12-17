@@ -331,7 +331,8 @@ services:
       # SHA-256-pinned, fail-soft). 0 = neither: the loop idles until you
       # provide content/demo.mp4 yourself.
       - DEMO_CONTENT=${DEMO_CONTENT:-1}
-      # Release base override; used by the test harness with a fixture server
+      # Another address for the VOD masters (a mirror, or a local server when
+      # testing the fetch); the pinned SHA-256 still applies (.env.example)
       - DEMO_BASE_URL=${DEMO_BASE_URL:-}
       # VOD masters are only fetched when the VOD feature itself is on
       - VOD_ENABLED=${VOD_ENABLED:-0}

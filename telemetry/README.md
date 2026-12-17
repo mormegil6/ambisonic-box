@@ -49,6 +49,8 @@ If you would rather not use it, swapping is deliberately small: `telegram()` in 
 | `TEL_THERMAL` | `/sys/class/thermal/thermal_zone0/temp` | CPU temp source (container sees host sysfs; no mount needed) |
 | `TEL_DISK` | `/host/root` | path whose filesystem usage is reported (mount host `/`) |
 | `TEL_IDLE_STOP_MIN` | `10` | minutes with no viewer before the demo loop is stopped; `0` disables on-demand idling |
+| `TEL_READY_S` | `35` | seconds of manifest a stream needs before `/api/live` calls it ready; must exceed the player's live delay (30 s), or dash.js fails on the short timeline |
+| `TZ` | `UTC` | time zone of the container, so alert times match the host clock |
 | `TEL_START_GRACE_S` | `300` | seconds after a start during which idling never fires, so a fresh stack is not stopped under its own feet |
 | `GUEST_RETENTION_DAYS` | `30` | how long a guest's IP survives in the CSVs before the column is redacted |
 

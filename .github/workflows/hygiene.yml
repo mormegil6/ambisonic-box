@@ -432,6 +432,19 @@ jobs:
           fi
           echo "the bundle is a production build ($(wc -c < hoast360/dist/hoast360.bundle.js) bytes)"
 
+  documented:
+    name: every option, variable and script is documented
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # most player options are read in the hoast360 submodule
+          submodules: true
+
+      - name: player URL options, compose variables and scripts/ are each listed in the docs
+        # the three lists had drifted from the code before this check existed
+        run: python3 tests/docs/test_documented.py
+
   version-agrees:
     name: version metadata agrees
     runs-on: ubuntu-latest
