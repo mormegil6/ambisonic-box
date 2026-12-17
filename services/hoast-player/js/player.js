@@ -136,8 +136,19 @@ function loudnessApply(quick) {
     // keeps it until its audio graph exists), or within half a second if
     // the measurement came later; after that, slowly.
     var ramp = (!loudness.applied || quick) ? 0.5 : Math.abs(g - loudness.gain) * LOUDNESS_RAMP_S_PER_DB;
-    // a known peak the present gain would take over the ceiling: down now
-    if (g < loudness.gain && typeof loudness.peak === 'number' && loudness.peak + loudness.gain > loudness.ceil) ramp = 0.05;
+    // A raise that a newly heard peak has made unsafe comes down at once,
+    // but only as far as the peak needs: no further than 0 dB, since a
+    // programme's own peaks are the limiter's job, and the rest of a larger
+    // cut follows at the usual pace.
+    var ceil = Math.min(loudness.ceil, LOUDNESS_PEAK_CEIL);
+    if (loudness.applied && !quick && g < loudness.gain && loudness.gain > 0 &&
+        typeof loudness.peak === 'number' && loudness.peak + loudness.gain > ceil) {
+        var safe = Math.max(g, Math.floor(Math.max(0, ceil - loudness.peak) * 10) / 10);
+        loudness.gain = hoast360.setLoudnessGain(safe, 0.05);
+        loudnessButtonState();
+        if (safe > g) setTimeout(loudnessApply, 100);
+        return;
+    }
     loudness.gain = hoast360.setLoudnessGain(g, ramp);
     if (typeof loudness.lufs === 'number') loudness.applied = true;
     loudnessButtonState();
@@ -174,8 +185,8 @@ function loudnessFromClip(url) {
 
 // The loudest peak the player has heard, read four times a second (the
 // meter keeps the last 0.68 s), before the loudness gain and the volume.
-// A hidden tab is read less often by the browser, which only makes the
-// known peak lower, and the raise more cautious.
+// A hidden tab is read less often by the browser and can miss a peak; the
+// next one heard brings an unsafe raise down at once (loudnessApply).
 var loudnessPeakTimer = setInterval(function () {
     if (typeof hoast360.readOutputPeak !== 'function') { clearInterval(loudnessPeakTimer); return; }
     var pk = hoast360.readOutputPeak();
