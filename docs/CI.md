@@ -11,7 +11,7 @@ A docs-only push (`**.md`, `docs/**`, `LICENSE`) skips `build`, `integration` an
 
 | workflow | when | roughly |
 |---|---|---|
-| `hygiene` | every push and PR, and on `v*` tags | 20 s |
+| `hygiene` | every push and PR, and on `v*` tags | 40 s |
 | `build` | every push and PR, release tags, and Mondays | 1 min warm, 21 min cold (both architectures at once) |
 | `integration` | PRs, `main`, release tags, nightly 04:20 UTC | 4 min (guest suite ~17 min, nightly only) |
 | `security` | pushes, PRs, Mondays | 14 to 21 min |
