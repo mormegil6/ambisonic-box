@@ -436,6 +436,37 @@ jobs:
           fi
           echo "the bundle is a production build ($(wc -c < hoast360/dist/hoast360.bundle.js) bytes)"
 
+  player-source:
+    name: player source passes its linter, unit tests and type check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hoast360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # eslint 10 needs 20.19 or later
+          node-version: '24'
+
+      - name: install the player's build tools from its lockfile
+        run: npm ci
+
+      - name: eslint
+        run: npx eslint .
+
+      - name: unit tests
+        # the sound-field rotation, compared with the matrices of the package it was ported from
+        run: npm test
+
+      - name: type check of the audio feed
+        # SegmentAudioFeed.js and what it imports, with null told apart from
+        # every other type (hoast360/tsconfig.json)
+        run: npm run typecheck
+
   documented:
     name: every option, variable and script is documented
     runs-on: ubuntu-latest
