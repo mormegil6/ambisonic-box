@@ -23,7 +23,7 @@ The table below goes port by port. If you want certainty rather than reasoning, 
 
 ### If you bind a private port to a VPN or floating address
 
-Binding these private ports to a VPN interface address (Tailscale, WireGuard, a keepalived VIP) instead of loopback lets you reach them from your own devices only. It has one failure mode, usually met after a power cut.
+Binding these private ports to a VPN interface address (Tailscale, WireGuard, a keepalived VIP) instead of loopback lets you reach them from your own devices only. It has one sharp edge worth knowing before a power cut finds it for you.
 
 At boot, the container runtime generally starts once the VPN's *service* is active, and at that moment the address may not be assigned yet, because the client is still authenticating. Publishing a port to an address that does not exist yet fails with `cannot assign requested address`, and the container exits immediately. A `restart: unless-stopped` policy does not recover this, because the failure happens while Docker sets up the container's networking, before any process runs, so the container stays dead until something restarts it by hand. Services bound to `0.0.0.0` come up normally in the same boot, and the stack looks half-working, which is easy to miss.
 
@@ -34,7 +34,7 @@ Two mitigations, independent of each other; use both:
 
 Order matters on the way back up: `rtmp-ingest`'s nginx resolves `earshot` once when it loads its config, so it must start (or be restarted) after `earshot` is healthy, or it crash-loops on `host not found in url earshot:1935/live`.
 
-`telemetry` is the alerting path, so if it is one of the services that failed to bind, nothing reports the outage, its own included. A boot-recovery script should therefore send its own notification, independently of `telemetry`, on success as well as failure.
+The failure mode that makes this worth automating is not the downtime, it is the silence: `telemetry` is the alerting path, so if it is one of the services that failed to bind, nothing reports the outage, its own included. A boot-recovery script should therefore send its own notification, independently of `telemetry`, on success as well as failure.
 
 Internal-only, never published: `earshot`'s RTMP relay + `on_publish` callback (1935 / 80 inside the network), `rtmp-ingest`'s health port (8080 internal), the `srt-gateway` status/health port (8091 internal; discloses the active caller IP, so same loopback-only reasoning as `earshot`'s `/stat`), `earshot`'s direct-DASH listeners (9100 to 9103, one per audio shape and video codec: 4x4 or 1x4, H.264 or H.265; armed by `SRT_DIRECT_LISTENERS`, fed by the owner SRT gateway and, where the operator has set `GUEST_SRT_DIRECT=1`, by the guest one; either way the listener refuses any connection that is not a gateway holding a claimed session), and the `dash-output` / `status-public` volumes.
 
