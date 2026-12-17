@@ -71,7 +71,7 @@ The guest-endpoint, SRT and defaults test suites, and how CI runs them, are in [
 | [`scripts/make-directions-captions.sh`](../scripts/make-directions-captions.sh) | the WebVTT captions for the `directions` clip, and for no other clip |
 | [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) | the four projection test clips and their sound ([PROJECTION-TEST-CLIPS.md](PROJECTION-TEST-CLIPS.md)) |
 | [`scripts/make-projection-vod.sh`](../scripts/make-projection-vod.sh) | the on-demand `projection-<value>` clips from those test clips |
-| [`scripts/encode-vod-ladder.sh`](../scripts/encode-vod-ladder.sh) | encode a master into the AV1 ladder and one 16-channel Opus rendition, for `package-vod-dash.sh` ([VOD.md](VOD.md)) |
+| [`scripts/encode-vod-ladder.sh`](../scripts/encode-vod-ladder.sh) | encode a master into the AV1 ladder and one 16-channel Opus rendition, for `package-vod-dash.sh`; `AUDIO_ONLY=1` encodes the audio alone ([VOD.md](VOD.md)) |
 | [`scripts/set-audio-pto.py`](../scripts/set-audio-pto.py) | write the audio `presentationTimeOffset` Shaka Packager leaves out of an Opus package, measured from the package; `package-vod-dash.sh` runs it |
 | [`scripts/make-doc-figures.sh`](../scripts/make-doc-figures.sh) | regenerate the five figures in `docs/images/` that are made from the 360 test card |
 

@@ -74,6 +74,10 @@
 # Usage: scripts/encode-vod-ladder.sh <master.(webm|mov|mp4)> <out-dir> [crf] [fps] [loop-to-seconds]
 #   defaults: crf 30 (av1) / 21 (h264), fps 24, no looping
 #   CODEC=av1 (default) | h264
+#   AUDIO_ONLY=1 writes only audio_16ch.webm and leaves the video rungs alone,
+#   for a master whose sound changed and whose picture did not (the directions
+#   re-master for v1.7.0). The picture rungs take hours at 8K; the audio takes
+#   seconds. Give it the same loop-to-seconds the ladder was cut with.
 set -euo pipefail
 SRC="${1:?usage: encode-vod-ladder.sh <master> <out-dir> [crf] [fps] [loop-to-seconds]}"
 OUT="${2:?output dir required}"
@@ -105,6 +109,18 @@ LOOP_IN=(); LOOP_OUT=()
 if [ "$LOOP_TO" != "0" ]; then
   LOOP_IN=(-stream_loop -1); LOOP_OUT=(-t "$LOOP_TO")
   echo "looping ${SRC##*/} to ${LOOP_TO}s"
+fi
+
+encode_audio () {
+  echo ">>> audio 16-ch Opus"
+  ffmpeg -y -hide_banner -loglevel error "${LOOP_IN[@]}" -i "$SRC" \
+    -vn -map 0:a:0 -c:a libopus -mapping_family 255 -b:a 1024k \
+    "${LOOP_OUT[@]}" "$OUT/audio_16ch.webm"
+}
+if [ "${AUDIO_ONLY:-0}" = "1" ]; then
+  encode_audio
+  echo "audio written to $OUT (video rungs untouched)"; ls -lh "$OUT/audio_16ch.webm"
+  exit 0
 fi
 
 encode_rung () {   # W H preset outfile errfile
@@ -207,9 +223,6 @@ for r in "${rungs[@]}"; do
   fi
 done
 
-echo ">>> audio 16-ch Opus"
-ffmpeg -y -hide_banner -loglevel error "${LOOP_IN[@]}" -i "$SRC" \
-  -vn -map 0:a:0 -c:a libopus -mapping_family 255 -b:a 1024k \
-  "${LOOP_OUT[@]}" "$OUT/audio_16ch.webm"
+encode_audio
 
 echo "ladder written to $OUT"; ls -lh "$OUT"

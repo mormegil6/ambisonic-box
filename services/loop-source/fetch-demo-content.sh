@@ -5,7 +5,11 @@
 # - Pinned tag, never "latest"; pinned SHA-256 per asset, checked IN THIS REPO
 #   rather than fetched from the release, so a silently replaced asset cannot
 #   ride in: a mismatch is a loud failure, never "use whatever arrived".
-# - Cache: a file that already exists is never re-fetched.
+# - Cache: a file already present is kept if it matches its pinned SHA-256,
+#   and re-fetched if it does not, so a master replaced in the release (the
+#   directions audio was re-mastered for v1.7.0) reaches hosts that hold the
+#   old one. The old file stays in use until the new one has arrived and
+#   checked out. Hashing runs in the background, beside the demo loop.
 # - Fail-soft per file: log clearly and continue; the demo loop never depends
 #   on this fetch (it is synthesised locally), so network trouble costs only
 #   the /vod/ masters.
@@ -25,7 +29,7 @@ DEST="${DEMO_VOD_DIR:-/content/vod/masters}"
 # asset and sha256, one pair per line. Update BOTH the release asset and this list
 # together (verify size + SHA-256 by re-downloading after upload).
 ASSETS="colortones_8k360_16ch.webm bf9bb0b70e9ab0851e31847ee92cce2b9f278ed6091de2c2bbe5c62619720057
-directions_8k360_16ch.webm acba88e0e9483fd36b87ae9dab662358fdf1c6068799bd923aa8464532b71c29"
+directions_8k360_16ch.webm 043ef459598b44f46b6cfd91076effb06a3d350621392a16c99827c227814104"
 
 log() { echo "[demo-fetch] $*"; }
 
@@ -36,8 +40,11 @@ echo "$ASSETS" | while read -r name sha; do
     out="$DEST/$name"
     tmp="$out.fetch.tmp"
     if [ -f "$out" ]; then
-        log "$name: present, skipping (cache hit)"
-        continue
+        if [ "$(sha256sum "$out" | cut -d' ' -f1)" = "$sha" ]; then
+            log "$name: present, skipping (cache hit, sha256 verified)"
+            continue
+        fi
+        log "$name: present but not the pinned version; fetching the pinned one"
     fi
     log "$name: fetching from $BASE"
     rm -f "$tmp"
