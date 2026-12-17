@@ -187,6 +187,7 @@ Running a box:
 How it works:
 
 - [docs/architecture/README.md](docs/architecture/README.md): the services and the diagram
+- [docs/STANDARDS.md](docs/STANDARDS.md): the standards the stream and the player follow, and where they depart
 - [docs/AMBISONIC-ORDER.md](docs/AMBISONIC-ORDER.md): why the live path stops at 3rd order
 - [services/earshot/README.md](services/earshot/README.md): the transcoder, a fork of Envelop Earshot
 - [docs/IOS-SAFARI.md](docs/IOS-SAFARI.md): how Safari plays 16 channels anyway
