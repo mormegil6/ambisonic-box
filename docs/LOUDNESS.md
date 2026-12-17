@@ -74,7 +74,7 @@ Played through the player, the limiter's gain reduction on the projection clip s
 
 ## What the sender sees
 
-The private dashboard shows the live programme's loudness on headphones against the target, for example `−24.6 LUFS · target −16 · 8.6 LU too quiet`. The player turns a loud programme down by itself, but it raises a quiet one only as far as its peaks allow, so a sender who sees "too quiet" should raise the source level.
+The private dashboard shows the live programme's loudness on headphones against the target, for example `−24.6 LUFS` with `8.6 LU under −16` beneath it. The player turns a loud programme down by itself, but it raises a quiet one only as far as its peaks allow, so a sender who sees "under" should raise the source level.
 
 ## Limits
 

@@ -50,6 +50,7 @@
   .kv div .k{min-height:2.6em}
   .kv div .k .hint{display:block;text-transform:none;letter-spacing:0;opacity:.65;font-size:10.5px}
   .kv div .v{font-size:15px;margin-top:3px;font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .kv div .v .sub{display:block;font-size:11.5px;color:var(--dim);margin-top:2px}
   /* A refusal sentence is far wider than a detail column: under the grid,
      full width, rather than inside the Picture cell */
   .kv-note{margin:12px 0 0;color:var(--amb);font-size:13px}
@@ -666,13 +667,17 @@ healthy"><span class="dot" style="background:${col('--grn')}"></span>telemetry<b
   // programme down, but raises a quiet one only as far as its peaks allow.
   const LOUDNESS_OFFSETS = {1: 6.2, 2: 8.6, 3: 9.3, 4: 9.3};
   const ln = s.loudness, ord = s.audio_channels ? Math.round(Math.sqrt(s.audio_channels)) - 1 : null;
-  let ltxt = "—";
+  // The figure on the value line, the comparison under it in small type: on
+  // one line the whole sentence wrapped to four in this column.
+  let lval = "—", lsub = "";
   if (ln && ln.w_lufs != null && LOUDNESS_OFFSETS[ord] != null) {
     const est = ln.w_lufs + LOUDNESS_OFFSETS[ord], d = est - ln.target_lufs;
-    ltxt = est.toFixed(1) + " LUFS · target " + ln.target_lufs + (Math.abs(d) < 1 ? " · on target"
-      : " · " + Math.abs(d).toFixed(1) + " LU " + (d > 0 ? "too loud" : "too quiet"));
-  } else if (ln && ln.target_lufs != null) ltxt = "measuring · target " + ln.target_lufs;
-  $('loudness').textContent = ltxt;
+    lval = est.toFixed(1) + " LUFS";
+    lsub = Math.abs(d) < 1 ? "on target " + ln.target_lufs
+      : Math.abs(d).toFixed(1) + " LU " + (d > 0 ? "over " : "under ") + ln.target_lufs;
+  } else if (ln && ln.target_lufs != null) { lval = "measuring"; lsub = "target " + ln.target_lufs; }
+  const lel = $('loudness'); lel.textContent = lval;
+  if (lsub) { const sp = document.createElement('span'); sp.className = 'sub'; sp.textContent = lsub; lel.appendChild(sp); }
 
   // system
   const sy=s.system||{};
