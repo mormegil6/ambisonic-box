@@ -51,7 +51,11 @@ const readItems = () => {
     const m = menus.find(x => [...x.querySelectorAll('.vjs-menu-item')]
         .some(i => /^(Auto|\d+p)\b/.test(i.textContent.trim())));
     if (!m) return null;
-    return [...m.querySelectorAll('.vjs-menu-item')].map(i => ({
+    // Only the quality entries: since v1.7.0 the same cog menu opens with the
+    // page's own on/off items (addSettingsToggle, e.g. "Normalise loudness"),
+    // which are ticked by their own state and are not part of this check.
+    return [...m.querySelectorAll('.vjs-menu-item')]
+        .filter(i => /^(Auto|\d+p)\b/.test(i.textContent.trim())).map(i => ({
         label: i.textContent.trim().split(',')[0],
         selected: i.classList.contains('vjs-selected'),
     }));
