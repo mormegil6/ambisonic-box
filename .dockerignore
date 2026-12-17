@@ -12,7 +12,8 @@
 #
 # WHAT THE ROOT CONTEXT ACTUALLY NEEDS, so nobody has to re-derive it before
 # adding a line here: services/hoast-player/* (index.html, js/, nginx.conf,
-# vod-locations.conf, 00-logformat.conf, 15-vod-enabled.sh, check/, fonts/)
+# vod-locations.conf, 00-logformat.conf, 15-vod-enabled.sh, security-headers.conf,
+# 16-page-headers.sh, check/, fonts/)
 # plus hoast360/dist/ and hoast360/irs/. Everything below is outside that set.
 
 # Media. Rebuildable or released; never read at build time.

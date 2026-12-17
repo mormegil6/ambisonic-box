@@ -1,4 +1,4 @@
-# Player page: its scripts' cache keys, and who it turns away
+# Player page: its scripts' cache keys, who it turns away, its order and its security headers
 
 The player page ([services/hoast-player/index.html](../../services/hoast-player/index.html)) loads its own code from [services/hoast-player/js/](../../services/hoast-player/js/), in the order [shared.js](../../services/hoast-player/js/shared.js) describes. nginx serves that folder with no Cache-Control, so a browser may keep an old copy of a script without asking. The `?v=` on each `<script src="/js/...">` is what makes it fetch a changed file: the first 8 hex digits of the file's sha256 (`shasum -a 256 services/hoast-player/js/live.js | cut -c1-8`, or `sha256sum` on Linux). This test fails when a key no longer matches its file.
 
@@ -47,3 +47,17 @@ It runs `orderFromMpd` from [player.js](../../services/hoast-player/js/player.js
 - a whole-file WebM set is read from its header's byte range, and only that much is used when the server ignores `Range`;
 - the real VOD and live init segments give 16 channels, when this checkout has them.
 
+## The pages' security headers
+
+The pages (`/`, `/vod/`, `/check/`) carry a Content Security Policy that [16-page-headers.sh](../../services/hoast-player/16-page-headers.sh) writes from `brand.json` when the container starts, and every response carries [security-headers.conf](../../services/hoast-player/security-headers.conf) ([docs/DEPLOYMENT.md](../../docs/DEPLOYMENT.md#security-headers-on-the-player) has what each header does).
+
+```bash
+python3 tests/player-page/test_security_headers.py
+```
+
+It checks that:
+
+- every nginx location that sets a header of its own includes `security-headers.conf`, since nginx does not pass `add_header` down into such a location, and the page locations include `page-headers.conf`;
+- the pages hold no inline script, no `on...` attribute and no `javascript:` URL, and their scripts evaluate no strings;
+- the script writes the expected policy with and without `vodBase` and `webAnalyticsToken`, and leaves out a value that is not a plain http(s) URL (skipped without `jq`);
+- the image installs `jq` and copies both files where nginx reads them.

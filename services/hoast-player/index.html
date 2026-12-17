@@ -217,7 +217,7 @@
     </style>
 </head>
 
-<body onload="boot()">
+<body>
 
     <div class="topbar">
       <nav class="modes"><a href="/" class="on" aria-current="page">Live</a><a href="/vod/">VOD</a></nav>
@@ -395,7 +395,7 @@
          /js/ is served like /dist/, by the catch-all location with no
          Cache-Control, so the key is what makes a browser fetch a changed
          file. tests/player-page/test_script_keys.py fails on a stale key. -->
-    <script src="/js/shared.js?v=8c750030"></script>
+    <script src="/js/shared.js?v=ef7e3555"></script>
     <script src="/js/notices.js?v=3d21bfe3"></script>
     <script src="/js/brand.js?v=de8af9c8"></script>
     <!-- ?v= is the first 8 hex digits of the md5 of dist/hoast360.bundle.js
@@ -410,11 +410,11 @@
          workflow fails when the key is not the hash of the committed bundle.
          The WASM Opus decoder beside the bundle needs no key of its own: its
          file name carries a hash of its content. -->
-    <script src="/dist/hoast360.bundle.js?v=da1623cb"></script>
+    <script src="/dist/hoast360.bundle.js?v=ab23d477"></script>
     <script src="/js/player.js?v=fedb29f8"></script>
     <script src="/js/live.js?v=8a017225"></script>
     <script src="/js/vod.js?v=6a16e417"></script>
     <script src="/js/status.js?v=114763cb"></script>
-    <script src="/js/page.js?v=ade383e4"></script>
+    <script src="/js/page.js?v=38e5cd90"></script>
 </body>
 </html>

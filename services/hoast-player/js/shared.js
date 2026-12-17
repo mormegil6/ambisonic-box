@@ -9,7 +9,7 @@
 //   live.js     the live page: readiness gate, badge, start button
 //   vod.js      the VOD page: clips, loop, captions, downloads
 //   status.js   the Server status panel, from status.json
-//   page.js     boot() for <body onload>, theme, outside links, ?dbg
+//   page.js     boot() at window load, theme, outside links, ?dbg
 //
 // The first three need nothing from the player bundle and come before it, so
 // the Privacy notice and the guest panels still work when the bundle fails to

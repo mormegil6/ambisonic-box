@@ -412,6 +412,10 @@ jobs:
         # Cache-Control, so the same rule holds for each script the page loads
         run: python3 tests/player-page/test_script_keys.py
 
+      - name: the pages obey their Content Security Policy, and every location sends the security headers
+        # needs jq (on the runner) for the policy written from brand.json
+        run: python3 tests/player-page/test_security_headers.py
+
       - name: the page turns away before Start only the browsers the player cannot serve
         # needs node (on the runner) and the hoast360 submodule, both here
         run: python3 tests/player-page/test_playability.py

@@ -1,9 +1,10 @@
-// The page around the player, the same on both pages: boot() for
-// <body onload>, the ?dbg capability probes, the theme toggle and the rule
-// that sends outside links to a new tab.
+// The page around the player, the same on both pages: boot() at window
+// load, the ?dbg capability probes, the theme toggle and the rule that sends
+// outside links to a new tab.
 
-// Mode tabs, then the live or the VOD page. Runs at onload, when every
-// script file has run.
+// Mode tabs, then the live or the VOD page. Runs at window load, when every
+// script file has run. A listener and not <body onload>: the page's Content
+// Security Policy refuses inline event handlers.
 function boot() {
   document.querySelectorAll('nav.modes a').forEach(function (a) {
     var isVod = /\/vod/.test(a.getAttribute('href'));
@@ -14,6 +15,7 @@ function boot() {
   if (MODE === 'vod') { fetchBuildVersionOnce(); return initVod(); }
   init();   // existing live boot, unchanged
 }
+window.addEventListener('load', boot);
 
 // ?dbg: alongside the renderer badge from the hoast360 bundle (top-left),
 // surface the codec capability probes (top-right) using the same module

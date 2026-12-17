@@ -16,7 +16,9 @@ FROM nginx:1.31.11-alpine
 # libxml2, all HIGH and all with fixes already available upstream.
 # The nginx version itself stays pinned above; this upgrades only what sits
 # underneath it.
-RUN apk upgrade --no-cache
+RUN apk upgrade --no-cache \
+ && apk add --no-cache jq
+# jq: 16-page-headers.sh reads brand.json with it at start
 
 # 00-logformat.conf defines the `cf` log_format (real viewer IP + country from
 # Cloudflare headers) that nginx.conf's access_log references; it must load first
@@ -27,6 +29,10 @@ COPY services/hoast-player/nginx.conf         /etc/nginx/conf.d/default.conf
 # VOD_ENABLED env var; see that script for the rationale
 COPY services/hoast-player/vod-locations.conf /etc/nginx/vod-locations.conf.on
 COPY services/hoast-player/15-vod-enabled.sh  /docker-entrypoint.d/15-vod-enabled.sh
+# Headers on every response, and the pages' Content Security Policy, written
+# at start from brand.json (see that script)
+COPY services/hoast-player/security-headers.conf /etc/nginx/security-headers.conf
+COPY services/hoast-player/16-page-headers.sh    /docker-entrypoint.d/16-page-headers.sh
 
 COPY services/hoast-player/index.html /usr/share/nginx/html/index.html
 # the page's own scripts, loaded by index.html from /js/ (served like /dist/)
