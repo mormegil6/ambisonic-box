@@ -6,6 +6,8 @@ The level is set once per deployment, as `LOUDNESS_TARGET` in `.env`, in LUFS. T
 
 The viewer can switch normalisation off in the player's settings menu (the cog in the control bar), where "Normalise loudness" is the first item, marked on or off. The browser remembers the choice.
 
+<div align="center"> <img src="images/player-settings-menu-loudness.png" width="45%" alt="The player's settings menu open above the cog in the control bar: the first item reads normalise loudness, with on written at its right, and the picture qualities auto, 2048p, 1440p, 960p and 720p follow below a dividing line"> </div>
+
 ## What is measured
 
 Loudness is measured under [ITU-R BS.1770-5](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf), on the player's own headphone render: the binaural signal measured as stereo, following the [IAMF](https://aomediacodec.github.io/iamf/) specification, which measures a binaural render that way (section 3.7.6). That is the signal the viewer hears. Loudspeaker layouts offer no common reference to use instead: decoded to the 4+5+0 and 9+10+3 layouts of [ITU-R BS.2051-3](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.2051-3-202205-I!!PDF-E.pdf), the same recordings came out 2.7 to 5.7 LU apart.
