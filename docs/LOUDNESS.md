@@ -10,7 +10,7 @@ The viewer can switch normalisation off in the player's settings menu (the cog i
 
 ## What is measured
 
-Loudness is measured under [ITU-R BS.1770-5](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf), on the player's own headphone render: the binaural signal measured as stereo, following the [IAMF](https://aomediacodec.github.io/iamf/) specification, which measures a binaural render that way (section 3.7.6). That is the signal the viewer hears. Loudspeaker layouts offer no common reference to use instead: decoded to the 4+5+0 and 9+10+3 layouts of [ITU-R BS.2051-3](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.2051-3-202205-I!!PDF-E.pdf), the same recordings came out 2.7 to 5.7 LU apart.
+Loudness is measured under [ITU-R BS.1770-5](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf), on the player's own headphone render: the binaural signal measured as stereo, following the [IAMF](https://aomediacodec.github.io/iamf/) specification, which measures a binaural render that way (section 3.7.6). That is the signal the viewer hears. Loudspeaker layouts offer no common reference to use instead: decoded to the 4+5+0 and 9+10+3 layouts of [ITU-R BS.2051-3](https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.2051-3-202205-I!!PDF-E.pdf), the same recordings came out 2.7 to 5.7 LU apart. The measurement behind this page, its scripts and the limiter runs are in [studies/loudness](../studies/loudness/).
 
 ### On-demand clips
 

@@ -1,0 +1,15 @@
+earshot-loop         -14.9  -2.2  |  legacy  -15.4  -3.4
+music-carnival       -8.1   5.4   |  legacy  -8.6   4.9
+music-deusexmachina  -9.7   6.2   |  legacy  -12.0  3.0
+music-orchestra      -14.6  1.0   |  legacy  -18.0  -2.7
+music-piano          -19.0  -3.1  |  legacy  -19.9  -4.7
+music-quarry         -9.8   10.1  |  legacy  -12.0  6.4
+probe-back           -21.9  -8.2  |  legacy  -23.2  -8.5
+probe-diffuse        -19.8  -5.9  |  legacy  -22.3  -6.9
+probe-front-down30   -20.1  -7.7  |  legacy  -22.2  -8.6
+probe-front-up45     -20.1  -7.3  |  legacy  -22.0  -8.1
+probe-front          -20.0  -7.1  |  legacy  -22.2  -7.9
+probe-left-up45      -19.1  -4.5  |  legacy  -21.7  -6.3
+probe-left           -18.1  -4.8  |  legacy  -21.7  -7.0
+probe-right-back     -19.8  -4.6  |  legacy  -22.4  -6.3
+probe-zenith         -20.1  -6.3  |  legacy  -22.3  -6.9

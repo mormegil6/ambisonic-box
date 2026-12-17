@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><title>loudness renders</title>
+<script type="module">
+// The player's listening chain at third order, offline: SN3D to N3D (AmbisonicNormalisation, as since 2026-12-16),
+// then HOAST360's binaural decoder with its own filters (HoastLoader, the split IR files). No rotation, no zoom:
+// the view looks straight ahead, where the rotator and the zoom matrix are identity.
+import HOASTloader from '/hoast360/dependencies/HoastLoader.js';
+import HOASTBinDecoder from '/hoast360/dependencies/HoastBinauralDecoder.js';
+import AmbisonicNormalisation from '/hoast360/dependencies/AmbisonicNormalisation.js';
+const ORDER = 3, NCH = 16;
+window.render = async function (url, legacy = false) {
+  const probe = new OfflineAudioContext(2, 1024, 48000);
+  const { foa, hoa } = await new Promise(res => new HOASTloader(probe, ORDER, '/hoast360/irs/hoast_o3.wav', (foa, hoa) => res({ foa, hoa })).load());
+  const input = await probe.decodeAudioData(await (await fetch(url)).arrayBuffer());
+  if (input.numberOfChannels !== NCH) throw new Error('expected 16 channels in ' + url);
+  const ctx = new OfflineAudioContext(2, input.length, 48000);
+  const norm = new AmbisonicNormalisation(ctx, ORDER, !legacy);
+  const dec = new HOASTBinDecoder(ctx, ORDER); dec.updateFilters(foa, hoa);
+  const src = ctx.createBufferSource(); const buf = ctx.createBuffer(NCH, input.length, 48000);
+  for (let c = 0; c < NCH; c++) buf.getChannelData(c).set(input.getChannelData(c));
+  src.buffer = buf; src.channelCount = NCH; src.channelCountMode = 'explicit'; src.channelInterpretation = 'discrete';
+  src.connect(norm.in); norm.out.connect(dec.in); dec.out.connect(ctx.destination); src.start();
+  const out = await ctx.startRendering();
+  const L = out.getChannelData(0), R = out.getChannelData(1);
+  // little-endian float32 interleaved, base64, so node writes the WAV
+  const f = new Float32Array(L.length * 2); for (let i = 0; i < L.length; i++) { f[2 * i] = L[i]; f[2 * i + 1] = R[i]; }
+  const u8 = new Uint8Array(f.buffer); let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return { n: L.length, b64: btoa(s) };
+};
+</script>

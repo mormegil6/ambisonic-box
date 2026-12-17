@@ -243,6 +243,24 @@ The fixed 27 ms of v1.6.2 suited the Zenfone and not the S25. To find what it st
 
 The page, the driver and the analysis are in [trace/](trace/) ([README.md](README.md#traces-chromes-frame-times-against-the-light)). The traces, about 50 MB each, are not committed.
 
+## 2026-12-16: where the 360° view's delay goes on the OnePlus 5T
+
+v1.6.3's normal canvas costs the OnePlus 5T 38 ms in the 360° view, against 8 on the Zenfone. To see where, the phone played the v1.6.3 production bundle in 360° and flat, 3 rounds of each, under a Perfetto trace of Chrome's viz, gpu, cc and media events (Android 10 records no SurfaceFlinger frame timeline). For each decoded video frame the trace gives the moment the GPU process has it ready, the page's WebGL draw of it (360° only), the start of the next display frame Chrome composites, and that frame's presentation. Medians over all frames of each run:
+
+| OnePlus 5T, v1.6.3 | ready to the page's draw | to the display frame | display frame to presentation | total |
+|---|---|---|---|---|
+| 360°, runs 1, 2, 3 | 10.7, 8.2, 8.1 ms | 9.1, 10.2, 10.4 ms | 41.8, 42.6, 42.8 ms | 57.5, 58.2, 58.9 ms |
+| Flat, runs 1, 2, 3 | none | 5.4, 4.0, 4.0 ms | 21.1, 20.9, 21.0 ms | 27.0, 24.9, 25.1 ms |
+
+The 360° view takes about 32 ms longer. The rig agrees: in the same runs the 360° view read 30 ms earlier than flat (mean of the run centres, -17.8 against +12.2 ms), on top of the 7 ms by which the player already delays its sound in 360°. The time goes in two parts:
+
+- About 14 ms waiting: the 360° frame waits for the page's next animation frame and then for the display frame after it, where the flat video goes to the compositor directly.
+- About 21 ms from the display frame to the screen: the 360° frame is composited on the GPU in every display frame (a render pass in 3145 of 3145 frames), while the flat video is handed to the display as an overlay (705 render passes in 1891 frames).
+
+Is the second part GPU load, from drawing at the phone's full pixel ratio (2.625) with antialiasing? Four more rounds (18:12 to 18:26, shuffled) played the 360° view at the phone's pixel ratio and at pixel ratio 1 (`?legacydpr`): -15.7, -26.8, -20.1 and -21.5 ms (mean -21.0) against -20.0, -16.2, -26.5 and -19.9 ms (mean -20.7). The same. Chrome's events were missing from those four traces, so this answer rests on the rig alone.
+
+So the delay is the path (canvas, then composition on the GPU, then one more refresh), not the amount drawn. A page cannot see when a canvas frame reaches the screen (`requestVideoFrameCallback` reports the video element's own path), so the player cannot measure it per session. The rig runs of both sets are in `rig-results.tsv` (`opd-*`, `opdpr-*`); the analysis is [trace/canvas-chain.py](trace/canvas-chain.py).
+
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
 - **Spread between runs, Part 1.** Within a run the ten pairs agree to about 2 ms in Chrome and Firefox (standard deviation 0 to 2 ms) and less well in Safari (up to 9 ms). Between runs they do not: outside Safari there is one run per cell, and single cells sit 20 to 30 ms from their neighbours for no reason this harness can name (Canary `live` at 18 ms, Canary with the empty edit skipped `trim` at 21 ms). Differences under about 30 ms between cells are not results. Safari's two runs near -60 ms are 40 to 50 ms from their neighbours and are described under Reading.

@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>wasm family check</title>
+<script src="/lib/opus-decoder.js" charset="utf-8"></script>
+<script type="module">
+// The player's own WASM route (WasmOpusBackend.js's parsers, the bundled opus-decoder, its worker variant as in the
+// browser) on one clip: init + 3 segments, each channel checked for its own tone (200 + 100 c Hz).
+import { parseInit, extractPackets } from '/lib/WasmOpusBackend.js';
+window.run = async clip => {
+  const get = async n => (await fetch(`/${clip}/${n}`)).arrayBuffer();
+  const info = parseInit(await get('init.m4s'));
+  const d = info.dops;
+  const Lib = globalThis['opus-decoder'];
+  const dec = new (Lib.OpusDecoderWebWorker || Lib.OpusDecoder)({ preSkip: 0, channels: d.ch, streamCount: d.streams, coupledStreamCount: d.coupled, channelMappingTable: d.map });
+  await dec.ready;
+  const chans = Array.from({ length: d.ch }, () => []);
+  let errors = 0;
+  for (const n of ['chunk-00001.m4s', 'chunk-00002.m4s', 'chunk-00003.m4s']) {
+    const r = await dec.decodeFrames(extractPackets(await get(n)));
+    errors += (r.errors || []).length;
+    r.channelData.forEach((x, c) => chans[c].push(x));
+  }
+  dec.free();
+  const hz = chans.map(parts => {
+    const all = new Float32Array(parts.reduce((a, x) => a + x.length, 0)); let o = 0; for (const x of parts) { all.set(x, o); o += x.length; }
+    const s = all.subarray(48000, 96000); let z = 0; for (let i = 1; i < s.length; i++) if ((s[i - 1] < 0) !== (s[i] < 0)) z++;
+    return Math.round(z / 2 / 100) * 100;
+  });
+  return { clip, family: d.family, ch: d.ch, streams: d.streams, coupled: d.coupled, threaded: !!Lib.OpusDecoderWebWorker, errors,
+           hz: hz.join(','), orderOk: hz.every((f, c) => f === 200 + 100 * c) };
+};
+</script>

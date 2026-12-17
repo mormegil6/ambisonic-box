@@ -117,6 +117,7 @@ python abs.py <tag>                                          # MSE runs: FLASH0=
 | `trace/trec.py` | records the rig on the Pi and fits the recording's sample clock to the Pi's clock from the card's hardware pointer |
 | `trace/tsync.py` | the offset between the Pi's and the phone's realtime clocks, from 300 timed adb exchanges, the fastest tenth kept |
 | `trace/abs.py` | puts every flash and beep on the trace's clock and compares them with Chrome's times |
+| `trace/canvas-chain.py` | from one trace, the stages a decoded frame passes through to the screen (ready, the page's WebGL draw, the display frame, its presentation), for the 360° view against the flat one |
 
 The MSE clip, `trace/native-frag.mp4`, is cut from `rig/www/native.mp4` on the first MSE run and not committed. Cutting it holds the first video frame 21.35 ms longer, which moves the flashes to 2.721354 s plus 4 s steps; hence `FLASH0`.
 

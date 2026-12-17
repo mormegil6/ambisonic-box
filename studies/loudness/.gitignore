@@ -1,0 +1,5 @@
+in/
+bin/
+bin-legacy/
+headphones-*.log
+items.tsv
