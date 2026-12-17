@@ -1,0 +1,31 @@
+# below-threshold.html, headless, 2026-12-17; firefox-emphasis.py's prediction for Firefox at the end
+Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/148.0.7778.96 Safari/537.36
+
+freq (Hz)   -10 dBFS   -6 dBFS   -3 dBFS
+      100      0.00      0.00      0.00
+      500      0.00      0.00      0.00
+     1000      0.00      0.00      0.00
+     2000      0.00      0.00      0.00
+     5000      0.00      0.00      0.00
+    10000      0.00      0.00      0.00
+    15000      0.00      0.00      0.00
+
+Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:159.0) Gecko/20100101 Firefox/159.0
+
+freq (Hz)   -10 dBFS   -6 dBFS   -3 dBFS
+      100      0.00      0.00      0.00
+      500      0.00      0.00      0.00
+     1000      0.00      0.00     -0.33
+     2000      0.00      0.00     -2.43
+     5000     -0.25     -3.98     -6.75
+    10000     -3.63     -7.35    -10.13
+    15000     -5.28     -9.08    -11.93
+
+freq (Hz)  emphasis   -10 dBFS   -6 dBFS   -3 dBFS
+      100      0.02      0.00      0.00      0.00
+      500      0.40      0.00      0.00      0.00
+     1000      1.37      0.00      0.00     -0.35
+     2000      3.64      0.00      0.00     -2.50
+     5000      8.28     -0.26     -4.06     -6.91
+    10000     11.89     -3.70     -7.50    -10.35
+    15000     13.57     -5.29     -9.09    -11.94

@@ -31,4 +31,4 @@ node limiter/run.mjs chrome                 # also firefox (FX=<path>), safari
 | `results.tsv` | per item: binaural, ffmpeg's binaural reading and true peak, System D, System H, W, and the differences |
 | `n3d-vs-legacy.txt` | binaural loudness and true peak with and without the SN3D-to-N3D gains |
 | `order-offsets.sh`, `order-offsets.txt` | headphones minus W at orders 1, 2 and 3, on the six recordings |
-| `limiter/` | the output limiter (`DynamicsCompressorNode`) measured offline per browser: `run.mjs`, `page.js`, and the run of 2026-12-17 |
+| `limiter/` | the output limiter (`DynamicsCompressorNode`) measured offline per browser: `run.mjs`, `page.js`, and the run of 2026-12-17; `below-threshold.html` (open it in a browser) measures the node on sines below its threshold across frequency, and `firefox-emphasis.py` predicts Firefox's readings from its pre-emphasis filters |
