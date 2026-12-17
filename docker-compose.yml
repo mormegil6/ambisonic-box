@@ -74,6 +74,10 @@ services:
       # are not written yet; 0 gives ffmpeg's own value, the segment duration.
       # Earshot's entrypoint validates it.
       - DASH_SPD=${DASH_SPD:-30}
+      # Measures the live programme's loudness (W, BS.1770) into
+      # loudness.json beside the manifest, for the player's loudness
+      # normalisation (docs/LOUDNESS.md). 0 turns it off.
+      - LOUDNESS_METER=${LOUDNESS_METER:-1}
       # SRT direct-DASH listeners (:9100 to :9103, one per audio shape and video
       # codec: 4x4 or 1x4, H.264 or H.265; compose-internal, never published). Both SRT gateways can feed raw mpegts here instead of
       # republishing over RTMP/FLV, which deletes a 16-ch AAC re-encode and one
@@ -409,6 +413,9 @@ services:
       # an alert says 13:15 while the box says 15:15, with nothing in the
       # message to explain the gap. python:3.13-slim already carries tzdata.
       - TZ=${TZ:-UTC}
+      # The level the player brings every programme to on headphones, in LUFS
+      # (docs/LOUDNESS.md); passed to the player through /api/live.
+      - LOUDNESS_TARGET=${LOUDNESS_TARGET:--16}
       # Interpolated, not hardcoded: a hardcoded project name broke telemetry's
       # container control (loop start/stop, guest handover) the moment the
       # stack ran under any other project name. collect.py additionally

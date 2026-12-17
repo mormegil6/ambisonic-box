@@ -63,6 +63,11 @@ jobs:
           # the integration jobs cover a real push.
           python3 tests/projection/test_projection.py
 
+      - name: loudness normalisation (the player's rule, telemetry, earshot's live meter)
+        # node is on the runner; the meter test needs ffmpeg with libopus and
+        # skips without it
+        run: python3 tests/loudness/test_loudness.py
+
       - name: the guest grace timer against a stepped wall clock
         run: python3 tests/telemetry/test_guest_grace.py
 

@@ -178,6 +178,7 @@ Running a box:
 - [.env.example](.env.example): every setting the stack reads
 - [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md): setting up by hand, and where the stack has run
 - [docs/ENDPOINTS.md](docs/ENDPOINTS.md): every port and address, public and private
+- [docs/LOUDNESS.md](docs/LOUDNESS.md): how the player evens out loudness, and how to set the level
 - [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): error messages and their fixes
 - [docs/DEMO-CONTENT.md](docs/DEMO-CONTENT.md): the demo loop, and looping your own file
 - [docs/VOD.md](docs/VOD.md): the on-demand clips and the 360 test card

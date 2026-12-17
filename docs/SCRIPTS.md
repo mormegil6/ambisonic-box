@@ -26,5 +26,7 @@ The guest-endpoint, SRT and defaults test suites, and how CI runs them, are in [
 | [`scripts/smoke-hoast360.js`](../scripts/smoke-hoast360.js) | headless-browser smoke test of the patched player |
 | [`studies/rotator/maths-check.mjs`](../studies/rotator/maths-check.mjs) | whether the sound field turns with the view: an independent spherical-harmonic computation against what any two `HoastRotator.js` files do ([results](../studies/rotator/README.md)) |
 | [`studies/rotator/browser-check.mjs`](../studies/rotator/browser-check.mjs) | the same in headless Chrome, through the rotator's real Web Audio graph and the player's camera controls |
+| [`scripts/binaural-peak.sh`](../scripts/binaural-peak.sh) | an ambisonic clip as the player plays it on headphones: the HOAST360 decoder rebuilt from the player's own filters, at eight headings; prints the peak and the BS.1770 loudness at each, and exits 1 if the clip would clip |
+| [`scripts/measure-vod-loudness.sh`](../scripts/measure-vod-loudness.sh) | an on-demand clip's `loudness.json` for the player's loudness normalisation ([LOUDNESS.md](LOUDNESS.md)); `package-vod-dash.sh` runs it on every package |
 
 `package-dash-variants.sh` and [`scripts/package-vod-dash.sh`](../scripts/package-vod-dash.sh) package with a patched Shaka Packager, built from this repository rather than pulled; how to build it, and why the official image cannot be used for Opus, is in [services/shaka/README.md](../services/shaka/README.md).

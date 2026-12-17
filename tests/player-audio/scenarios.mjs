@@ -51,6 +51,9 @@
 // audioDelayMs: the page's sound delay (SegmentAudioFeed audioDelayS,
 // positive: the sound later); the sound must then be the picture's media that
 // far back, sample for sample (judge.mjs).
+// graphLatencyMs: what the graph after the feed adds (SegmentAudioFeed
+// graphLatencyS, the player's limiter); the sound at the simulated speakers,
+// which add nothing, must then be the picture's media that far ahead.
 // signal: 'tones' (default) or 'bursts', the clip that thuds when a segment
 // is decoded cold (make-fixture.sh). placement: 'container' (default) or
 // 'manifest', where the reference puts each sample (run.mjs). mainThread:
@@ -276,6 +279,18 @@ export const SCENARIOS = [
         what: 'the page delays the sound by 40 ms; seek from 5 s to 15 s, then from 19 s back to 3 s',
         runS: 24,
         audioDelayMs: 40,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+    },
+    // The player's safety limiter looks 6 ms ahead, so everything after the
+    // feed reaches the ear 6 ms late (hoast360.js, LIMITER_LOOKAHEAD_S). The
+    // feed is told (graphLatencyS) and must place the sound that much early,
+    // so that after the limiter it lands on the picture: at the simulated
+    // speakers, which have no limiter, it is the picture's media 6 ms ahead.
+    {
+        name: 'graph-latency',
+        what: 'the graph after the feed adds 6 ms (the limiter); seek from 5 s to 15 s, then from 19 s back to 3 s',
+        runS: 24,
+        graphLatencyMs: 6,
         actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
     },
     {

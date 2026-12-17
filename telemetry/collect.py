@@ -832,6 +832,9 @@ def live_probe():
             # an owner's stream was refused over its projection.
             "projection": projection,
             "projection_notice": projection_notice,
+            # The loudness target, and the live programme's measured W
+            # loudness, for the player's loudness normalisation.
+            "loudness": loudness_public(),
             # Which build is answering. Cheap to include and it is the only way
             # a user who did not clone the repo can tell what they are running,
             # which is what the bug report form has to ask for.
@@ -998,6 +1001,54 @@ def _read_version():
         return "unknown"
 
 AMBI_VERSION = _read_version()
+
+
+# ---- loudness normalisation (docs/LOUDNESS.md) ------------------------------
+# The level the player brings every programme to, in LUFS as heard on
+# headphones (BS.1770-5, the binaural render measured as stereo). Set once per
+# deployment; -16 is AES77-2023's recommendation for streamed audio. The
+# player does the rest: it adds its decoder's offset to the W loudness
+# earshot measures (loudness-meter.sh), turns loud programmes down, and raises
+# quiet ones only as far as their peaks allow.
+LOUDNESS_TARGET_DEFAULT = -16.0
+
+
+def _loudness_target():
+    raw = os.environ.get("LOUDNESS_TARGET", "").strip()
+    if not raw:
+        return LOUDNESS_TARGET_DEFAULT
+    try:
+        v = float(raw)
+    except ValueError:
+        v = None
+    if v is None or not (-40.0 <= v <= -5.0):
+        print(f"LOUDNESS_TARGET={raw!r} is not a level from -40 to -5 LUFS; "
+              f"using {LOUDNESS_TARGET_DEFAULT:g}", flush=True)
+        return LOUDNESS_TARGET_DEFAULT
+    return v
+
+
+LOUDNESS_TARGET = _loudness_target()
+# earshot rewrites loudness.json about once a second while a programme plays;
+# older than this, the measurement belongs to a session that has ended
+LOUDNESS_FRESH_S = 30
+
+
+def loudness_public():
+    """The target, and the live programme's W loudness as earshot measures it
+    (integrated over the session so far; null until the first 400 ms block
+    passes the gates, and when no fresh measurement exists)."""
+    out = {"target_lufs": LOUDNESS_TARGET, "w_lufs": None, "lra_lu": None, "measured_s": None}
+    try:
+        d = json.loads((DASH / "loudness.json").read_text())
+        if time.time() - float(d.get("updated", 0)) <= LOUDNESS_FRESH_S:
+            for k in ("w_lufs", "lra_lu", "measured_s"):
+                v = d.get(k)
+                if isinstance(v, (int, float)) and not isinstance(v, bool) and -200 < v < 1e7:
+                    out[k] = float(v)
+    except Exception:
+        pass
+    return out
 # Max hold on the on_publish callback while the loop unwinds. nginx-rtmp's
 # netcall gives up after netcall_timeout (default 10 s, an undocumented
 # rtmp-level directive left at its default here), and the docker stop before

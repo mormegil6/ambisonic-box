@@ -162,6 +162,9 @@ function initVod() {
     fetch(clipMpd, { method: 'HEAD', cache: 'no-store' })
       .then(function (r) { return r.ok ? r : Promise.reject(r.status); })
       .then(function () {
+        // the clip's measured loudness, fetched alongside; the gain it gives
+        // is kept until the player's audio exists
+        loudnessFromClip(vodUrl('/vod-dash/' + clip + '/loudness.json'));
         return orderFromMpd(clipMpd).then(function (order) {
             // HAND dash.js A URL KEYED TO THE MANIFEST THIS PAGE JUST READ.
             // The page fetches the manifest no-store while dash.js fetches it

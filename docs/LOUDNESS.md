@@ -1,0 +1,85 @@
+# Loudness normalisation
+
+The player brings every programme to one level as heard on headphones, so a quiet concert and a loud test clip play at about the same loudness without the viewer reaching for the volume. The stream itself is never changed: each programme is measured, beforehand for an on-demand clip and while it plays for a live one, and the player applies a gain from that measurement.
+
+The level is set once per deployment, as `LOUDNESS_TARGET` in `.env`, in LUFS. The default, −16 LUFS, is the figure [AES77-2023](https://aes.org/publications/standards-store/) recommends for streamed audio; AES77 suggests going lower for classical material, so a deployment that streams mostly concerts may prefer −18. Values from −40 to −5 are accepted; anything else falls back to −16 with a line in the telemetry log.
+
+The viewer can switch normalisation off with the button beside the full-screen button in the control bar (three level bars under a line). The browser remembers the choice.
+
+## What is measured
+
+Loudness is measured under [ITU-R BS.1770-5](https://www.itu.int/rec/R-REC-BS.1770), on the player's own headphone render: the binaural signal measured as stereo, which is how the [IAMF](https://aomediacodec.github.io/iamf/) specification measures a binaural render. That is the signal the viewer hears. Loudspeaker layouts offer no common reference to use instead: decoded to the 4+5+0 and 9+10+3 layouts of [ITU-R BS.2051](https://www.itu.int/rec/R-REC-BS.2051), the same recordings came out 2.7 to 5.7 LU apart.
+
+### On-demand clips
+
+Each clip carries a `loudness.json` beside their manifest, written by [`scripts/measure-vod-loudness.sh`](../scripts/measure-vod-loudness.sh), which [`scripts/package-vod-dash.sh`](../scripts/package-vod-dash.sh) runs on every package:
+
+| field | what it is |
+|---|---|
+| `lufs` | the clip on headphones, facing front |
+| `peak_dbfs` | the loudest sample on headphones over eight headings |
+| `w_lufs` | the W channel alone, for comparison with live |
+| `order` | the ambisonic order |
+
+The headphone render comes from [`scripts/binaural-peak.sh`](../scripts/binaural-peak.sh), which rebuilds the player's decoder from its own filters. On the recordings below it agrees with the player's chain, rendered offline in Chrome, to within 0.05 LU.
+
+### Live programmes
+
+Earshot measures a live programme while it plays. [`loudness-meter.sh`](https://github.com/mormegil6/Earshot/blob/master/nginx-transcoder/loudness-meter.sh) reads the programme audio back from the live DASH output, one segment behind the edge, and measures its W channel with ffmpeg's `ebur128` filter, integrated over the session so far. It runs beside the transcode, so a failure in it cannot stop the stream. It writes `loudness.json` next to the manifest about once a second, telemetry passes the figure on in `/api/live`, and `LOUDNESS_METER=0` turns the measurement off.
+
+W is measured because it is the one channel every decoder reproduces the same way, and nothing has to be rendered on the server. The player adds the difference between W and its own headphone render at the order on air. That difference was measured on six recordings (five Zylia ZM-1 recordings and Earshot's test loop), each cut down to orders 1, 2 and 3:
+
+| order | headphones minus W, LU | the player uses |
+|---|---|---|
+| 1 | 5.5 to 6.9 | 6.2 |
+| 2 | 7.6 to 9.6 | 8.6 |
+| 3 | 8.2 to 10.4 | 9.3 |
+
+So a live reading is within about ±1 LU of what an exact headphone measurement would give. Fourth order has no recorded material to measure on and uses the third-order figure; it only occurs on demand, where the exact measurement is used anyway.
+
+## The rule
+
+The rule is the one [Spotify describes for its own normalisation](https://support.spotify.com/us/artists/article/loudness-normalization/):
+
+- a programme louder than the target is turned down to it;
+- a quieter one is raised only until its loudest known peak reaches −1 dBFS (−3 dBFS in Firefox, see below), so raising it never makes it clip; at most +12 dB and −24 dB.
+
+On demand, the loudest known peak is the measured worst case over eight headings. Live, it is the loudest peak the player has heard so far, read from the decoder's output four times a second, so a quiet live stream comes up gradually as its peaks become known.
+
+The first gain is in place before the sound starts. After that every change is slow, 3 seconds per dB, so the gain is not heard moving. The one exception is a newly heard peak that the present gain would take over the ceiling: the gain then comes down within 50 ms.
+
+With the default target, the current test clips get:
+
+| clip | on headphones | loudest peak | gain |
+|---|---|---|---|
+| colortones | −18.1 LUFS | −12.3 dBFS | +2.1 dB |
+| directions | −26.6 LUFS | −1.1 dBFS | +0.1 dB |
+| the four projection clips | −24.5 LUFS | −6.1 dBFS | +5.1 dB (+3.1 in Firefox) |
+
+The directions clip stays quiet: its spoken cues already peak near full scale, and raising it would clip them.
+
+## The limiter
+
+The last stage before the speakers is a safety limiter, so that neither a raised programme nor a sender far too hot can clip. It is the browser's own `DynamicsCompressorNode` set up as a limiter (threshold −2 dBFS, ratio 20, no knee, 3 ms attack, 100 ms release), with the node's automatic makeup gain, 1.14 dB at these settings, taken off again. Measured offline in Chrome 159, Firefox 159 and Safari 27.2:
+
+- Chrome and Safari give identical results. A sine passes untouched up to −3 dBFS, pink-noise bursts peaking at −1 dBFS lose 0.14 dB, 12 dB of overload comes out at −0.8 dBFS, and a sudden jump from −20 to +6 dBFS puts no sample above 0 dBFS.
+- Firefox's node reduces much more, and reduces signals below its threshold: at the same settings, bursts peaking at −1 dBFS lose 2.5 dB. Firefox therefore gets the highest threshold the API allows, 0 dBFS, where those bursts lose 0.9 dB and no sample exceeds 0 dBFS, and the player raises programmes in Firefox only until their peaks reach −3 dBFS, where the limiter costs 0.07 dB.
+- The node looks 6 ms ahead, so it delays the sound by 6 ms in all three browsers. The player's audio feed adds those 6 ms to the output latency it places the sound by, so the sound stays where it was against the picture.
+
+Played through the player, the limiter's gain reduction on the projection clip raised by 5.1 dB stayed under 0.2 dB in Chrome.
+
+`?nolimiter` on the player's address leaves the limiter out, for comparison.
+
+## What the sender sees
+
+The private dashboard shows the live programme's loudness on headphones against the target, for example `−24.6 LUFS · target −16 · 8.6 LU too quiet`. The player turns a loud programme down by itself, but it raises a quiet one only as far as its peaks allow, so a sender who sees "too quiet" should raise the source level.
+
+## Limits
+
+- The live figure is an estimate from W: about ±1 LU on the recordings measured, and more for a single source in one direction (4 to 8 LU across directions for a pink-noise point source), because the headphone render is direction-dependent.
+- Where the player's audio feed is not used, the browser's own element plays the sound through the graph without the 6 ms correction (Firefox by default). The sound is then 6 ms later than before.
+- Not yet tried on an iPhone.
+
+## Tests
+
+[`tests/loudness/test_loudness.py`](../tests/loudness/test_loudness.py) runs the rule, checks that the player and the dashboard carry the same offsets, checks telemetry's target and meter reading, and feeds the live meter a simulated session made by ffmpeg's own DASH muxer. The audio engine's test suite has a scenario for the limiter's 6 ms (`node tests/player-audio/run.mjs graph-latency`).

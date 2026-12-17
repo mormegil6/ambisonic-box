@@ -60,6 +60,171 @@ function cannotPlayMessage(probe, what) {
     console.info('sound delayed by ' + Math.round(hoast360.setAudioDelay(ms / 1000) * 1000) + ' ms (audioDelay)');
 })();
 
+// ---- loudness normalisation --------------------------------------
+// docs/LOUDNESS.md. Every programme is brought to one level as heard on
+// headphones: the deployment's target (LOUDNESS_TARGET in .env, -16 LUFS
+// unless set, AES77-2023's figure for streamed audio; /api/live passes it
+// on). The player applies a gain; the stream itself is never changed.
+//
+// What is measured. An on-demand clip carries loudness.json beside its
+// manifest (scripts/package-vod-dash.sh): the loudness of this player's
+// headphone render facing front, and its loudest peak over eight
+// headings. A live programme is measured by earshot on its W channel
+// (/api/live's loudness.w_lufs, integrated over the session so far), and
+// the player adds LOUDNESS_OFFSETS, the difference between W and its own
+// headphone render at the order on air.
+//
+// The rule, Spotify's: a programme above the target is turned down; one
+// below it is raised only until its loudest known peak reaches the ceiling:
+// LOUDNESS_PEAK_CEIL, or lower where the player's safety limiter would
+// already act (Firefox: -3 dBFS, see LIMITER in hoast360.js). Live, the
+// loudest known peak is the loudest the player has heard so far, so a quiet
+// stream comes up gradually as its peaks become known. Every change after
+// the first is a slow ramp (LOUDNESS_RAMP_S_PER_DB), except a cut because a
+// newly heard peak would go over the ceiling, which takes 50 ms; the limiter
+// catches what still gets through. The viewer can turn it off with the control-bar
+// button; that choice is kept in the browser (localStorage).
+var LOUDNESS_TARGET_DEFAULT = -16;
+// Headphone render minus W, in LU, by order: the middle of the range over
+// six recordings (five Zylia ZM-1 recordings of the codec studies and
+// Earshot's test loop) cut down to each order, measured on 2026-12-17 with
+// scripts/binaural-peak.sh's model of this player: order 1 5.5 to 6.9,
+// order 2 7.6 to 9.6, order 3 8.2 to 10.4. Order 4 has no recorded material
+// to measure on, and takes order 3's. The dashboard (telemetry/web) carries
+// the same table; tests/loudness checks they agree.
+var LOUDNESS_OFFSETS = { 1: 6.2, 2: 8.6, 3: 9.3, 4: 9.3 };
+var LOUDNESS_PEAK_CEIL = -1;        // dBFS: how far a quiet programme may be raised
+var LOUDNESS_MAX_RAISE = 12;        // dB
+var LOUDNESS_MAX_CUT = -24;         // dB
+var LOUDNESS_RAMP_S_PER_DB = 3;     // a 3 dB change takes 9 s
+var LOUDNESS_KEY = 'loudnessNormalisation';
+
+var loudness = {
+    on: true,
+    target: LOUDNESS_TARGET_DEFAULT,
+    ceil: LOUDNESS_PEAK_CEIL,   // dBFS, lowered to the limiter's transparent level
+    lufs: null,     // the programme on headphones, LUFS
+    peak: null,     // its loudest known peak on headphones, dBFS
+    order: null,    // live: the order on air, for LOUDNESS_OFFSETS
+    gain: 0,        // dB, as last set
+    applied: false  // a gain has been set at least once
+};
+try { loudness.on = localStorage.getItem(LOUDNESS_KEY) !== 'off'; } catch (e) {}
+if (typeof hoast360.limiterTransparentDb === 'function')
+    loudness.ceil = Math.min(LOUDNESS_PEAK_CEIL, hoast360.limiterTransparentDb());
+
+// The gain for a state, in dB (0.1 dB steps). Pure, so a test can run it
+// (tests/loudness).
+function loudnessGainFor(st) {
+    if (!st.on || typeof st.lufs !== 'number' || !isFinite(st.lufs)) return 0;
+    var g = st.target - st.lufs;
+    if (g > 0) {
+        var ceil = typeof st.ceil === 'number' ? Math.min(st.ceil, LOUDNESS_PEAK_CEIL) : LOUDNESS_PEAK_CEIL;
+        var room = (typeof st.peak === 'number' && isFinite(st.peak)) ? ceil - st.peak : 0;
+        g = Math.min(g, Math.max(0, room));
+    }
+    g = Math.max(LOUDNESS_MAX_CUT, Math.min(LOUDNESS_MAX_RAISE, g));
+    return Math.round(g * 10) / 10;
+}
+
+// quick: the viewer pressed the switch, so the change is heard at once.
+function loudnessApply(quick) {
+    if (typeof hoast360.setLoudnessGain !== 'function') return;
+    var g = loudnessGainFor(loudness);
+    if (loudness.applied && Math.abs(g - loudness.gain) < 0.1) return;
+    // The first measured gain lands before the sound starts (the player
+    // keeps it until its audio graph exists), or within half a second if
+    // the measurement came later; after that, slowly.
+    var ramp = (!loudness.applied || quick) ? 0.5 : Math.abs(g - loudness.gain) * LOUDNESS_RAMP_S_PER_DB;
+    // a known peak the present gain would take over the ceiling: down now
+    if (g < loudness.gain && typeof loudness.peak === 'number' && loudness.peak + loudness.gain > loudness.ceil) ramp = 0.05;
+    loudness.gain = hoast360.setLoudnessGain(g, ramp);
+    if (typeof loudness.lufs === 'number') loudness.applied = true;
+    loudnessButtonState();
+}
+
+function loudnessTarget(p) {
+    var t = p && p.loudness && p.loudness.target_lufs;
+    if (typeof t === 'number' && isFinite(t)) loudness.target = t;
+}
+
+// Live: each /api/live answer (live.js) carries the W measurement so far.
+function loudnessFromLive(p) {
+    loudnessTarget(p);
+    var w = p && p.loudness && p.loudness.w_lufs;
+    var off = LOUDNESS_OFFSETS[loudness.order];
+    if (typeof w === 'number' && isFinite(w) && typeof off === 'number') loudness.lufs = w + off;
+    loudnessApply();
+}
+
+// On demand: the clip's loudness.json, measured when it was packaged. A clip
+// without one plays at its own level.
+function loudnessFromClip(url) {
+    return fetch(url, { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (j) {
+            if (!j) return;
+            if (typeof j.lufs === 'number' && isFinite(j.lufs)) loudness.lufs = j.lufs;
+            if (typeof j.peak_dbfs === 'number' && isFinite(j.peak_dbfs))
+                loudness.peak = Math.max(loudness.peak == null ? -Infinity : loudness.peak, j.peak_dbfs);
+            loudnessApply();
+        })
+        .catch(function () {});
+}
+
+// The loudest peak the player has heard, read four times a second (the
+// meter keeps the last 0.68 s), before the loudness gain and the volume.
+// A hidden tab is read less often by the browser, which only makes the
+// known peak lower, and the raise more cautious.
+var loudnessPeakTimer = setInterval(function () {
+    if (typeof hoast360.readOutputPeak !== 'function') { clearInterval(loudnessPeakTimer); return; }
+    var pk = hoast360.readOutputPeak();
+    if (typeof pk !== 'number' || !isFinite(pk)) return;
+    if (loudness.peak == null || pk > loudness.peak + 0.05) {
+        loudness.peak = pk;
+        loudnessApply();
+    }
+}, 250);
+
+LIVE_AT_START.then(function (p) { loudnessTarget(p); loudnessApply(); }).catch(function () {});
+
+function loudnessButtonState() {
+    var b = document.querySelector('.vjs-loudness-button');
+    if (!b) return;
+    b.classList.toggle('vjs-loudness-on', loudness.on);
+    b.setAttribute('aria-pressed', loudness.on ? 'true' : 'false');
+    var t = 'Loudness normalisation ' + (loudness.on ? 'on' : 'off') + ' (target ' + loudness.target + ' LUFS';
+    if (loudness.on && loudness.applied && typeof loudness.lufs === 'number')
+        t += ', ' + (loudness.gain > 0 ? '+' : '') + loudness.gain.toFixed(1) + ' dB';
+    b.title = t + ')';
+    var label = b.querySelector('.vjs-control-text');
+    if (label) label.textContent = b.title;
+}
+
+// The control-bar switch, on both pages, beside the fullscreen button.
+function addLoudnessButton() {
+    if (typeof hoast360.setLoudnessGain !== 'function') return;   // a player bundle older than the feature
+    var p = hoast360.videoPlayer;
+    if (!p || !p.controlBar || !p.controlBar.el()) return setTimeout(addLoudnessButton, 400);
+    var cb = p.controlBar.el();
+    if (cb.querySelector('.vjs-loudness-button')) return;
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'vjs-control vjs-button vjs-loudness-button';
+    // three level bars under a line: the target
+    btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8h18"/><path d="M6 20v-6"/><path d="M12 20V11"/><path d="M18 20v-4"/></svg><span class="vjs-control-text"></span>';
+    btn.addEventListener('click', function () {
+        loudness.on = !loudness.on;
+        try { localStorage.setItem(LOUDNESS_KEY, loudness.on ? 'on' : 'off'); } catch (e) {}
+        loudnessApply(true);
+        loudnessButtonState();
+    });
+    var fs = cb.querySelector('.vjs-fullscreen-control');
+    if (fs) cb.insertBefore(btn, fs); else cb.appendChild(btn);
+    loudnessButtonState();
+}
+addLoudnessButton();
+
 // Ambisonic order from the manifest: the pipeline is order-flexible
 // (Earshot's transcode carries any channel count into mapping_family
 // 255 Opus), so the renderer order comes from the stream, not from a

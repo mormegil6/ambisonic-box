@@ -8,5 +8,6 @@ Automated checks that pass or fail. Each folder has a README saying what it chec
 | [player-audio](player-audio/README.md) | the player's sound engine, sample for sample, through a simulated browser | `node tests/player-audio/run.mjs` |
 | [player-page](player-page/README.md) | that the player page's scripts carry cache keys that match their files, and that it turns away before Start only the browsers the player cannot serve | `python3 tests/player-page/test_script_keys.py`, `python3 tests/player-page/test_playability.py` |
 | [privacy](privacy/README.md) | that the container logs hold only shortened addresses and stream names | `python3 tests/privacy/test_log_masking.py` |
+| [loudness](loudness/README.md) | the player's loudness rule, telemetry's target and meter reading, and earshot's live loudness meter | `python3 tests/loudness/test_loudness.py` |
 | [projection](projection/README.md) | the picture shape a sender declares, through the SRT gateway and telemetry | `python3 tests/projection/test_projection.py` |
 | [telemetry](telemetry/README.md) | the dashboard, the alerts and what the guest logs keep | one command per file, listed in its README |

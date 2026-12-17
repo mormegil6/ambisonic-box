@@ -142,6 +142,10 @@
       .vjs-loop-button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
       .vjs-loop-button svg{width:17px;height:17px}
       .vjs-loop-button.vjs-loop-on{color:var(--accent)}
+      /* loudness normalisation switch, same shape as the loop toggle */
+      .vjs-loudness-button{cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+      .vjs-loudness-button svg{width:17px;height:17px}
+      .vjs-loudness-button.vjs-loudness-on{color:var(--accent)}
 
       /* collapsible public server-status panel */
       details.status{border-top:1px solid var(--line)}
@@ -379,7 +383,7 @@
          Cache-Control, so the key is what makes a browser fetch a changed
          file. tests/player-page/test_script_keys.py fails on a stale key. -->
     <script src="/js/shared.js?v=8c750030"></script>
-    <script src="/js/notices.js?v=38faad5c"></script>
+    <script src="/js/notices.js?v=3d21bfe3"></script>
     <script src="/js/brand.js?v=de8af9c8"></script>
     <!-- ?v= is the first 8 hex digits of the md5 of dist/hoast360.bundle.js
          (md5 -q hoast360/dist/hoast360.bundle.js | cut -c1-8, or md5sum on
@@ -394,9 +398,9 @@
          The WASM Opus decoder beside the bundle needs no key of its own: its
          file name carries a hash of its content. -->
     <script src="/dist/hoast360.bundle.js?v=83b72cdf"></script>
-    <script src="/js/player.js?v=a03a549e"></script>
-    <script src="/js/live.js?v=2f892ab4"></script>
-    <script src="/js/vod.js?v=22f93457"></script>
+    <script src="/js/player.js?v=ca5d0864"></script>
+    <script src="/js/live.js?v=8a017225"></script>
+    <script src="/js/vod.js?v=6a16e417"></script>
     <script src="/js/status.js?v=114763cb"></script>
     <script src="/js/page.js?v=ade383e4"></script>
 </body>

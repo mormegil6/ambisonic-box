@@ -917,6 +917,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
             selfFetchAudio: !sc.native,
             renderReady: true,
             audioDelayS: (sc.audioDelayMs || 0) / 1000,
+            graphLatencyS: (sc.graphLatencyMs || 0) / 1000,
             onReady: () => feed.connectTo(ctx.destination),
             onDegrade: (reason, h) => {
                 if (degradedAt === null) degradedAt = clock.now / 1000;

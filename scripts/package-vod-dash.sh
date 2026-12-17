@@ -134,6 +134,11 @@ fi
 
 echo "packaged: $DASH/$MPD"; ls -lh "$DASH"
 
+# The clip's loudness, for the player's loudness normalisation: loudness.json
+# beside the manifest (docs/LOUDNESS.md). Measured on the ladder's audio, which
+# is what the package carries.
+"$(dirname "$0")/measure-vod-loudness.sh" "$LADDER/audio_16ch.webm" "$DASH/loudness.json"
+
 # Caption sidecars, if the clip has any. These are NOT packaged into the MPD
 # (side-loaded native text tracks are used deliberately),
 # so nothing else copies them, and a repackage into an existing directory

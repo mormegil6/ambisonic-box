@@ -48,6 +48,7 @@ function sourceLabel(p) {
 function setBadge(p) {
     probeOk = true;
     window.__LAST_P__ = p;
+    loudnessFromLive(p);        // player.js: the target, and the programme's level so far
     var starting = p.live || p.source_running || p.starting;
     // WHOSE stream this is, not just that one exists. The badge read
     // LIVE for the demo loop, a guest and an owner alike, so when the
@@ -127,6 +128,10 @@ function beginPlayback() {
         // the newest probe: the session on air when the page loaded may
         // not be the one on air when the viewer presses play.
         var live = window.__LAST_P__ || {};
+        // the order on air decides the offset from W to the headphone
+        // render, so the first gain is set here, before the sound starts
+        loudness.order = order;
+        loudnessFromLive(live);
         hoast360.initialize(liveMpd, "/irs/", order,
                             projectionOptions(live.projection, 'sender'));
     });

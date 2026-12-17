@@ -184,6 +184,7 @@
       <div><div class="k">Resolution</div><div class="v" id="res">—</div></div>
       <div><div class="k">Picture <span class="hint">(the link's projection field)</span></div><div class="v" id="picture">—</div></div>
       <div><div class="k">Spatial audio</div><div class="v" id="spatial">—</div></div>
+      <div><div class="k">Loudness <span class="hint">(on headphones, estimated from W)</span></div><div class="v" id="loudness">—</div></div>
       <div><div class="k">Bitrate / viewer</div><div class="v" id="br">—</div></div>
       <div><div class="k">Egress (all viewers)</div><div class="v" id="eg">—</div></div>
       <div><div class="k">RTMP links <span class="hint">(2 = publisher + transcoder)</span></div><div class="v" id="nclients">—</div></div>
@@ -441,6 +442,7 @@ async function tick(){
     if (ld && ld.version) $('version').textContent = ld.version;
     // how the picture on air is laid out, and the last refusal over it
     s.picture = ld ? { live: !!ld.live, projection: ld.projection || null, notice: ld.projection_notice || null } : null;
+    s.loudness = ld && ld.live ? (ld.loudness || null) : null;
     // The loop as it is now, not as the snapshot saw it: after Stop the
     // snapshot went on showing the loop running and the stream LIVE for up to
     // a minute, which read as a Stop that did nothing. With no owner and no
@@ -655,6 +657,22 @@ healthy"><span class="dot" style="background:${col('--grn')}"></span>telemetry<b
   $('spatial').textContent = s.audio_channels
     ? (s.spatial_audio ? s.spatial_audio.replace(/ Ambisonics$/, "") + " · " : "") + s.audio_channels + "\u00a0ch"
     : "—";
+
+  // Loudness of the programme as the player will hear it before its own
+  // normalisation: earshot's W measurement plus the player's offset for the
+  // order on air (LOUDNESS_OFFSETS in the player's js/player.js; the two
+  // tables must agree, tests/loudness checks it). Shown against the target so
+  // the sender can bring the source level near it: the player turns a loud
+  // programme down, but raises a quiet one only as far as its peaks allow.
+  const LOUDNESS_OFFSETS = {1: 6.2, 2: 8.6, 3: 9.3, 4: 9.3};
+  const ln = s.loudness, ord = s.audio_channels ? Math.round(Math.sqrt(s.audio_channels)) - 1 : null;
+  let ltxt = "—";
+  if (ln && ln.w_lufs != null && LOUDNESS_OFFSETS[ord] != null) {
+    const est = ln.w_lufs + LOUDNESS_OFFSETS[ord], d = est - ln.target_lufs;
+    ltxt = est.toFixed(1) + " LUFS · target " + ln.target_lufs + (Math.abs(d) < 1 ? " · on target"
+      : " · " + Math.abs(d).toFixed(1) + " LU " + (d > 0 ? "too loud" : "too quiet"));
+  } else if (ln && ln.target_lufs != null) ltxt = "measuring · target " + ln.target_lufs;
+  $('loudness').textContent = ltxt;
 
   // system
   const sy=s.system||{};

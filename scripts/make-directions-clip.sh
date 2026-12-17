@@ -108,9 +108,18 @@ VOICE_GAIN="${VOICE_GAIN:-1.0}"
 # took the spoken words to +5.3 dBFS (scripts/binaural-peak.sh, worst of eight
 # headings), and the browser clipped them. MIX_GAIN lowers the whole mix after
 # the voice and bed are summed, so their ratio stays as above; 6.5 dB down put
-# the 2026-10-26 render at -1.4 dBFS on headphones. The script measures that
-# peak again at the end; rerun with a lower MIX_GAIN if it reports clipping.
-MIX_GAIN="${MIX_GAIN:-0.473}"       # -6.5 dB
+# the 2026-10-26 render at -1.4 dBFS on headphones. The player then gained the
+# SN3D to N3D conversion before its decoder (hoast360 AmbisonicNormalisation.js,
+# 2026-12-16), which raised that render to +2.3 dBFS; 10.2 dB down puts it back
+# at -1.4. The script measures that peak again at the end; rerun with a lower
+# MIX_GAIN if it reports clipping.
+MIX_GAIN="${MIX_GAIN:-0.309}"       # -10.2 dB
+# VIDEO_FROM=<an earlier master>: rebuild the AUDIO only and copy that master's
+# video stream unchanged, for a level change. The 8K AV1 encode is the slow
+# part, and re-encoding the picture for a gain change would only add a lossy
+# generation. The audio is rebuilt from SOURCE and BED, never from the old
+# master's Opus, for the same reason.
+VIDEO_FROM="${VIDEO_FROM:-}"
 KEY_THRESH="${KEY_THRESH:-0.10}"; KEY_TOL="${KEY_TOL:-0.30}"; KEY_SOFT="${KEY_SOFT:-0.18}"
 
 for f in "$SOURCE" "$BED" "$CARD"; do
@@ -148,11 +157,24 @@ ffmpeg -y -hide_banner -loglevel error -i "$SOURCE" -map 0:a:0 \
 
 # --- one loop unit of ENERGY video: same OFFSET, padded to PERIOD -----------
 # padded with black, which the luma key turns transparent, so no seam
-ffmpeg -y -hide_banner -loglevel error -i "$SOURCE" -map 0:v:0 \
+[ -n "$VIDEO_FROM" ] || ffmpeg -y -hide_banner -loglevel error -i "$SOURCE" -map 0:v:0 \
     -vf "tpad=start_duration=${OFFSET}:stop_mode=add:stop_duration=${PERIOD},trim=0:${PERIOD},setpts=PTS-STARTPTS,fps=${FPS}" \
     -an -c:v libx264 -preset ultrafast -crf 14 -pix_fmt yuv420p "$TMP/energy_unit.mp4"
 
 # --- tile the units to TOTAL and composite in one pass ----------------------
+if [ -n "$VIDEO_FROM" ]; then
+    [ -f "$VIDEO_FROM" ] || { echo "VIDEO_FROM: no such file: $VIDEO_FROM" >&2; exit 1; }
+    ! [ "$VIDEO_FROM" -ef "$OUT" ] \
+        || { echo "VIDEO_FROM and OUT are the same file; write OUT elsewhere first" >&2; exit 1; }
+    ffmpeg -y -hide_banner -loglevel error \
+        -i "$VIDEO_FROM" \
+        -stream_loop -1 -i "$TMP/voice_unit.wav" \
+        -stream_loop -1 -i "$TMP/bed_unit.wav" \
+        -filter_complex "[1:a][2:a]amix=inputs=2:normalize=0:duration=longest,volume=${MIX_GAIN}[a]" \
+        -map 0:v:0 -map "[a]" -t "$TOTAL" -c:v copy \
+        -c:a libopus -mapping_family 255 -b:a 1024k -ar 48000 \
+        "$OUT"
+else
 ffmpeg -y -hide_banner \
     -loop 1 -i "$CARD" \
     -stream_loop -1 -i "$TMP/energy_unit.mp4" \
@@ -169,6 +191,7 @@ lumakey=threshold=${KEY_THRESH}:tolerance=${KEY_TOL}:softness=${KEY_SOFT}[key];\
     -svtav1-params "tune=0" -g "$((FPS*2))" -pix_fmt yuv420p -color_range tv \
     -c:a libopus -mapping_family 255 -b:a 1024k -ar 48000 \
     "$OUT"
+fi
 
 echo "[directions] wrote $OUT"
 ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,channels \

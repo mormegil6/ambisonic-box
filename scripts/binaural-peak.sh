@@ -7,7 +7,8 @@
 # clips everything above 0.
 #
 # The decoder is rebuilt here from the player's own filters (hoast360/irs/):
-# one FIR per ambisonic channel, the channels with m >= 0 summed into mid and
+# the SN3D to N3D gain the player applies first, then one FIR per ambisonic
+# channel, the channels with m >= 0 summed into mid and
 # the rest into side, left = mid + side and right = mid - side, as in
 # hoast360/dependencies/HoastBinauralDecoder.js. Headings are a turn of the
 # sound field about the vertical axis; tilting the view moves the peak by a few
@@ -62,6 +63,13 @@ for n in range(1, order + 1):
         cm, sm = math.cos(m * yaw), math.sin(m * yaw)
         coef[c] = [(c, cm), (s, -sm)]
         coef[s] = [(c, sm), (s, cm)]
+# the player turns the stream's SN3D into the N3D its filters are made for before
+# decoding (hoast360/dependencies/AmbisonicNormalisation.js): every channel of
+# degree n times sqrt(2n + 1). A turn keeps each channel within its degree, so
+# the gain goes on the output of the turn.
+for i in range(ch):
+    k = math.sqrt(2 * math.isqrt(i) + 1)
+    coef[i] = [(j, g * k) for j, g in coef[i]]
 def term(pairs):
     return '+'.join(f'{g:.9f}*c{k}' for k, g in pairs).replace('+-', '-')
 mid = [i for i in range(ch) if i - math.isqrt(i) ** 2 - math.isqrt(i) >= 0]
@@ -76,7 +84,7 @@ for i in range(ch):
 for name, idx in (('mid', mid), ('side', side)):
     g.append(''.join(f'[y{i}]' for i in idx) + f'amix=inputs={len(idx)}:normalize=0[{name}]')
 g.append('[mid][side]join=inputs=2:channel_layout=stereo,pan=stereo|c0=c0+c1|c1=c0-c1,'
-         'astats=measure_perchannel=none:measure_overall=Peak_level[out]')
+         'astats=measure_perchannel=none:measure_overall=Peak_level,ebur128[out]')
 print(';'.join(g))
 EOF
 }
@@ -93,9 +101,14 @@ for yaw in 0 45 90 135 180 225 270 315; do
     # a number, or -inf for digital silence
     peak=$(printf '%s\n' "$log" | sed -n 's/.*Peak level dB: //p' | tail -1)
     [ -n "$peak" ] || { echo "ffmpeg reported no peak at heading $yaw" >&2; exit 2; }
-    printf 'heading %3s deg: %5.1f dBFS\n' "$yaw" "$peak"
+    # BS.1770 integrated loudness of the stereo render (ebur128's summary)
+    lufs=$(printf '%s\n' "$log" | sed -n 's/^ *I: *\(-*[0-9.][0-9.]*\) LUFS$/\1/p' | tail -1)
+    [ -n "$lufs" ] || { echo "ffmpeg reported no loudness at heading $yaw" >&2; exit 2; }
+    [ "$yaw" = 0 ] && front=$lufs
+    printf 'heading %3s deg: %5.1f dBFS peak, %5.1f LUFS\n' "$yaw" "$peak" "$lufs"
     worst=$(python3 -c "print(max(float('$peak'), float('${worst:-$peak}')))")
 done
 printf 'worst: %.1f dBFS on headphones (order %s)\n' "$worst" "$ORDER"
+printf 'loudness: %.1f LUFS on headphones facing front (BS.1770-5, the binaural render measured as stereo)\n' "$front"
 python3 -c "import sys; sys.exit(1 if float('$worst') > 0 else 0)" \
     || { echo "above 0 dBFS: this clip clips on headphones" >&2; exit 1; }
