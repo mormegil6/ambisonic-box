@@ -25,6 +25,7 @@ Checks:
 import json
 import os
 import re
+from html.parser import HTMLParser
 import shutil
 import subprocess
 import tempfile
@@ -77,16 +78,51 @@ class NginxIncludes(unittest.TestCase):
             self.assertIn("add_header " + h, conf)
 
 
+class _StartTags(HTMLParser):
+    """Every start tag with its attributes, as a browser reads them: names in
+    any case come out lower-case, comments and script bodies are not tags."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.tags = []
+
+    def handle_starttag(self, tag, attrs):
+        self.tags.append((tag, attrs, self.getpos()))
+
+    handle_startendtag = handle_starttag
+
+
+def policy_breaches(html):
+    """What in this markup the pages' policy would refuse: an inline script,
+    an on... attribute, a javascript: URL. Read with a parser, as a browser
+    reads it, so a name in capitals or a URL with leading spaces counts too."""
+    parser = _StartTags()
+    parser.feed(html)
+    parser.close()
+    found = []
+    for tag, attrs, (line, _) in parser.tags:
+        if tag == "script" and "src" not in [n for n, _ in attrs]:
+            found.append(f"line {line}: inline <script>")
+        for name, value in attrs:
+            if name.startswith("on"):
+                found.append(f"line {line}: event-handler attribute {name} on <{tag}>")
+            # a browser skips leading spaces and control characters before the scheme
+            if re.sub(r"[\x00-\x20]", "", value or "").lower().startswith("javascript:"):
+                found.append(f"line {line}: javascript: URL in {name} on <{tag}>")
+    return found
+
+
 class PagesObeyThePolicy(unittest.TestCase):
     def test_no_inline_script_or_handlers(self):
         for page in PAGES:
-            html = read(PLAYER, page)
-            for m in re.finditer(r"<script\b([^>]*)>", html):
-                self.assertIn("src=", m.group(1), f"{page}: inline <script> at offset {m.start()}")
-            tags = re.findall(r"<[a-zA-Z][^>]*>", re.sub(r"<!--.*?-->", "", html, flags=re.S))
-            for t in tags:
-                self.assertIsNone(re.search(r"\son[a-z]+\s*=", t), f"{page}: event-handler attribute in {t[:80]}")
-                self.assertNotIn("javascript:", t.lower(), f"{page}: javascript: URL in {t[:80]}")
+            self.assertEqual(policy_breaches(read(PLAYER, page)), [], page)
+
+    def test_the_check_sees_every_spelling(self):
+        for bad in ('<SCRIPT>alert(1)</SCRIPT>', '<body ONLOAD="boot()">', '<a href=" JavaScript:x()">a</a>',
+                    '<img src=x onerror=alert(1)>'):
+            self.assertNotEqual(policy_breaches(bad), [], bad)
+        for good in ('<script src="a.js"></script>', '<a href="/vod/">VOD</a>', '<!-- <script>x()</script> -->'):
+            self.assertEqual(policy_breaches(good), [], good)
 
     def test_no_eval_in_page_scripts(self):
         files = [os.path.join(PLAYER, "js", f) for f in os.listdir(os.path.join(PLAYER, "js")) if f.endswith(".js")]
