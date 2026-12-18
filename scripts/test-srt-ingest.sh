@@ -59,12 +59,19 @@ echo "[1/6] preconditions"
 # same problem by borrowing the earshot image's ffmpeg. Prefer the host one when
 # it is there (no container start, no bind mount), fall back to the image when
 # it is not. Found by CI: ubuntu-latest no longer ships ffmpeg.
+# The image is the one the running earshot container was started from, by ID:
+# ambi-box-earshot:local exists only where the image was built locally, never
+# on a host that pulls the published image. EARSHOT_IMAGE overrides.
+if [ -z "${EARSHOT_IMAGE:-}" ]; then
+    eid=$(docker compose ps -q earshot 2>/dev/null || true)
+    EARSHOT_IMAGE=$( [ -n "$eid" ] && docker inspect -f '{{.Image}}' "$eid" 2>/dev/null || true)
+fi
 if command -v ffmpeg >/dev/null 2>&1; then
     FFMPEG_MODE=host
-elif docker image inspect ambi-box-earshot:local >/dev/null 2>&1; then
+elif [ -n "${EARSHOT_IMAGE:-}" ]; then
     FFMPEG_MODE=container
 else
-    echo "need an ffmpeg: install one, or build the image (docker compose build earshot)" >&2
+    echo "need an ffmpeg: install one, or start the stack (docker compose up -d) so earshot's can be borrowed" >&2
     exit 2
 fi
 
@@ -80,7 +87,7 @@ if [ "$FFMPEG_MODE" = host ]; then
     ff() { ffmpeg "$@"; }
 else
     FFW=/w
-    ff() { docker run --rm -v "$PWD/$WORK:/w" --entrypoint ffmpeg ambi-box-earshot:local "$@"; }
+    ff() { docker run --rm -v "$PWD/$WORK:/w" --entrypoint ffmpeg "$EARSHOT_IMAGE" "$@"; }
 fi
 command -v python3 >/dev/null || { echo "python3 required" >&2; exit 2; }
 docker compose ps --format '{{.Service}} {{.State}}' | grep -q "earshot running" \

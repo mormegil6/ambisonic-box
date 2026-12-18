@@ -217,6 +217,17 @@ print(" ".join(sorted(need - healthy)))
 done
 log "all services healthy ($(( $(date +%s) - t0 ))s)"
 
+# The ffmpeg used below for decoding and probing is the one inside the image
+# the running earshot container was started from, named by its image ID. A
+# fixed name such as ambi-box-earshot:local exists only where the image was
+# built locally; a host that pulls the published image has none, and the
+# check failed there at the v1.7.1 deploy. EARSHOT_IMAGE overrides.
+if [ -z "${EARSHOT_IMAGE:-}" ]; then
+    eid=$(docker compose ps -q earshot 2>/dev/null || true)
+    EARSHOT_IMAGE=$( [ -n "$eid" ] && docker inspect -f '{{.Image}}' "$eid" 2>/dev/null || true)
+fi
+[ -n "${EARSHOT_IMAGE:-}" ] || pre "cannot tell which image the earshot container runs"
+
 # --------------------------------------------- publisher exclusivity --------
 # earshot's chunk filenames collide between concurrent streams, so require
 # exclusive use of the transcoder for the duration of the test. A failed stat
@@ -472,7 +483,7 @@ fi
 cat "$init_a" "$chunk_a" > "$OUTPUT_DIR/.tone.seg"
 # The earshot image's ffmpeg, not the host's: CI has none, and this is the same
 # fallback test-srt-ingest.sh and make-demo-loop.sh use.
-docker run --rm -v "$PWD/$OUTPUT_DIR:/o" --entrypoint ffmpeg ambi-box-earshot:local \
+docker run --rm -v "$PWD/$OUTPUT_DIR:/o" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
     -v error -i /o/.tone.seg -ss 0.5 -t 1.5 -f s16le -c:a pcm_s16le - \
     > "$OUTPUT_DIR/.tone.pcm" 2>"$OUTPUT_DIR/.tone.err" || true
 if [ ! -s "$OUTPUT_DIR/.tone.pcm" ]; then
@@ -503,7 +514,7 @@ esac
 # VP9 policy, which is a one-line change in .env. The rule is documented ("any
 # re-encoded master must convert"); nothing checked it.
 if [ -f content/demo.mp4 ]; then
-    minfo=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg ambi-box-earshot:local \
+    minfo=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
                  -hide_banner -i /c/demo.mp4 2>&1 | grep -m1 'Video:'; } || true )
     case "$minfo" in
         *"(pc,"*|*"(full,"*)
@@ -539,7 +550,7 @@ if [ -f content/demo.mp4 ] && [ "$VIDEO_CODEC" != "vp09" ]; then
     # start a segment, and counting them would read the GOP shorter than it is.
     # Take the LARGEST gap in the window: a duplicate keyframe at t=0 or an extra
     # one at a scene cut can only make a gap smaller, never larger than the GOP.
-    probe=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg ambi-box-earshot:local \
+    probe=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
                  -hide_banner -v info -t 40 -i /c/demo.mp4 \
                  -vf "select=eq(key\,1),showinfo" -an -f null - 2>&1; } || true )
     gop=$(printf '%s\n' "$probe" | grep -oE 'pts_time:[0-9.]+' | cut -d: -f2 \
@@ -595,7 +606,7 @@ if [ -n "$init_v" ] && [ -f "$init_v" ] && [ -n "$chunk_v" ]; then
     # `|| true`: this script runs under `set -euo pipefail`, so a grep that
     # matches nothing returns 1 and kills the run with no message, before the
     # PASS line. That is the third time today the same construct did it.
-    vinfo=$( { docker run --rm -v "$PWD/$OUTPUT_DIR:/o" --entrypoint ffmpeg ambi-box-earshot:local \
+    vinfo=$( { docker run --rm -v "$PWD/$OUTPUT_DIR:/o" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
                 -hide_banner -i /o/.range.seg 2>&1 | grep -m1 'Video:'; } || true )
     rm -f "$OUTPUT_DIR/.range.seg"
     case "$vinfo" in
