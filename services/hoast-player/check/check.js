@@ -2,13 +2,6 @@
 'use strict';
 var lastText = '';
 
-function card(title, okState, detail) {
-  var cls = okState === true ? 'ok' : okState === false ? 'bad' : '';
-  var mark = okState === true ? 'works' : okState === false ? 'FAILED' : '';
-  return '<div class="card"><b>' + title + ':</b> <b class="' + cls + '">' + mark + '</b>' +
-         '<div class="detail"></div></div>';
-}
-
 function render(out) {
   var p = out.results.probes;
   var cards = document.getElementById('cards');
