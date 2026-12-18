@@ -129,7 +129,7 @@ ENTRIES=(
 # "ambisonic 3", the only 16-channel layout FFmpeg 9.1's AAC encoder takes
 # (it refuses hexadecagonal, which 7.1 needed here). The pipeline test
 # pushes 16 channels only, so the map is written for 16.
-"opus|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus -mapping_family:a:0 255', '-filter:a:0 \"channelmap=map=' + chr(124).join(str(i) for i in range(16)) + ':channel_layout=ambisonic 3\" -c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
+"opus|services/earshot/src/nginx-transcoder/rtmp-transcode.sh@@t.replace('-c:a:0 libopus -mapping_family:a:0 \"\$family\"', '-filter:a:0 \"channelmap=map=' + chr(124).join(str(i) for i in range(16)) + ':channel_layout=ambisonic 3\" -c:a:0 aac')|earshot|./scripts/test-pipeline.sh|manifest lacks Opus audio"
 
 # The keep-alive track that stops WebKit suspending a backgrounded player.
 # Widens it from stereo to 16 channels rather than swapping its codec: the

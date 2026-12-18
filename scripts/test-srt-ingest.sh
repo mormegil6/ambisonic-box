@@ -94,6 +94,14 @@ docker compose ps --format '{{.Service}} {{.State}}' | grep -q "earshot running"
     || { echo "compose stack not running (docker compose up -d)" >&2; exit 2; }
 docker compose ps --format '{{.Service}} {{.State}}' | grep -q "srt-gateway running" \
     || { echo "srt-gateway not running" >&2; exit 2; }
+# The SRT callers below run ffmpeg from the image the running srt-gateway was
+# started from, by ID, for the same reason as EARSHOT_IMAGE above.
+# GATEWAY_IMAGE overrides.
+if [ -z "${GATEWAY_IMAGE:-}" ]; then
+    gid=$(docker compose ps -q srt-gateway 2>/dev/null || true)
+    GATEWAY_IMAGE=$( [ -n "$gid" ] && docker inspect -f '{{.Image}}' "$gid" 2>/dev/null || true)
+fi
+[ -n "${GATEWAY_IMAGE:-}" ] || { echo "cannot tell which image the srt-gateway container runs" >&2; exit 2; }
 GWSTATUS=$(docker compose exec -T srt-gateway python3 -c \
     "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8091/status', timeout=3).read().decode())")
 echo "  gateway: $GWSTATUS"
@@ -173,7 +181,7 @@ SEGMARK=$(mktemp output/.srt-e2e.XXXXXX)
 # ONE audio track of the four (the same footgun the Windows SRT receiver test
 # hit), and the gateway's fixed 4x4 join then correctly refuses the input
 docker run -d --name "$CALLER" --network "$NET" \
-    -v "$PWD/$WORK:/w:ro" --entrypoint ffmpeg ambi-box-srt-gateway:local \
+    -v "$PWD/$WORK:/w:ro" --entrypoint ffmpeg "$GATEWAY_IMAGE" \
     -hide_banner -loglevel warning -re -stream_loop -1 -i /w/clip.ts \
     -map 0 -c copy -f mpegts \
     "srt://srt-gateway:8890?mode=caller&streamid=$HOSTILE_SID&latency=2000000" >/dev/null
@@ -345,7 +353,7 @@ esac
 echo "[5/6] second concurrent caller must be rejected at the handshake"
 set +e
 timeout 15 docker run --rm --network "$NET" \
-    -v "$PWD/$WORK:/w:ro" --entrypoint ffmpeg ambi-box-srt-gateway:local \
+    -v "$PWD/$WORK:/w:ro" --entrypoint ffmpeg "$GATEWAY_IMAGE" \
     -hide_banner -loglevel error -re -i /w/clip.ts -map 0 -c copy -t 4 -f mpegts \
     "srt://srt-gateway:8890?mode=caller&streamid=reject-probe&latency=2000000" \
     >/dev/null 2>&1

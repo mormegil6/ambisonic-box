@@ -33,9 +33,26 @@ The WASM decoder takes the channel layout from the `dOps` box (stream count, cou
 
 The player's audio test ([tests/player-audio](../../tests/player-audio/)) with its fixture built as family 2 passed as it does with 255: 123 of 127, with the same 4 known expected failures (2026-12-16).
 
+## Same packets under both families
+
+Measured 2026-12-18 with the ffmpeg 9.1 and libopus of the v1.7.1 `earshot` image: the same 8 s of 16-channel pink noise, each channel filtered differently, encoded under family 255 and family 2 at 96 kb/s per channel, gives byte-identical Opus packets and byte-identical decoded audio. The same holds for 4 channels (384k), for 9 (second order), and for the layouts the two live routes hand the encoder (`hexadecagonal` from the SRT join, `4.0` from a first-order push). Only the header differs. libopus refuses family 2 for a channel count that is no full ambisonic order: 8 channels did not open the encoder. That is why the RTMP route keeps family 255 for such counts.
+
+## The player's start-up probe
+
+`OpusProbe.js` decodes an embedded 1 s, 25-channel Opus/WebM clip at page load to find out whether the browser decodes multichannel Opus itself. A family-2 copy was made by changing only the family byte of the clip's `OpusHead` (255 to 2; the stream count, coupled count and channel table are the same under both families for 25 uncoupled channels), and both were decoded with `decodeAudioData` on 2026-12-18 (`check-probe.mjs`):
+
+| Browser | Family 255 clip | Family 2 clip | Largest sample difference |
+|---|---|---|---|
+| Chrome 159 | 25 ch | 25 ch | 0 |
+| Edge 159 | 25 ch | 25 ch | 0 |
+| Firefox 159 (Playwright) | 25 ch | 25 ch | 0 |
+| Playwright WebKit 26.4 | EncodingError | EncodingError | - |
+
+The probe's verdict does not change, and from v1.7.2 it tests the family the live stream sends.
+
 ## Limits
 
 - No iPhone yet. It runs the same WebKit, so the same answer is expected, but it is a separate device.
 - Synthetic tones, not programme material. They show the channel order and that decoding succeeds; they say nothing about quality, which the mapping family does not change.
 - Playwright's WebKit decodes neither family (it has no Opus in MP4), so it says nothing about Safari; Safari was measured directly.
-- When this ships, the player's start-up probe (`OpusProbe.js`) should test a family-2 clip, since it should test what the stream sends. Chrome and Firefox treat the two families the same, so its verdict would not change.
+- The on-demand clips are still family 255. Their packets would be the same under family 2, so moving them needs only new init segments.

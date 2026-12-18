@@ -3,8 +3,7 @@
 #
 # Encodes one segment of a source at a list of CRF values and reports the
 # resulting video bitrate + size, plus the delivery bitrate once the 16-channel
-# Opus programme (1536 kbit/s, 96 per channel, mapping_family 255, as earshot
-# encodes it) is added. This regenerates the data behind the finding that
+# Opus programme (1536 kbit/s, 96 per channel, as earshot encodes it) is added. This regenerates the data behind the finding that
 # perceived quality is capture-bound, not bitrate-bound, so the raw encodes
 # never need to be kept: run it, read the table, record the conclusion,
 # delete the out-dir.
@@ -32,7 +31,7 @@ ENC="${4:-libx264}"
 SCALE="${5:-4096:2048}"
 SECS="${6:-60}"
 SS="${7:-0}"
-OPUS_KBPS=1536                 # 16-ch Opus at 96 kbit/s per channel, mapping_family 255, as earshot encodes it
+OPUS_KBPS=1536                 # 16-ch Opus at 96 kbit/s per channel, as earshot encodes it
 
 case "$ENC" in
   libx264|libx265) PRESET="-preset medium" ;;

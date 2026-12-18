@@ -143,7 +143,7 @@ class Meter(unittest.TestCase):
                         # end of the graph and loses the [p] label
                         "-filter_complex", "[1:a]pan='hexadecagonal|%s'[p]" % pan,
                         "-map", "0:a", "-map", "[p]", "-shortest",
-                        "-c:a:0", "aac", "-c:a:1", "libopus", "-mapping_family:a:1", "255", "-b:a:1", "1536k",
+                        "-c:a:0", "aac", "-c:a:1", "libopus", "-mapping_family:a:1", "2", "-b:a:1", "1536k",
                         "-seg_duration", "2", "-dash_segment_type", "mp4", "-f", "dash", os.path.join(src, "s.mpd")],
                        check=True)
 

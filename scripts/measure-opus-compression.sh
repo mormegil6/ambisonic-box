@@ -7,8 +7,10 @@
 # measure their difference from one another, which is a different number.
 #
 # Production settings, read off services/earshot/src/nginx-transcoder/
-# direct-dash-gate.sh rather than assumed: libopus, mapping_family 255, 1536k
-# for 16 channels (96 kbit/s per channel). Only -compression_level varies.
+# direct-dash-gate.sh rather than assumed: libopus, 1536k for 16 channels
+# (96 kbit/s per channel). Only -compression_level varies. mapping_family 255
+# is what production used when the study ran; it moved to 2 in v1.7.2, which
+# leaves the encoded packets byte for byte the same (measured 2026-12-18).
 #
 # 0 is included to bracket the answer. If 5 and 10 are indistinguishable, 0
 # says whether the metric can see ANY difference at all on this material - a

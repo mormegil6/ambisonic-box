@@ -3513,9 +3513,9 @@ def stream_format():
     manifest also means an arbitrary stream pointed at this server is described
     correctly, including a different ambisonic order.
 
-    Note the ACN/SN3D ordering is a stack convention rather than something the
-    stream signals: the audio is Opus mapping family 255 (discrete channels), so
-    only the channel COUNT is carried. Order is inferred from it.
+    The order is inferred from the channel COUNT, which is all the manifest
+    carries. The Opus header itself declares ACN/SN3D for a full order (mapping
+    family 2, RFC 8486, since v1.7.2; family 255 before, and for any other count).
     """
     out = {"resolution": None, "video_bitrate": None, "audio_bitrate": None,
            "video_codec": None, "audio_codec": None, "audio_channels": None,

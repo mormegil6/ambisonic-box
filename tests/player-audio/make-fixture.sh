@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a DASH clip the player-audio tests play: 16-channel Opus (mapping
-# family 255, 96 kb/s per channel, 20 ms frames, 2 s segments, fMP4), the shape
+# family 2, 96 kb/s per channel, 20 ms frames, 2 s segments, fMP4), the shape
 # earshot sends, beside a tiny H.264 video set, because the player reads the
 # audio and video sets as a pair from the manifest.
 #
@@ -81,7 +81,7 @@ ffmpeg -hide_banner -loglevel error -nostdin \
     "${audio[@]}" \
     -map 0:v "${amap[@]}" -t "$secs" \
     -c:v libx264 -preset ultrafast -g 50 -keyint_min 50 -sc_threshold 0 -pix_fmt yuv420p \
-    -c:a libopus -b:a 1536k -mapping_family 255 -frame_duration 20 \
+    -c:a libopus -b:a 1536k -mapping_family 2 -frame_duration 20 \
     -f dash -seg_duration 2 -use_timeline "$tl" -use_template 1 -dash_segment_type mp4 \
     -init_seg_name 'init-stream$RepresentationID$.m4s' \
     -media_seg_name 'chunk-stream$RepresentationID$-$Number%05d$.m4s' \

@@ -216,8 +216,8 @@ function addLoudnessToggle() {
 addLoudnessToggle();
 
 // Ambisonic order from the manifest: the pipeline is order-flexible
-// (Earshot's transcode carries any channel count into mapping_family
-// 255 Opus), so the renderer order comes from the stream, not from a
+// (Earshot's transcode carries any channel count into Opus, mapping
+// family 2 for a full order), so the renderer order comes from the stream, not from a
 // hardcoded constant. (o+1)^2 channels -> order o; anything else
 // falls back to 3rd order, the stack's canonical configuration.
 // Fingerprint of the manifest this page verified, used to key the URL
