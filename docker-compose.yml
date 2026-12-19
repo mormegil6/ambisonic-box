@@ -353,17 +353,21 @@ services:
       retries: 3
       start_period: 10s
     # Hardening. Everything the loop writes goes to /content, so the image
-    # itself is read-only. It runs as root and keeps one capability,
-    # DAC_OVERRIDE: on a Linux host ./content belongs to the operator's own
-    # user, and root without it cannot create demo.mp4 or the VOD masters
-    # there (measured 2026-12-19 on a directory owned by uid 1000).
+    # itself is read-only. The entrypoint starts as root only to become the
+    # owner of ./content (su-exec), so the encode and the downloads run
+    # unprivileged and what they write belongs to the operator; SETUID and
+    # SETGID are the two capabilities that step needs. (Root with no
+    # capabilities cannot write into the operator's directory: measured
+    # 2026-12-19 on one owned by uid 1000.) init reaps the VOD fetch, which
+    # the entrypoint detaches; ffmpeg, as PID 1, left it a zombie.
     read_only: true
     tmpfs:
       - /tmp
     cap_drop: [ALL]
-    cap_add: [DAC_OVERRIDE]
+    cap_add: [SETUID, SETGID]
     security_opt:
       - no-new-privileges:true
+    init: true
     # x264 starts threads by the host's core count: the placeholder encode
     # peaked at 69 on 16 cores and failed to open under a limit of 64. The
     # same encode peaked at 714 MB there, and both grow with the core count,

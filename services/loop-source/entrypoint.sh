@@ -9,6 +9,24 @@
 # behaviour when the file is absent.
 set -u
 
+# Privilege drop. The container starts as root, with SETUID and SETGID as its
+# only capabilities (docker-compose.yml), just to become the owner of /content,
+# which on a Linux host is the operator's ./content. The encode, the downloads
+# and every file written then run unprivileged, and the files belong to the
+# operator. When /content belongs to root (a checkout owned by root, or Docker
+# Desktop, which shows a bind mount as root's) the loop stays root, keeping only
+# those two capabilities.
+if [ "$(id -u)" = 0 ]; then
+    owner="$(stat -c %u:%g /content)"
+    if [ "${owner%%:*}" != 0 ]; then
+        if command -v su-exec >/dev/null 2>&1; then
+            echo "[loop-source] running as $owner, the owner of ./content"
+            HOME=/tmp exec su-exec "$owner" /bin/sh "$0" "$@"
+        fi
+        echo "[loop-source] this earshot image has no su-exec (older than v1.7.2): staying root, which cannot write ./content without DAC_OVERRIDE"
+    fi
+fi
+
 DIR="$(dirname "$0")"
 DEMO_CONTENT="${DEMO_CONTENT:-1}"
 
@@ -30,7 +48,11 @@ if [ "$DEMO_CONTENT" = "1" ] && [ "${VOD_ENABLED:-0}" = "1" ]; then
     # VOD masters, pinned tag + pinned SHA-256, cache-aware, fail-soft. Runs
     # backgrounded so a 185 MB first fetch never delays the stream; it keeps
     # running after the exec below (reparented, same container).
-    sh "$DIR/fetch-demo-content.sh" &
+    # Detached through a subshell that exits at once, so the fetch is an orphan
+    # that init (compose init: true) reaps. A plain & made it a child of the
+    # ffmpeg this script execs into, which never waits, and the finished fetch
+    # stayed a zombie for the life of the container.
+    ( sh "$DIR/fetch-demo-content.sh" & )
 elif [ "$DEMO_CONTENT" = "1" ]; then
     echo "[loop-source] VOD_ENABLED=0: skipping the reference-master fetch (set VOD_ENABLED=1 to also fetch the VOD reference masters)"
 elif [ "${VOD_ENABLED:-0}" = "1" ]; then
