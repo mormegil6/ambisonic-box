@@ -357,6 +357,9 @@ YAML
     security_opt:
       - no-new-privileges:true
     init: true
+    # The guest gateway's limits in docker-compose.yml, measured there.
+    mem_limit: 512m
+    pids_limit: 128
     # The same bound as every service in docker-compose.yml (its x-logging
     # anchor cannot be referenced from this file). Without it this one
     # container fell back to Docker's own default, json-file with no limit,

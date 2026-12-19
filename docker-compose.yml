@@ -352,6 +352,24 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
+    # Hardening. Everything the loop writes goes to /content, so the image
+    # itself is read-only. It runs as root and keeps one capability,
+    # DAC_OVERRIDE: on a Linux host ./content belongs to the operator's own
+    # user, and root without it cannot create demo.mp4 or the VOD masters
+    # there (measured 2026-12-19 on a directory owned by uid 1000).
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
+    # x264 starts threads by the host's core count: the placeholder encode
+    # peaked at 69 on 16 cores and failed to open under a limit of 64. The
+    # same encode peaked at 714 MB there, and both grow with the core count,
+    # so there is no memory limit, as on earshot; the loop itself (-c copy)
+    # stays under 10 MB.
+    pids_limit: 512
     restart: unless-stopped
     logging: *bounded-logs
 
@@ -606,6 +624,13 @@ services:
     security_opt:
       - no-new-privileges:true
     init: true
+    # A 4x4 session at 50 Mbit/s, above the 42.9 the Pi 4 cannot carry,
+    # peaked at 106 MB of process memory (libsrt's receive buffer, sized by
+    # SRT_RCVBUF_MBPS, is most of it) and 27 processes and threads (measured
+    # 2026-12-19). The limits leave room for the kernel's socket buffer on top
+    # and keep a runaway session from starving the host.
+    mem_limit: 512m
+    pids_limit: 128
     depends_on:
       rtmp-ingest:
         condition: service_healthy
@@ -635,10 +660,26 @@ services:
     image: ambi-box-shaka:local
     profiles: ["tools"]
     entrypoint: packager
+    # No dash-output: that is the live directory the player serves, and an
+    # offline packager has no business writing into it. The VOD clips go to
+    # content/vod/dash through scripts/package-vod-dash.sh's own docker run.
     volumes:
-      - dash-output:/output
       - ./content:/content:ro
       - ./studies/segment-duration:/studies/segment-duration
+    # Hardening. The scripts run it with --user set to the caller, and it then
+    # needs no capability at all; DAC_OVERRIDE is for a plain run as root,
+    # which on Linux could not otherwise write into the operator's
+    # studies/segment-duration. No memory limit: packaging a 4K clip at
+    # 50 Mbit/s peaked at 500 MB with the page cache, and 8K masters are
+    # bigger. It ran 6 processes.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    cap_add: [DAC_OVERRIDE]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
     restart: "no"
 
 volumes:
