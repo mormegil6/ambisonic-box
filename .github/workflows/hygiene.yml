@@ -68,7 +68,7 @@ jobs:
         # skips without it
         run: python3 tests/loudness/test_loudness.py
 
-      - name: the guest grace timer against a stepped wall clock
+      - name: the guest grace timer against a stepped wall clock, and how a stream ended
         run: python3 tests/telemetry/test_guest_grace.py
 
       - name: telemetry alerts are latched only once delivered

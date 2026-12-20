@@ -2273,7 +2273,8 @@ def guest_publish(name, addr, projection=None):
 def guest_done(name, reason=None):
     """on_publish_done: enter the reconnect grace, or end at once if this
     session was being terminated (cap hit or operator kill). reason is the
-    RTMP route's end reason (_end_reason); the SRT direct route passes none."""
+    route's end reason (_end_reason): rtmp-ingest's done callback and the SRT
+    gateway's both carry stop or disconnect."""
     if not GUEST_ENABLED:
         return 200
     # nginx-rtmp repeats the publish name here, ,projection= field included
@@ -2439,7 +2440,7 @@ def _owner_clear():
     _owner_miss[0] = 0
 
 
-def gw_done(role, session):
+def gw_done(role, session, end=None):
     """/gw/session/done - the DIRECT path's on_publish_done. Opens the same
     address-locked reconnect grace a dropped RTMP guest gets, or ends the
     session outright if it was already terminating.
@@ -2447,7 +2448,10 @@ def gw_done(role, session):
     The session id is what makes this safe to send more than once, and is why
     the owner path's double-done timing hack is not needed here: a done for a
     session that is no longer current is simply ignored, rather than being
-    guessed at from how recently the latch was refreshed."""
+    guessed at from how recently the latch was refreshed.
+
+    end is how the caller left, stop or disconnect, in rtmp-ingest's words;
+    empty when the gateway itself ended the session."""
     if role == "owner":
         # Deliberately NOT owner_done(): that path guards against a dead
         # predecessor's late callback by IGNORING any done within 5 s of the
@@ -2469,14 +2473,16 @@ def gw_done(role, session):
             _owner_clear()
             resume = True
         if resume:
-            print(f"owner left (direct session done): {_owner_label(name)}", flush=True)
+            how = _end_reason(end)
+            print(f"owner left (direct session done): {_owner_label(name)}"
+                  + (f" ({how})" if how else ""), flush=True)
             _resume_after_guest()
         return 200, {}
     with _guest_lock:
         if not _guest["direct"] or not session or _guest["session"] != session:
             return 200, {}
         name = _guest["name"]
-    guest_done(name)
+    guest_done(name, end)
     # The gateway waits for its child to exit before sending done, so on THIS
     # path the writer is provably gone and the fence would only recycle an
     # idle listener (and could catch a legitimate next session in a race).
@@ -4609,7 +4615,8 @@ def dashboard_handler():
                     code, body = gw_beat(role, (args.get("session") or [""])[0])
                     return self._json(code, body)
                 if act == "done":
-                    code, body = gw_done(role, (args.get("session") or [""])[0])
+                    code, body = gw_done(role, (args.get("session") or [""])[0],
+                                         (args.get("end") or [None])[0])
                     return self._json(code, body)
                 if act == "reject":
                     first = lambda k: (args.get(k) or [None])[0]

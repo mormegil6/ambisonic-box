@@ -176,6 +176,14 @@ PUBLISH_BUDGET_S = 20  # a child must become an nginx publisher within this
                        # session is torn down and the caller memoized - closes
                        # both the probe-hang wedge and the die-and-reloop
 JANITOR_S     = 2      # manager-thread maintenance tick when idle
+RX_POLL_S     = 0.5    # how often the caller's received-packet count is read
+LOST_GAP_S    = 2.5    # a caller removed this long after its last packet
+                       # vanished; one removed sooner closed the connection.
+                       # libsrt lets a silent peer go after its 5 s idle
+                       # timeout and removes a closing one at once (measured
+                       # 2026-12-20 on this image: 0.1 s after a clean ffmpeg
+                       # stop, 5.1 s after a killed one; OBS Stop and quit
+                       # read as the first, Force Quit as the second)
 OWNER_MAX_S   = int(os.environ.get("SRT_OWNER_MAX_S", "86400"))
                        # owner sessions bypass the guest arbiter's cap, so the
                        # first hard limit they would meet is the mpegts PTS
@@ -438,6 +446,16 @@ def check_frame_shape(projection, width, height):
                 f"({width}x{height}), which fits projection=360-2d or "
                 f"projection=180-3d, but the sender declared {projection}")
     return None
+
+
+def removal_kind(gap_s):
+    """How a caller left, from the seconds between its last packet and its
+    removal: ("stop", reason) or ("disconnect", reason). The words are the
+    ones rtmp-ingest's done callback uses, so telemetry reads both routes
+    the same way."""
+    if gap_s >= LOST_GAP_S:
+        return "disconnect", f"caller lost (nothing received for {gap_s:.1f} s)"
+    return "stop", "caller closed the connection"
 
 
 def build_join_map():
@@ -718,7 +736,33 @@ class Gateway:
         self.events.put(("added", ip, sock_id))
 
     def on_removed(self, element, sock_id, addr):
-        self.events.put(("removed", sock_id))
+        self.events.put(("removed", sock_id, time.monotonic()))
+
+    def _rx_packets(self):
+        """Packets received from the current caller, from srtsrc's stats, or
+        None while there is no caller to read."""
+        src = self.pipeline.get_by_name("src") if self.pipeline else None
+        st = src.get_property("stats") if src else None
+        if st is None or not st.has_field("callers"):
+            return None
+        return sum(c.get_value("packets-received") for c in st.get_value("callers")
+                   if c.has_field("packets-received"))
+
+    def rx_watch_forever(self):
+        """Note when the caller's packet count last moved, so a removal can
+        tell a sender that closed the connection from one that vanished.
+        A count read here, not the time of the last sample: samples leave
+        srtsrc a whole latency after their packets arrived."""
+        while True:
+            time.sleep(RX_POLL_S)
+            try:
+                n = self._rx_packets()
+            except Exception:
+                continue
+            with self.lock:
+                s = self.session
+            if s is not None and n is not None and n != s["rx_pkts"]:
+                s["rx_pkts"], s["rx_at"] = n, time.monotonic()
 
     def on_sample(self, sink):
         sample = sink.emit("pull-sample")
@@ -766,6 +810,10 @@ class Gateway:
              "cond": threading.Condition(), "closing": False,
              "overflowed": False, "confirmed": MODE == "owner",
              "since": time.time(),
+             # last change of the caller's packet count (rx_watch_forever),
+             # and how the session ended: "stop" or "disconnect" when the
+             # caller left, None when the gateway ended it
+             "rx_pkts": None, "rx_at": time.monotonic(), "end_kind": None,
              # the sender's projection= text; _spawn_after_probe checks it and
              # sets "projection" to the value telemetry is told
              "projection_raw": projection_raw, "projection": None}
@@ -1214,7 +1262,10 @@ class Gateway:
             url = (f"{ARBITER_URL}/gw/session/done"
                    f"?session={urllib.parse.quote(s['session'])}"
                    f"&gw={urllib.parse.quote(GW_SECRET)}"
-                   f"&reason={urllib.parse.quote(str(s.get('end_reason') or ''))[:200]}")
+                   f"&reason={urllib.parse.quote(str(s.get('end_reason') or ''))[:200]}"
+                   # stop or disconnect when the caller left, empty when the
+                   # gateway ended the session
+                   f"&end={s.get('end_kind') or ''}")
         # Retried, because a lost done strands the slot: telemetry would hold
         # this session live until the 60 s beat-silence rule demoted it, with
         # the demo loop still down. Cheap insurance against a transient blip.
@@ -1411,11 +1462,14 @@ class Gateway:
             _, ip, sock_id = ev
             self.start_session(ip, sock_id)
         elif kind == "removed":
-            _, sock_id = ev
+            _, sock_id, at = ev
             if s and s["sock_id"] == sock_id:
                 # caller left; let the child flush and exit so nginx sees a
-                # clean publish_done and telemetry opens the grace window
-                self.end_session(s, drop_caller=False, reason="caller disconnected")
+                # clean publish_done and telemetry opens the grace window.
+                # Telemetry is told how: a sender that stopped ends the show,
+                # one that vanished may come back to it
+                s["end_kind"], reason = removal_kind(at - s["rx_at"])
+                self.end_session(s, drop_caller=False, reason=reason)
             elif not s:
                 with self.lock:
                     if self.pending:
@@ -1581,6 +1635,7 @@ def main():
         threading.Thread(target=gw.snapshot.poll_forever, daemon=True).start()
     threading.Thread(target=gw.manage_forever, daemon=True).start()
     gw.build_pipeline()
+    threading.Thread(target=gw.rx_watch_forever, daemon=True).start()
     if RCVBUF:
         buf = (f"receive buffer {RCVBUF[2]} packets ({RCVBUF[1]} bytes, "
                f"fc {RCVBUF[0]}) for {mbps:g} Mbit/s")

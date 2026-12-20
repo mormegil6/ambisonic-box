@@ -6,6 +6,11 @@ clock, and decides by time.time(). When the wall clock is stepped back a few
 milliseconds the timer fires with the grace not quite over. It must then end
 the grace when it IS over, not at the next collector cycle.
 
+Also how a stream ended: telemetry logs "stopped" or "connection lost" from
+rtmp-ingest's done callback and from the SRT gateway's, and the gateway's
+removal_kind() makes that call from the time between the caller's last
+packet and its removal.
+
 Run:  python3 tests/telemetry/test_guest_grace.py
 """
 import importlib.util
@@ -92,6 +97,90 @@ class EndReason(unittest.TestCase):
             tel._grace_timer_arm = real
             with tel._guest_lock:
                 tel._guest_end_locked("test over")
+
+    # The SRT gateway's done (/gw/session/done) carries the same words as
+    # end=, from services/srt-gateway/gateway.py's removal_kind.
+
+    def test_gw_done_owner_logs_it(self):
+        import contextlib, io
+        with tel._owner_lock:
+            tel._owner.update(live=True, name="owner", session="s-owner",
+                              since=time.time() - 60)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(tel.gw_done("owner", "s-owner", "stop"), (200, {}))
+        self.assertIn("owner left (direct session done):", out.getvalue())
+        self.assertIn("(stopped)", out.getvalue())
+        self.assertFalse(tel._owner["live"])
+
+    def test_gw_done_owner_without_end(self):
+        import contextlib, io
+        with tel._owner_lock:
+            tel._owner.update(live=True, name="owner", session="s-owner",
+                              since=time.time() - 60)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            tel.gw_done("owner", "s-owner")
+        self.assertNotIn("(", out.getvalue().split("done):")[1])
+
+    def test_gw_done_guest_passes_it(self):
+        import contextlib, io
+        armed = []
+        real = tel._grace_timer_arm
+        tel._grace_timer_arm = armed.append
+        try:
+            with tel._guest_lock:
+                tel._guest.update(state="live", name="kevin", addr="198.51.100.7",
+                                  start=time.time() - 60, terminating=None, kill=None,
+                                  direct=True, session="s-guest")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tel.gw_done("guest", "s-guest", "disconnect")
+            self.assertIn("(connection lost); grace", out.getvalue())
+            self.assertEqual(tel._guest["state"], "grace")
+        finally:
+            tel._grace_timer_arm = real
+            with tel._guest_lock:
+                tel._guest_end_locked("test over")
+
+
+class GatewayRemovalKind(unittest.TestCase):
+    """The SRT gateway tells a sender that closed the connection from one
+    that vanished by the time from its last packet to its removal."""
+
+    @classmethod
+    def setUpClass(cls):
+        import sys, types
+        gi = types.ModuleType("gi")
+        gi.require_version = lambda *a: None
+        repo = types.ModuleType("gi.repository")
+        for n in ("Gst", "GLib", "Gio"):
+            setattr(repo, n, types.SimpleNamespace(init=lambda *a: None))
+        saved = {k: sys.modules.get(k) for k in ("gi", "gi.repository")}
+        sys.modules.update({"gi": gi, "gi.repository": repo})
+        try:
+            s = importlib.util.spec_from_file_location(
+                "gateway", os.path.join(REPO, "services/srt-gateway/gateway.py"))
+            cls.gw = importlib.util.module_from_spec(s)
+            s.loader.exec_module(cls.gw)
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    sys.modules.pop(k, None)
+                else:
+                    sys.modules[k] = v
+
+    def test_measured_cases(self):
+        # measured 2026-12-20: 0.1 s after a clean stop, 5.1 s after a kill,
+        # read through a 0.5 s poll
+        self.assertEqual(self.gw.removal_kind(0.1)[0], "stop")
+        self.assertEqual(self.gw.removal_kind(0.6)[0], "stop")
+        self.assertEqual(self.gw.removal_kind(5.1)[0], "disconnect")
+        self.assertIn("5.1 s", self.gw.removal_kind(5.1)[1])
+
+    def test_words_are_telemetrys(self):
+        for gap in (0.1, 5.1):
+            self.assertIsNotNone(tel._end_reason(self.gw.removal_kind(gap)[0]))
 
 
 if __name__ == "__main__":
