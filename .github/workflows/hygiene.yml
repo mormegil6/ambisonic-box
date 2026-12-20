@@ -125,7 +125,7 @@ jobs:
           sys.exit(bad)
           PY
 
-      - name: the nginx guards against a publisher's own text, and the keep-alive codec the shipped flags ask for
+      - name: the nginx guards against a publisher's own text, the keep-alive codec the shipped flags ask for, and the one nginx-rtmp patch both images build
         run: |
           # Both read earshot's nginx confs and entrypoint, which live in the
           # services/earshot/src submodule; this job checks out none, so fetch
@@ -133,6 +133,7 @@ jobs:
           git submodule update --init --depth 1 services/earshot/src
           python3 tests/config/test_rtmp_callback_guards.py
           python3 tests/config/test_keepalive_codec.py
+          python3 tests/config/test_nginx_rtmp_patch.py
 
   compose:
     name: compose resolves
