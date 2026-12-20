@@ -370,7 +370,8 @@ http {
         }
 
         # on_publish_done for the owner app, forwarded best-effort the same way
-        # as @owner_authed (nginx-rtmp ignores done-callback status anyway)
+        # as @owner_authed (nginx-rtmp ignores done-callback status anyway), with
+        # how the stream ended (reason=stop or disconnect, nginx-rtmp-end-reason.patch)
         location = /owner_done {
             access_log off;
             error_log /dev/null crit;    # the name in this request line can be the key
@@ -381,7 +382,7 @@ http {
             proxy_set_header Connection close;
             resolver 127.0.0.11 valid=5s;
             set $arbiter http://telemetry:8090;
-            proxy_pass $arbiter/rtmp/owner/done?name=$arg_name;
+            proxy_pass $arbiter/rtmp/owner/done?name=$arg_name&reason=$arg_reason;
             proxy_read_timeout 3s;
             proxy_intercept_errors on;
             error_page 500 502 503 504 = @owner_authed_fallback;

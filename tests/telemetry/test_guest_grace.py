@@ -63,6 +63,37 @@ class GraceTimer(unittest.TestCase):
         self.assertAlmostEqual(self.armed[0], tel.GUEST_GRACE_S - 4, delta=0.05)
 
 
+class EndReason(unittest.TestCase):
+    """rtmp-ingest's done callbacks say how a stream ended
+    (services/rtmp-ingest/nginx-rtmp-end-reason.patch); telemetry logs it."""
+
+    def test_values(self):
+        self.assertEqual(tel._end_reason("stop"), "stopped")
+        self.assertEqual(tel._end_reason("disconnect"), "connection lost")
+        self.assertEqual(tel._end_reason(" Disconnect "), "connection lost")
+        self.assertIsNone(tel._end_reason(None))
+        self.assertIsNone(tel._end_reason("crash"))
+
+    def test_guest_done_logs_it(self):
+        import contextlib, io
+        armed = []
+        real = tel._grace_timer_arm
+        tel._grace_timer_arm = armed.append
+        try:
+            with tel._guest_lock:
+                tel._guest.update(state="live", name="kevin", addr="198.51.100.7",
+                                  start=time.time() - 60, terminating=None, kill=None)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                tel.guest_done("kevin", "disconnect")
+            self.assertIn("(connection lost); grace", out.getvalue())
+            self.assertEqual(tel._guest["state"], "grace")
+        finally:
+            tel._grace_timer_arm = real
+            with tel._guest_lock:
+                tel._guest_end_locked("test over")
+
+
 if __name__ == "__main__":
     try:
         unittest.main(verbosity=1)

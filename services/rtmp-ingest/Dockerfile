@@ -8,6 +8,9 @@
 # and the manifest said frameRate="29/1". nginx-rtmp-frame-rate.patch says where
 # the change comes from; it must stay identical to earshot's copy
 # (services/earshot/src/patches/, checked by tests/config/test_nginx_rtmp_patch.py).
+# A second patch, here only, adds reason=stop or reason=disconnect to the done
+# callbacks, so telemetry can tell a sender that stopped from one that crashed
+# or lost its network (nginx-rtmp-end-reason.patch).
 # NGINX_VERSION must be the version of Alpine's nginx package below: a dynamic
 # module only loads into the nginx release it was built against, and the
 # runtime stage stops the build if the two differ.
@@ -17,7 +20,7 @@ ARG NGINX_SHA256=ac9d2bdee6da1f98e12eedf25775048dab2ca2253a4979f54f0402eaaf41403
 ARG NGINX_RTMP_VERSION=1.2.2
 ARG NGINX_RTMP_SHA256=07f19b7bffec5e357bb8820c63e5281debd45f5a2e6d46b1636d9202c3e09d78
 RUN apk add --no-cache build-base curl linux-headers openssl-dev pcre2-dev zlib-dev
-COPY nginx-rtmp-frame-rate.patch /tmp/
+COPY nginx-rtmp-frame-rate.patch nginx-rtmp-end-reason.patch /tmp/
 RUN cd /tmp && \
   curl -fsSL --retry 5 --retry-all-errors --retry-delay 15 -o nginx.tar.gz https://nginx.org/download/nginx-${NGINX_VERSION}.tar.gz && \
   echo "${NGINX_SHA256}  nginx.tar.gz" | sha256sum -c - && \
@@ -25,6 +28,7 @@ RUN cd /tmp && \
   echo "${NGINX_RTMP_SHA256}  rtmp.tar.gz" | sha256sum -c - && \
   tar zxf nginx.tar.gz && tar zxf rtmp.tar.gz && \
   patch -d nginx-rtmp-module-${NGINX_RTMP_VERSION} -p1 < nginx-rtmp-frame-rate.patch && \
+  patch -d nginx-rtmp-module-${NGINX_RTMP_VERSION} -p1 < nginx-rtmp-end-reason.patch && \
   cd nginx-${NGINX_VERSION} && \
   ./configure --with-compat --with-threads --with-file-aio \
     --add-dynamic-module=/tmp/nginx-rtmp-module-${NGINX_RTMP_VERSION} \

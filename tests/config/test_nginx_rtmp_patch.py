@@ -16,7 +16,10 @@ Checks:
     checked out);
   - both Dockerfiles pin the same nginx and nginx-rtmp versions and hashes,
     apply the patch, and ingest no longer installs Alpine's nginx-mod-rtmp;
-  - the patch changes the field's type and every place that prints it.
+  - the patch changes the field's type and every place that prints it;
+  - ingest alone also applies nginx-rtmp-end-reason.patch, after the first,
+    which adds reason=stop or reason=disconnect to the done callbacks ahead of
+    the client's own arguments, and forwards the first reason to telemetry.
 """
 import os
 import re
@@ -65,6 +68,23 @@ class Patch(unittest.TestCase):
                          "the two copies of %s differ" % PATCH)
 
 
+class EndReason(unittest.TestCase):
+    def test_patch_content(self):
+        p = read(INGEST, "nginx-rtmp-end-reason.patch").decode()
+        self.assertIn("+    ngx_uint_t                                  disconnected;", p)
+        self.assertIn("+        ctx->disconnected = 1;", p)
+        # written right after call=, so before the publisher's own arguments
+        self.assertRegex(p, r"ngx_cpymem\(b->last, ds->cbname, cbname_len\);\n\+\n\+    /\* how the session ended")
+        self.assertIn('"&reason=disconnect"', p)
+        self.assertIn('"&reason=stop"', p)
+
+    def test_forwarded(self):
+        t = read(INGEST, "nginx.conf.template").decode()
+        self.assertIn("/rtmp/owner/done?name=$arg_name&reason=$arg_reason;", t)
+        # the guest callbacks go through whole ($request_uri)
+        self.assertIn("proxy_pass $arbiter/rtmp$request_uri;", read(INGEST, "guest-http.conf").decode())
+
+
 class Dockerfiles(unittest.TestCase):
     def test_ingest(self):
         d = read(INGEST, "Dockerfile").decode()
@@ -72,6 +92,10 @@ class Dockerfiles(unittest.TestCase):
         self.assertRegex(d, r"apk add --no-cache nginx gettext")
         self.assertIn("COPY nginx-rtmp-frame-rate.patch", d)
         self.assertRegex(d, r"patch -d nginx-rtmp-module-\$\{NGINX_RTMP_VERSION\} -p1 < nginx-rtmp-frame-rate.patch")
+        self.assertIn("COPY nginx-rtmp-frame-rate.patch nginx-rtmp-end-reason.patch", d)
+        fr = d.index("< nginx-rtmp-frame-rate.patch")
+        er = d.index("< nginx-rtmp-end-reason.patch")
+        self.assertLess(fr, er, "the end-reason patch is made against the frame-rate-patched source")
         self.assertIn("--with-compat", d)
         for name, values in pins(read(INGEST, "Dockerfile")).items():
             # the version is declared in both stages; it must be one value

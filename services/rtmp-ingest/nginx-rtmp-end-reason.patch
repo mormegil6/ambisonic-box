@@ -1,0 +1,73 @@
+nginx-rtmp-module v1.2.2: say how a stream ended in its done callbacks
+
+A publisher that stops on purpose sends deleteStream (or closeStream) before
+it closes the connection (ffmpeg does). One that crashes, loses its
+network or is dropped by drop_idle_publisher sends nothing, and nginx-rtmp
+closes the stream from its disconnect handler instead. Both paths end in the
+same close_stream, so on_publish_done, on_play_done and on_done looked the
+same either way: measured 2026-12-20, a clean ffmpeg stop and a killed ffmpeg
+gave identical callbacks, while the info-level log showed deleteStream before
+publish_done for the one and disconnect for the other.
+
+This patch marks the session in the notify module's disconnect hook, which
+runs before the disconnect handler closes any stream still open, and adds
+reason=disconnect to the done callbacks of such a stream, reason=stop
+otherwise. The value is written before the client's own arguments, so a
+reader that takes the first value of 'reason' gets this one, whatever the
+stream key carries.
+
+Applied in rtmp-ingest only, after nginx-rtmp-frame-rate.patch; earshot's
+callbacks do not need it.
+
+--- a/ngx_rtmp_notify_module.c	2026-12-20 10:11:21
++++ b/ngx_rtmp_notify_module.c	2026-12-20 12:47:51
+@@ -88,6 +88,9 @@
+     u_char                                      args[NGX_RTMP_MAX_ARGS];
+     ngx_event_t                                 update_evt;
+     time_t                                      start;
++    /* set when the session ends without the client's own deleteStream or
++     * closeStream: a crash, a lost network, an idle drop */
++    ngx_uint_t                                  disconnected;
+ } ngx_rtmp_notify_ctx_t;
+ 
+ 
+@@ -642,6 +645,7 @@
+ 
+     b = ngx_create_temp_buf(pool,
+                             sizeof("&call=") + cbname_len +
++                            sizeof("&reason=disconnect") +
+                             sizeof("&name=") + name_len * 3 +
+                             1 + args_len);
+     if (b == NULL) {
+@@ -653,6 +657,16 @@
+ 
+     b->last = ngx_cpymem(b->last, (u_char*) "&call=", sizeof("&call=") - 1);
+     b->last = ngx_cpymem(b->last, ds->cbname, cbname_len);
++
++    /* how the session ended, written before the client's own arguments so
++     * that a reader taking the first value gets this one */
++    if (ctx && ctx->disconnected) {
++        b->last = ngx_cpymem(b->last, (u_char *) "&reason=disconnect",
++                             sizeof("&reason=disconnect") - 1);
++    } else {
++        b->last = ngx_cpymem(b->last, (u_char *) "&reason=stop",
++                             sizeof("&reason=stop") - 1);
++    }
+ 
+     if (name_len) {
+         b->last = ngx_cpymem(b->last, (u_char*) "&name=", sizeof("&name=") - 1);
+@@ -1326,6 +1340,14 @@
+     ngx_rtmp_notify_srv_conf_t     *nscf;
+     ngx_rtmp_netcall_init_t         ci;
+     ngx_url_t                      *url;
++    ngx_rtmp_notify_ctx_t          *ctx;
++
++    /* the connection is going; a stream still open now was not closed by
++     * the client, so its done callbacks below say reason=disconnect */
++    ctx = ngx_rtmp_get_module_ctx(s, ngx_rtmp_notify_module);
++    if (ctx) {
++        ctx->disconnected = 1;
++    }
+ 
+     if (s->auto_pushed || s->relay) {
+         goto next;

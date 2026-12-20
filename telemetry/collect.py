@@ -2270,9 +2270,10 @@ def guest_publish(name, addr, projection=None):
     return 201
 
 
-def guest_done(name):
+def guest_done(name, reason=None):
     """on_publish_done: enter the reconnect grace, or end at once if this
-    session was being terminated (cap hit or operator kill)."""
+    session was being terminated (cap hit or operator kill). reason is the
+    RTMP route's end reason (_end_reason); the SRT direct route passes none."""
     if not GUEST_ENABLED:
         return 200
     # nginx-rtmp repeats the publish name here, ,projection= field included
@@ -2293,7 +2294,9 @@ def guest_done(name):
             _guest.update(state="grace", grace_started=time.time())
             _guest_save()
             _grace_timer_arm(GUEST_GRACE_S)
-            print(f"guest disconnected: {mask_name(name)}; grace {GUEST_GRACE_S}s", flush=True)
+            how = _end_reason(reason)
+            print(f"guest disconnected: {mask_name(name)}" + (f" ({how})" if how else "")
+                  + f"; grace {GUEST_GRACE_S}s", flush=True)
     if ended:
         _resume_after_guest()
     else:
@@ -2970,7 +2973,18 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     return True
 
 
-def owner_done(name_arg):
+# How an RTMP session ended, from rtmp-ingest's nginx-rtmp-end-reason.patch:
+# 'stop' when the sender sent deleteStream or closeStream first, 'disconnect'
+# when the connection went without one (crash, lost network, idle drop).
+# Anything else, or nothing (an older ingest), reads as unknown.
+END_REASONS = {"stop": "stopped", "disconnect": "connection lost"}
+
+
+def _end_reason(raw):
+    return END_REASONS.get((raw or "").strip().lower())
+
+
+def owner_done(name_arg, reason=None):
     """/rtmp/owner/done: a /owner publisher left. The demo loop's own
     unpublish needs nothing here (telemetry drives the loop itself); the
     LATCHED owner leaving clears the latch and hands the slot back through
@@ -3013,7 +3027,8 @@ def owner_done(name_arg):
         _owner_clear()
         resume = True
     if resume:
-        print(f"owner left: {_owner_label(name_arg)}", flush=True)
+        how = _end_reason(reason)
+        print(f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True)
         _resume_after_guest()
 
 
@@ -4534,7 +4549,7 @@ def dashboard_handler():
                     return self._json(guest_publish(
                         name, addr, (args.get("projection") or [None])[0]), {})
                 if act == "done":
-                    return self._json(guest_done(name), {})
+                    return self._json(guest_done(name, (args.get("reason") or [None])[0]), {})
                 if act == "update":
                     # on_update fires for PLAYERS too (call=update_play); only
                     # a publisher's ping may drive session liveness, or a mere
@@ -4618,7 +4633,7 @@ def dashboard_handler():
                 return self._json(403 if latched is None else 200, {})
             if p == "/rtmp/owner/done":
                 args = urllib.parse.parse_qs(q)
-                owner_done((args.get("name") or [None])[0])
+                owner_done((args.get("name") or [None])[0], (args.get("reason") or [None])[0])
                 return self._json(200, {})
             return super().do_GET()
 
