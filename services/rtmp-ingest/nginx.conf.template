@@ -61,6 +61,14 @@ rtmp {
             # owner's departure clears the owner-live latch and hands the
             # slot back to the demo loop's normal on-demand rule
             on_publish_done http://127.0.0.1:8080/owner_done;
+            # Drop a publisher that has sent nothing for 10 s, as the guest
+            # application does. Without it a sender whose network vanished
+            # (no TCP close) stays listed: nginx-rtmp's keepalive ping counts
+            # its own successful send as a sign of life, so the owner latch
+            # held and the demo loop stayed down for over 17 minutes
+            # (measured 2026-12-20; with this line the owner left after 9.9 s,
+            # and an 8 s stall that resumes carries on).
+            drop_idle_publisher 10s;
             # relay the authenticated stream to the transcoder (internal network
             # only). nginx-rtmp cannot add arguments to the name it pushes, so
             # the token earshot checks travels as the connection's tcUrl.

@@ -125,15 +125,16 @@ jobs:
           sys.exit(bad)
           PY
 
-      - name: the nginx guards against a publisher's own text, the keep-alive codec the shipped flags ask for, and the one nginx-rtmp patch both images build
+      - name: the nginx guards against a publisher's own text, the keep-alive codec the shipped flags ask for, the one nginx-rtmp patch both images build, and rtmp-ingest's idle-publisher drop
         run: |
-          # Both read earshot's nginx confs and entrypoint, which live in the
+          # Three read earshot's nginx confs and entrypoint, which live in the
           # services/earshot/src submodule; this job checks out none, so fetch
           # that one alone. Without it the earshot halves would skip.
           git submodule update --init --depth 1 services/earshot/src
           python3 tests/config/test_rtmp_callback_guards.py
           python3 tests/config/test_keepalive_codec.py
           python3 tests/config/test_nginx_rtmp_patch.py
+          python3 tests/config/test_idle_publisher.py
 
   compose:
     name: compose resolves

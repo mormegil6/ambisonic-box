@@ -1,11 +1,12 @@
 # Config: guards that live in nginx, in FFMPEG_FLAGS and in the nginx-rtmp build
 
-Three settings protect the stack only as long as nobody edits them away, and none of them shows up in a run that goes well. These tests read the files and fail when a guard is gone. They need no containers.
+Four settings protect the stack only as long as nobody edits them away, and none of them shows up in a run that goes well. These tests read the files and fail when a guard is gone. They need no containers.
 
 ```bash
 python3 tests/config/test_rtmp_callback_guards.py
 python3 tests/config/test_keepalive_codec.py
 python3 tests/config/test_nginx_rtmp_patch.py
+python3 tests/config/test_idle_publisher.py
 ```
 
 `test_rtmp_callback_guards.py` holds the two fixes for a publisher's own text reaching nginx-rtmp (measured 2026-12-07, fixed in v1.4.0). It checks that:
@@ -19,4 +20,6 @@ python3 tests/config/test_nginx_rtmp_patch.py
 
 `test_nginx_rtmp_patch.py` covers the frame rate. nginx-rtmp v1.2.2 stores a stream's frame rate as an integer and rebuilds the metadata it hands on from it, so 29.97 fps reached the transcoder as 29 and the manifest said `frameRate="29/1"`. Both rtmp-ingest and earshot therefore build the module from the same pinned source with `nginx-rtmp-frame-rate.patch`. The relay and the transcoder each rebuild the metadata, so the patch has to be in both. The test checks that the two copies of the patch are identical, that both Dockerfiles pin the same nginx and nginx-rtmp sources and apply the patch, and that ingest no longer installs Alpine's `nginx-mod-rtmp`.
 
-The earshot parts read the `services/earshot/src` submodule and are skipped when it is not checked out. The lint job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) checks the submodule out and runs all three.
+`test_idle_publisher.py` checks that both publishing applications on rtmp-ingest, owner and guest, carry `drop_idle_publisher` (10 s). nginx-rtmp v1.2.2's keepalive ping counts its own successful send as a sign of life, so a sender whose network vanished without closing the connection was never dropped: measured 2026-12-20, the owner stayed on air for over 17 minutes, holding the owner slot and keeping the demo loop down. With the line the session ends 10 s after the last data, and a sender that stalls for 8 s and resumes carries on.
+
+The earshot parts read the `services/earshot/src` submodule and are skipped when it is not checked out. The lint job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) checks the submodule out and runs all four.
