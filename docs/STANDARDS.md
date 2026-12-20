@@ -40,7 +40,7 @@ The standards that decide what the stream and the player are. Each entry says wh
 [`scripts/check-standards.sh`](../scripts/check-standards.sh) checks a stream's files, by default the live `./output`, against these standards. It always validates each manifest against MPEG's published schema for ISO/IEC 23009-1 and checks `maxSegmentDuration` against the longest segment listed (clause 5.3.9.6.1). If they are installed, it also runs:
 - [GPAC](https://gpac.io)'s MP4Box, which parses each track and derives its RFC 6381 codecs string from the sample entry, for comparison with the manifest's.
 - [Compliance Warden](https://github.com/gpac/ComplianceWarden), for the ISO BMFF rules of ISO/IEC 14496-12.
-- The [DASH-IF Conformance](https://github.com/Dash-Industry-Forum/DASH-IF-Conformance) validator, built locally as a Docker image.
+- The [DASH-IF Conformance](https://github.com/Dash-Industry-Forum/DASH-IF-Conformance) validator, built locally as a Docker image, with its Global, IOP MPD and IOP Segments checks. Its CMAF check stops on the Opus track until [pull request 778](https://github.com/Dash-Industry-Forum/DASH-IF-Conformance/pull/778) is merged. Its CTA WAVE checks are not run: with the fix in [pull request 784](https://github.com/Dash-Industry-Forum/DASH-IF-Conformance/pull/784) they refuse the Opus programme and the 4096x2048 H.264 picture, and the stream does not aim at CTA WAVE.
 
 Results go to `scratch/check-standards/`, one row per check, and the script exits 1 when a check fails.
 
