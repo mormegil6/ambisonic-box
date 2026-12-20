@@ -20,7 +20,7 @@ The data-flow diagram embedded in the top-level [`README.md`](../../README.md#ar
 
 Whichever route a stream uses, it arrives as AAC audio and H.264 video; H.265 is accepted too on the SRT routes while they take the direct path to `earshot` (the default), and refused by a gateway that falls back to the RTMP republish (`SRT_DIRECT=0` for the owner, `GUEST_SRT_DIRECT=0` for guests), because FLV has no HEVC stream type. From `earshot` onward the programme audio is Opus and is never downmixed.
 
-Beside it the manifest carries one more audio set, a silent stereo keep-alive at 8 kb/s - not a downmix of anything, and not what the player renders. It is there because WebKit suspends a backgrounded video element that has no decodable audio track, and Safari drops the 16-channel Opus set as undecodable. The measurements behind it are in [Keeping the audio alive when the window is not visible](../IOS-SAFARI.md#keeping-the-audio-alive-when-the-window-is-not-visible).
+Beside it the manifest carries one more audio set, a silent stereo keep-alive at 8 kb/s - not a downmix of anything, and not what the player renders. It is there because WebKit suspends a backgrounded video element that has no decodable audio track, and on Safari the player keeps the 16-channel Opus set off the element, because Safari cannot decode it. The measurements behind it are in [Keeping the audio alive when the window is not visible](../IOS-SAFARI.md#keeping-the-audio-alive-when-the-window-is-not-visible).
 
 ## What the diagram simplifies
 
