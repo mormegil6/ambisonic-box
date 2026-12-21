@@ -826,7 +826,7 @@ def source_start():
         # player's start button), and starting the loop beside a live owner
         # would be the two-writers hole all over again
         with _owner_lock:
-            owner_busy = _owner["live"]
+            owner_busy = _owner["live"] or _owner_waiting_locked()
         if owner_busy:
             return {"ok": False, "state": "owner_active",
                     "error": "an owner broadcast holds the stream"}
@@ -919,7 +919,18 @@ def live_probe():
     projection, projection_notice = projection_public()
     with _owner_lock:
         owner_live = bool(_owner["live"])
+        owner_back_s = (_owner_wait["until"] - now) if _owner_waiting_locked() else None
+    with _guest_lock:
+        guest_back_s = (GUEST_GRACE_S - (now - _guest["grace_started"])
+                        if _guest["state"] == "grace" and _guest["grace_started"]
+                        and _guest_grace_lost[0] else None)
+    back_s = owner_back_s if owner_back_s is not None else guest_back_s
     return {"live": live,
+            # The sender's connection was lost and the show stays open for it
+            # to come back (the owner's reconnect window, a guest's grace):
+            # seconds left, or null. The page shows a reconnecting slate
+            # meanwhile; when the time runs out the show ends.
+            "reconnect_s": None if back_s is None else max(0, int(back_s)),
             # An external owner holds the stream (the owner latch; the demo
             # loop never sets it). Reported apart from endpoint.state, which
             # says 'owner' only when the guest endpoint is enabled and is
@@ -1904,7 +1915,7 @@ def guest_public():
     # section), so acquiring _owner_lock here on its own is safe.
     if st["state"] == "free":
         with _owner_lock:
-            owner_live = _owner["live"]
+            owner_live = _owner["live"] or _owner_waiting_locked()
         if owner_live:
             out["state"] = "owner"
             out.pop("cooldown_s", None)
@@ -2067,6 +2078,79 @@ def _show_end_async(why):
     threading.Thread(target=_show_end, kwargs={"why": why}, daemon=True).start()
 
 
+# THE OWNER'S RECONNECT WINDOW. An owner whose connection was lost (not one
+# that stopped on purpose) gets OWNER_RECONNECT_S to come back before the show
+# ends: until then the demo loop stays off and guests stay out, as while the
+# owner was on air, and a publish under the same stream name (the part before
+# the comma) continues the same show as its next Period. A guest's reconnect
+# grace (GUEST_GRACE_S) is the same thing for guests. When the window runs
+# out, the show ends (_show_end) and the slot goes back to the loop's usual
+# rule. 0 turns the window off: the loop then follows at once, as before.
+# The default is 300 s under earshot's GPAC packager (PACKAGER=gpac, which
+# compose passes here too), where a show survives its sender's reconnect as
+# one manifest, and 0 under ffmpeg's, where every encoder run starts the
+# manifest afresh anyway. In memory only: a telemetry restart forgets an open
+# window.
+OWNER_RECONNECT_S = int(os.environ.get("OWNER_RECONNECT_S")
+                        or ("300" if os.environ.get("PACKAGER") == "gpac" else "0"))
+_owner_wait = {"name": None, "until": None, "timer": None}   # under _owner_lock
+# Whether the guest grace now running followed a lost connection (True) or a
+# stop on purpose (False); read only while the guest slot is in grace.
+_guest_grace_lost = [True]
+
+
+def _owner_waiting_locked():
+    """Is an owner's reconnect window open? The caller holds _owner_lock."""
+    return _owner_wait["until"] is not None and time.time() < _owner_wait["until"]
+
+
+def _owner_wait_close_locked():
+    if _owner_wait["timer"]:
+        _owner_wait["timer"].cancel()
+    _owner_wait.update(name=None, until=None, timer=None)
+
+
+def _owner_wait_open_locked(name):
+    """Open the window for an owner whose connection was lost. The caller holds
+    _owner_lock and has just cleared the latch."""
+    _owner_wait_close_locked()
+    until = time.time() + OWNER_RECONNECT_S
+    t = threading.Timer(OWNER_RECONNECT_S, _owner_wait_expire, args=(until,))
+    t.daemon = True
+    _owner_wait.update(name=_split_pub_name(name)[0] or name, until=until, timer=t)
+    t.start()
+
+
+def _owner_left(name, how):
+    """After an owner's latch was cleared: a stop ends the show and hands the
+    slot back now; a lost connection (or one whose end nobody reported) opens
+    the reconnect window instead."""
+    if how == "stopped" or OWNER_RECONNECT_S <= 0:
+        if how == "stopped":
+            _show_end_async("owner stopped")
+        _resume_after_guest()
+        return
+    with _owner_lock:
+        if _owner["live"]:
+            return                  # back already
+        _owner_wait_open_locked(name)
+    print(f"owner {_owner_label(name)}: connection lost; waiting up to "
+          f"{OWNER_RECONNECT_S}s for it to come back", flush=True)
+    _refresh_pub_endpoint()
+
+
+def _owner_wait_expire(until):
+    with _owner_lock:
+        if _owner_wait["until"] != until or _owner["live"]:
+            return
+        name = _owner_wait["name"]
+        _owner_wait_close_locked()
+    print(f"owner {_owner_label(name)} did not come back within "
+          f"{OWNER_RECONNECT_S}s; the show ends", flush=True)
+    _show_end_async("owner did not come back")
+    _resume_after_guest()
+
+
 def _resume_after_guest():
     """Hand control back to the loop's NORMAL on-demand rule, evaluated now:
     with idling disabled the loop simply runs; with idling enabled it returns
@@ -2085,7 +2169,7 @@ def _resume_after_guest():
     # nests _guest_lock -> _owner_lock, so calling it under _owner_lock here
     # would be the AB-BA deadlock the round-3 review caught
     with _owner_lock:
-        owner_live = _owner["live"]
+        owner_live = _owner["live"] or _owner_waiting_locked()
     if owner_live:
         _resume_flag[0] = False
         _refresh_pub_endpoint()         # the guest's end must not sit unshown
@@ -2163,6 +2247,7 @@ def guest_tick():
                 _guest.update(state="grace", grace_started=now)
                 _guest_save()
                 _grace_timer_arm(GUEST_GRACE_S)
+                _guest_grace_lost[0] = True
                 print("guest updates stopped; entering grace", flush=True)
         elif _guest["state"] == "handover":
             # a handover is seconds long; a slot stuck here means both the
@@ -2171,7 +2256,12 @@ def guest_tick():
                 _guest.update(state="grace", grace_started=now)
                 _guest_save()
                 _grace_timer_arm(GUEST_GRACE_S)
+                _guest_grace_lost[0] = True
                 print("stale handover; entering grace", flush=True)
+    if ended == GRACE_END_REASON and _guest_grace_lost[0]:
+        # the guest did not come back: its show ends before the slot moves on
+        # (one that stopped on purpose ended its show at the stop)
+        _show_end_async("guest did not come back")
     if ended or _resume_flag[0]:
         _resume_after_guest()
 
@@ -2262,8 +2352,9 @@ def guest_publish(name, addr, projection=None):
     # just at takeover (without this, a guest arriving two minutes into an
     # owner broadcast would claim the slot and race the owner at earshot)
     with _owner_lock:
-        if _owner["live"]:
-            print(f"guest publish rejected (owner live): {mask_name(name)} from {anon_ip(addr)}",
+        if _owner["live"] or _owner_waiting_locked():
+            print(f"guest publish rejected (owner "
+                  f"{'live' if _owner['live'] else 'reconnecting'}): {mask_name(name)} from {anon_ip(addr)}",
                   flush=True)
             return 403
     name = _guest_sanitize(name)
@@ -2433,6 +2524,13 @@ def guest_done(name, reason=None):
             how = _end_reason(reason)
             print(f"guest disconnected: {mask_name(name)}" + (f" ({how})" if how else "")
                   + f"; grace {GUEST_GRACE_S}s", flush=True)
+            # A guest that stopped on purpose ends its show now (it keeps the
+            # grace: a quick restart is a new show in the same session); a
+            # lost one keeps its show open for the grace, which is the
+            # page's "reconnecting" time (live_probe).
+            _guest_grace_lost[0] = how != "stopped"
+            if how == "stopped":
+                _show_end_async("guest stopped")
     if ended:
         _resume_after_guest()
     else:
@@ -2611,9 +2709,7 @@ def gw_done(role, session, end=None):
             how = _end_reason(end)
             print(f"owner left (direct session done): {_owner_label(name)}"
                   + (f" ({how})" if how else ""), flush=True)
-            if how == "stopped":
-                _show_end_async("owner stopped")
-            _resume_after_guest()
+            _owner_left(name, how)
         return 200, {}
     with _guest_lock:
         if not _guest["direct"] or not session or _guest["session"] != session:
@@ -3088,10 +3184,19 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     if ended:
         _refresh_pub_endpoint()     # no resume: the owner holds the slot now
     print(f"owner publishing: {_owner_label(name_arg)}; guests locked out", flush=True)
-    # A new owner session is a new show. Requested here, synchronously,
-    # because this callback is what admits the publish: the owner's run
-    # cannot reach earshot before the request is there.
-    _show_end(mark=True, why="owner takes over")
+    # A new owner session is a new show, except the same owner back inside
+    # its reconnect window, which continues the show it lost. Requested here,
+    # synchronously, because this callback is what admits the publish: the
+    # owner's run cannot reach earshot before the request is there.
+    with _owner_lock:
+        back = _owner_waiting_locked() \
+            and _owner_wait["name"] == (_split_pub_name(name_arg)[0] or name_arg)
+        _owner_wait_close_locked()
+    if back:
+        print(f"owner {_owner_label(name_arg)} is back within the reconnect "
+              f"window; the show goes on", flush=True)
+    else:
+        _show_end(mark=True, why="owner takes over")
     # the loop stop probes docker and serializes on _start_lock (possibly
     # behind a source_start's `docker start`, up to ~30 s), far over this
     # callback's 3 s nginx budget - and the owner's publish is deliberately
@@ -3176,9 +3281,7 @@ def owner_done(name_arg, reason=None):
     if resume:
         how = _end_reason(reason)
         print(f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True)
-        if how == "stopped":
-            _show_end_async("owner stopped")
-        _resume_after_guest()
+        _owner_left(name_arg, how)
 
 
 def _owner_relatch_check():
@@ -3261,7 +3364,7 @@ def owner_tick():
         _owner_clear()
     print("owner latch cleared by backstop (no owner-app publisher at ingest)",
           flush=True)
-    _resume_after_guest()
+    _owner_left(oname, None)
 
 
 # --- ban store ---------------------------------------------------------

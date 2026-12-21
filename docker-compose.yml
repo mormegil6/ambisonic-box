@@ -74,6 +74,11 @@ services:
       # are not written yet; 0 gives ffmpeg's own value, the segment duration.
       # Earshot's entrypoint validates it.
       - DASH_SPD=${DASH_SPD:-30}
+      # Who writes the live manifest: ffmpeg (a new manifest for every encoder
+      # run) or gpac (one manifest per show, a Period per encoder run, ended
+      # when the sender stops; under trial, needs -dash_segment_type mp4).
+      # Telemetry reads the same setting.
+      - PACKAGER=${PACKAGER:-ffmpeg}
       # Measures the live programme's loudness (W, BS.1770) into
       # loudness.json beside the manifest, for the player's loudness
       # normalisation (docs/LOUDNESS.md). 0 turns it off.
@@ -482,6 +487,10 @@ services:
       # container. Must stay in step with loop-source's DASH_NAME below.
       - DASH_NAME=${DASH_NAME:-hoast_demo}
       - GUEST_GRACE_S=${GUEST_GRACE_S:-120}
+      # how long an owner whose connection was lost may take to come back
+      # before its show ends; empty: 300 under PACKAGER=gpac, 0 otherwise
+      - OWNER_RECONNECT_S=${OWNER_RECONNECT_S:-}
+      - PACKAGER=${PACKAGER:-ffmpeg}
       - GUEST_MAX_S=${GUEST_MAX_S:-10800}
       # after a cap/kill-forced end, refuse guest publishes this long, so an
       # auto-reconnecting encoder cannot re-claim the slot instantly

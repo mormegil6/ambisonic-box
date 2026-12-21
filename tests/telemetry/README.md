@@ -10,6 +10,7 @@ python3 tests/telemetry/test_end_codes.py
 python3 tests/telemetry/test_guest_grace.py
 python3 tests/telemetry/test_health_and_state_writes.py
 python3 tests/telemetry/test_own_project.py
+python3 tests/telemetry/test_owner_reconnect.py
 python3 tests/telemetry/test_owner_session.py
 python3 tests/telemetry/test_retention.py
 python3 tests/telemetry/test_viewers_waiting.py
@@ -25,6 +26,7 @@ python3 tests/telemetry/test_start_in_flight.py
 | `test_guest_grace.py` | The guest grace period ends on time even when the wall clock has been stepped back a little. How a stream ended, stopped or connection lost, is logged for the owner and the guest on both routes: rtmp-ingest's done callback and the SRT gateway's, which tells the two apart by the time from the caller's last packet to its removal. |
 | `test_health_and_state_writes.py` | A service still inside its health-check start period is not reported down. A restart does not fire alerts on counts saved before it. No write to the alert state or the guest logs is lost when two threads write at once. |
 | `test_own_project.py` | telemetry finds the compose project it belongs to from its own container's labels, so a stack started under another project name (`docker compose -p`) still controls its loop source. `COMPOSE_PROJECT_NAME` is used only when Docker cannot say. |
+| `test_owner_reconnect.py` | A sender that stops on purpose ends its show at once; one whose connection was lost keeps it open: the owner for `OWNER_RECONNECT_S`, with the demo loop off and guests refused meanwhile, a guest for its grace. The owner back under the same stream name continues the show, another owner starts a new one, and a window that runs out ends it. `/api/live` reports the time left as `reconnect_s`. |
 | `test_owner_session.py` | A late beat or end message from a direct SRT owner session whose latch has already ended neither keeps alive nor ends the owner who latched next. |
 | `test_retention.py` | Past `GUEST_RETENTION_DAYS` the guest logs keep only the network part of an address and a masked stream name, as the privacy notice promises. The Telegram messages it checks, which leave the box, carry only the masked forms. |
 | `test_viewers_waiting.py` | A page still open after a guest's stream ended counts as waiting for the demo loop to come back: its `/api/live` polls count, as manifest polls did already, so the loop resumes at the end of the guest's grace. They count as nothing else; the audience figures stay the pages that fetched the stream. A failed poll or another `/api/` call does not count. |

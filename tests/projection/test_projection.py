@@ -84,6 +84,7 @@ def reset():
         tel._owner.update(live=False, name=None, since=None, session=None,
                           projection=None, via_ingest=False)
         tel._owner_seen.clear()
+        tel._owner_wait_close_locked()      # an owner's reconnect window
     with tel._guest_lock:
         tel._guest.update(state="free", name=None, addr=None, start=None,
                           kill=False, terminating=None, cooldown_until=None,
