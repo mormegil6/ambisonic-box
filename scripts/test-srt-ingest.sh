@@ -300,14 +300,18 @@ while :; do
     # its first iteration (CI, 2026-08-10). Either way the tone check runs
     # against the wrong stream and reports a fault for a good SRT session; the
     # giveaway in the log is "segments after 0s".
-    INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' -newer "$SEGMARK" 2>/dev/null | head -1)
+    # Under PACKAGER=gpac each encoder run prefixes its files (run0003-init-stream1.mp4,
+    # run0003-chunk-stream1-00007.m4s): the newest init segment names the run, and
+    # only that run's chunks count.
+    INIT=$(find output -maxdepth 1 -name '*init-stream1.*' ! -name '*.tmp' -newer "$SEGMARK" -exec ls -t {} + 2>/dev/null | head -1)
+    RUN=$(basename "${INIT:-none}" | sed 's/init-stream1\..*//')
     FRESH=0
-    [ -n "$INIT" ] && FRESH=$(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$INIT" 2>/dev/null | wc -l | tr -d ' ')
+    [ -n "$INIT" ] && FRESH=$(find output -maxdepth 1 -name "${RUN}chunk-stream1-*" ! -name '*.tmp' -newer "$INIT" 2>/dev/null | wc -l | tr -d ' ')
     if [ "$FRESH" -ge 2 ]; then
         # The second newest by time, not by name: the session numbers its
         # chunks from 1 again, so a name sort would put the demo's higher
         # numbers last. The newest may still be in the writing.
-        CHUNK=$(ls -t $(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$INIT") | sed -n 2p)
+        CHUNK=$(ls -t $(find output -maxdepth 1 -name "${RUN}chunk-stream1-*" ! -name '*.tmp' -newer "$INIT") | sed -n 2p)
         break
     fi
     if [ $(( $(date +%s) - t0 )) -ge "$SEGDEADLINE" ]; then

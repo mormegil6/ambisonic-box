@@ -148,6 +148,15 @@ class Meter(unittest.TestCase):
                        check=True)
 
     def test_meter(self):
+        # ffmpeg's names: one init segment, rewritten for every session
+        self.meter_sessions(lambda k: ("init-stream1.m4s", "chunk-stream1-%05d.m4s"))
+
+    def test_meter_gpac_names(self):
+        # PACKAGER=gpac: every encoder run prefixes its files and its init segment
+        # is .mp4; the earlier run's files stay on disk when the next run starts
+        self.meter_sessions(lambda k: ("run%04d-init-stream1.mp4" % k, "run%04d-chunk-stream1-%%05d.m4s" % k))
+
+    def meter_sessions(self, names):
         if subprocess.run(["ffmpeg", "-hide_banner", "-h", "encoder=libopus"], capture_output=True).returncode:
             self.skipTest("ffmpeg without libopus")
         tmp = tempfile.mkdtemp(prefix="loud-meter-")
@@ -159,12 +168,12 @@ class Meter(unittest.TestCase):
             env = dict(os.environ, LOUDNESS_DIR=dash, LOUDNESS_LOG=os.path.join(tmp, "log"))
             meter = subprocess.Popen(["sh", METER], env=env, start_new_session=True)
             try:
-                def play(src):
-                    shutil.copy(os.path.join(src, "init-stream1.m4s"), dash)
+                def play(src, k):
+                    init, chunk = names(k)
+                    shutil.copy(os.path.join(src, "init-stream1.m4s"), os.path.join(dash, init))
                     n = len([f for f in os.listdir(src) if f.startswith("chunk-stream1-")])
                     for i in range(1, n + 1):
-                        name = "chunk-stream1-%05d.m4s" % i
-                        shutil.copy(os.path.join(src, name), dash)
+                        shutil.copy(os.path.join(src, "chunk-stream1-%05d.m4s" % i), os.path.join(dash, chunk % i))
                         time.sleep(0.2)
                     return n
 
@@ -189,12 +198,12 @@ class Meter(unittest.TestCase):
                             out.write(open(os.path.join(src, name), "rb").read())
                     return ffmpeg_I(cat)
 
-                n = play(a)
+                n = play(a, 1)
                 d = wait_for(2 * (n - 1) - 1)
                 self.assertAlmostEqual(d["w_lufs"], reference(a, n), delta=0.3)
                 first = d["session_start"]
                 time.sleep(1.1)     # the next session's init must carry a later time
-                n = play(b)
+                n = play(b, 2)
                 d = wait_for(2 * (n - 1) - 1, after=first)
                 self.assertAlmostEqual(d["w_lufs"], reference(b, n), delta=0.3)
                 self.assertLess(d["measured_s"], 2 * n)   # it started again

@@ -170,11 +170,15 @@ touch "$WORK/push-start"
 sleep 2
 # Glob the extension: the container follows the video codec (.m4s under the
 # committed -c:v copy + -dash_segment_type mp4 default, .webm under VP9).
-INIT=$(find output -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' -newer "$WORK/push-start" | head -1)
 # Only chunks written since the push began. Sorting every chunk by name picked
 # a leftover of the demo loop (chunk 247 against our 1 to 7) and failed a
 # stream that was in order (2026-12-11).
-CHUNK=$(find output -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$WORK/push-start" | sort | tail -2 | head -1)
+CHUNK=$(find output -maxdepth 1 -name '*chunk-stream1-*' ! -name '*.tmp' -newer "$WORK/push-start" | sort | tail -2 | head -1)
+# Under PACKAGER=gpac each encoder run prefixes its files (run0003-init-stream1.mp4,
+# run0003-chunk-stream1-00007.m4s), so take the init segment with the chunk's prefix.
+INIT=
+[ -n "$CHUNK" ] && INIT=$(find output -maxdepth 1 \
+    -name "$(basename "$CHUNK" | sed 's/chunk-stream1-.*//')init-stream1.*" ! -name '*.tmp' | head -1)
 [ -f "$INIT" ] && [ -n "$CHUNK" ] || fail "no DASH audio segments appeared in output/"
 grep -q 'AudioChannelConfiguration[^/]*value="16"' "output/${DASH_NAME}.mpd" \
     || fail "manifest does not declare 16 audio channels"

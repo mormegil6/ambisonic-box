@@ -152,7 +152,7 @@ cleanup() {
     done
     if [ -n "$marker" ] && [ -f "$marker" ]; then
         # remove only what this run produced
-        find "$OUTPUT_DIR" -maxdepth 1 \( -name 'chunk-stream*' -o -name 'init-stream*' \) \
+        find "$OUTPUT_DIR" -maxdepth 1 \( -name '*chunk-stream*' -o -name '*init-stream*' \) \
             -newer "$marker" -delete 2>/dev/null || true
         rm -f "$TEST_MPD" "$marker"
     fi
@@ -351,7 +351,7 @@ push_pid=$!
 t_first=
 while :; do
     if [ -s "$TEST_MPD" ] && \
-       [ -n "$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream*' -newer "$marker" -print -quit)" ]; then
+       [ -n "$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream*' -newer "$marker" -print -quit)" ]; then
         t_first=$(( $(date +%s) - push_start ))
         log "manifest + first chunk after ${t_first}s"
 
@@ -453,9 +453,9 @@ log "keep-alive set present: codecs=\"$KEEPALIVE_CODEC\", 2 channels"
 
 # Stream indices follow the exec lines' -map order: 0 video, 1 the 16-ch Opus
 # programme, 2 the keep-alive.
-chunks_v=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream0-*' -newer "$marker" | wc -l | tr -d ' ')
-chunks_a=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream1-*' -newer "$marker" | wc -l | tr -d ' ')
-chunks_k=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream2-*' -newer "$marker" | wc -l | tr -d ' ')
+chunks_v=$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream0-*' -newer "$marker" | wc -l | tr -d ' ')
+chunks_a=$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream1-*' -newer "$marker" | wc -l | tr -d ' ')
+chunks_k=$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream2-*' -newer "$marker" | wc -l | tr -d ' ')
 log "chunks written: stream0=$chunks_v stream1=$chunks_a stream2=$chunks_k"
 [ "$chunks_v" -ge "$MIN_CHUNKS" ] && [ "$chunks_a" -ge "$MIN_CHUNKS" ] && [ "$chunks_k" -ge "$MIN_CHUNKS" ] || \
     fail "expected at least $MIN_CHUNKS chunks per stream (got $chunks_v/$chunks_a/$chunks_k)"
@@ -474,9 +474,14 @@ log "chunks written: stream0=$chunks_v stream1=$chunks_a stream2=$chunks_k"
 # is exactly what it did when the passthrough path moved to fMP4.
 # Stream 1 on purpose, not "the audio": stream 2 is the silent keep-alive, and
 # decoding that here would report sixteen silent channels as an order fault.
-init_a=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'init-stream1.*' ! -name '*.tmp' | head -1)
-chunk_a=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream1-*' ! -name '*.tmp' -newer "$marker" \
+# Under PACKAGER=gpac every encoder run prefixes its files (run0003-init-stream1.mp4,
+# run0003-chunk-stream1-00007.m4s) and an earlier run's init segment can still be
+# on disk, so the init segment is the one carrying the chunk's own prefix.
+chunk_a=$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream1-*' ! -name '*.tmp' -newer "$marker" \
           | sort | tail -2 | head -1)
+init_a=
+[ -n "$chunk_a" ] && init_a=$(find "$OUTPUT_DIR" -maxdepth 1 \
+    -name "$(basename "$chunk_a" | sed 's/chunk-stream1-.*//')init-stream1.*" ! -name '*.tmp' | head -1)
 if [ ! -f "$init_a" ] || [ -z "$chunk_a" ]; then
     fail "cannot check channel order: no init segment or no fresh audio chunk"
 fi
@@ -598,9 +603,11 @@ fi
 # The LATENT hazard is the point: switching FFMPEG_FLAGS to the documented VP9
 # policy, with a master like this one, produces exactly the broken combination.
 # ffmpeg, not ffprobe: the earshot image ships only ffmpeg.
-init_v=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'init-stream0.*' -print -quit 2>/dev/null)
-chunk_v=$(find "$OUTPUT_DIR" -maxdepth 1 -name 'chunk-stream0-*' ! -name '*.tmp' -newer "$marker" \
+chunk_v=$(find "$OUTPUT_DIR" -maxdepth 1 -name '*chunk-stream0-*' ! -name '*.tmp' -newer "$marker" \
              -print 2>/dev/null | sort | tail -1)
+init_v=
+[ -n "$chunk_v" ] && init_v=$(find "$OUTPUT_DIR" -maxdepth 1 \
+    -name "$(basename "$chunk_v" | sed 's/chunk-stream0-.*//')init-stream0.*" -print -quit 2>/dev/null)
 if [ -n "$init_v" ] && [ -f "$init_v" ] && [ -n "$chunk_v" ]; then
     cat "$init_v" "$chunk_v" > "$OUTPUT_DIR/.range.seg"
     # `|| true`: this script runs under `set -euo pipefail`, so a grep that
