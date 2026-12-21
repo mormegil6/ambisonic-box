@@ -95,6 +95,9 @@ jobs:
       - name: every way a guest session ends reaches the page as a code it translates
         run: python3 tests/telemetry/test_end_codes.py
 
+      - name: a page waiting on the idle screen counts as waiting, so the demo loop comes back after a guest
+        run: python3 tests/telemetry/test_viewers_waiting.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

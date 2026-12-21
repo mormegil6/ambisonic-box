@@ -503,7 +503,10 @@ def viewers(ps):
         dash = "/dash/" in line
         seg = dash and SEGMENT_MARK in line
         ir = IR_MARK in line
-        if not dash and not ir:
+        # the live page's status poll (live.js, every 3 to 10 s while it is
+        # open): evidence of a page waiting, and only that, see "waiting" below
+        poll = '"GET /api/live ' in line or '"GET /api/live?' in line
+        if not dash and not ir and not poll:
             continue
         parts = line.split(" ", 2)
         if len(parts) < 2:
@@ -522,8 +525,8 @@ def viewers(ps):
         served = line.rsplit(" ", 1)[-1].strip() in ("200", "206", "304")
         internal = (addr.is_private or addr.is_loopback
                     or addr.is_link_local or addr in CGNAT)
-        if dash:
-            waiting_ips.add(ip)     # loose: manifest polls count, see "waiting"
+        if dash or (poll and served):
+            waiting_ips.add(ip)     # loose: manifest and status polls count, see "waiting"
         if ir and served and not internal:
             ir_ips.add(ip)
         # Segment fetches OR served manifest polls both count as watching.
@@ -571,6 +574,12 @@ def viewers(ps):
     # poll against a dead stream is positive evidence of a client waiting, and
     # a false positive here is self-correcting: auto_idle uses the STRICT
     # count, so it takes the loop back down within IDLE_STOP_MIN.
+    # The live page's own /api/live poll counts as waiting too. A manifest
+    # poll alone missed exactly the case above: once the guest's session ends
+    # its manifest is static, dash.js stops asking for it, and a page on the
+    # idle screen asks only /api/live, so after the grace the loop stayed
+    # down with pages open (measured 2026-12-21 on v1.7.1, the guest's
+    # connection lost: "loop stays idle (no viewers)" with two pages open).
     # "ir_ips" is raw and short-lived: the caller hashes it before anything is
     # persisted, so no viewer address is ever written to disk.
     return {"now": len(ips), "any": len(any_ips), "waiting": len(waiting_ips),
