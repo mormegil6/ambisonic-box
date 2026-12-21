@@ -349,13 +349,15 @@ def segment_age():
     VP9 puts both tracks back in WebM, which is why all three extensions get
     swept. Taking the max
     across representations means either track going quiet marks the stream down.
+    Under earshot's GPAC packager (PACKAGER=gpac) the names carry the encoder
+    run in front (run0003-chunk-stream1-00012.m4s), hence the leading *.
     """
     newest = {}
     now = time.time()
     try:
-        for pat in ("chunk-stream*.webm", "chunk-stream*.m4s", "chunk-stream*.mp4"):
+        for pat in ("*chunk-stream*.webm", "*chunk-stream*.m4s", "*chunk-stream*.mp4"):
             for p in DASH.glob(pat):
-                m = re.match(r"chunk-stream(\d+)-", p.name)
+                m = re.search(r"chunk-stream(\d+)-", p.name)
                 if not m:
                     continue
                 # The muxer's sliding window unlinks old chunks every couple of
@@ -677,35 +679,107 @@ def _newest_mpd():
     return mpds[0] if mpds else None
 
 
-def timeline_depth():
-    """Seconds of media the manifest actually advertises, summed over its
-    SegmentTimeline. This, not wall-clock uptime, is the quantity a player pinned
-    to a live delay needs, and unlike wall-clock tracking it survives a telemetry
-    restart instead of gating an already-running stream for no reason. Gates on
-    the shortest track, since the player needs both audio and video."""
-    try:
-        mpd = _newest_mpd()
-        if mpd is None:
-            return None
-        root = ET.parse(mpd).getroot()
-        best = None
-        for st in root.iter():
+def _iso_s(v):
+    """An ISO 8601 duration as a manifest writes it (PT1M21.197S, PT0H0M2.000S)
+    in seconds, or None."""
+    m = re.fullmatch(r"\s*P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?\s*", v or "")
+    if not m or not any(m.groups()):
+        return None
+    d, h, mi, sec = (float(x or 0) for x in m.groups())
+    return d * 86400 + h * 3600 + mi * 60 + sec
+
+
+def _timeline_span(root):
+    """Seconds of presentation the manifest lists: from where its first Period's
+    media starts to where its newest Period's shortest track ends. One Period, as
+    ffmpeg writes, is its own timeline; a show of several Periods (earshot's GPAC
+    packager writes one per encoder run) is counted across them, gaps between
+    runs included, which is the timeline a player pinned to a live delay reads.
+    Taken on one Period only, every new run made a show that had been on air
+    for an hour look 2 s deep. Within a Period the track that starts last and
+    the one that ends first count, since the player needs audio and video."""
+    periods = [p for p in root if p.tag.endswith("Period")] or [root]
+    first = end = prev_end = None
+    for p in periods:
+        start = _iso_s(p.get("start")) if p is not root else None
+        if start is None:
+            start = prev_end if prev_end is not None else 0.0
+        dur = _iso_s(p.get("duration")) if p is not root else None
+        prev_end = start + dur if dur is not None else None
+        p_first = p_end = None
+        for st in p.iter():
             if not st.tag.endswith("SegmentTemplate"):
                 continue
             ts = float(st.get("timescale") or 1) or 1.0
-            total = 0.0
+            pto = float(st.get("presentationTimeOffset") or 0) / ts
+            t = lo = hi = None
             for tl in st:
                 if not tl.tag.endswith("SegmentTimeline"):
                     continue
                 for seg in tl:
-                    if seg.tag.endswith("S"):
-                        total += float(seg.get("d") or 0) * (int(seg.get("r") or 0) + 1)
-            if total:
-                sec = total / ts
-                best = sec if best is None else min(best, sec)
-        return best
+                    if not seg.tag.endswith("S"):
+                        continue
+                    if seg.get("t") is not None:
+                        t = float(seg.get("t"))
+                    if t is None:
+                        t = 0.0
+                    if lo is None:
+                        lo = t
+                    t += float(seg.get("d") or 0) * (int(seg.get("r") or 0) + 1)
+                    hi = t
+            if lo is None:
+                continue
+            a, b = start + lo / ts - pto, start + hi / ts - pto
+            p_first = a if p_first is None else max(p_first, a)
+            p_end = b if p_end is None else min(p_end, b)
+        if p_first is None:
+            continue
+        if first is None:
+            first = p_first
+        end = p_end
+    return None if first is None else max(0.0, end - first)
+
+
+def timeline_depth():
+    """Seconds of media the manifest actually advertises (_timeline_span). This,
+    not wall-clock uptime, is the quantity a player pinned to a live delay needs,
+    and unlike wall-clock tracking it survives a telemetry restart instead of
+    gating an already-running stream for no reason."""
+    try:
+        mpd = _newest_mpd()
+        if mpd is None:
+            return None
+        return _timeline_span(ET.parse(mpd).getroot())
     except Exception:
         return None
+
+
+_last_show = [None]
+
+
+def show_state():
+    """Which show the manifest is of, and whether it has ended: (show, ended).
+    show is the manifest's availabilityStartTime, which a new show changes and
+    nothing else does (earshot's GPAC packager keeps it across the runs of one
+    show); ended is True once the manifest is static, which is how a show ends
+    (dash-end.sh). The static manifest has no availabilityStartTime (GPAC, like
+    ffmpeg, leaves it out), so an ended show keeps the value last read while
+    it was live, and a page can tell the show it plays has ended from a next
+    one. (None, False) when there is no manifest to read."""
+    try:
+        mpd = _newest_mpd()
+        if mpd is None:
+            return None, False
+        root = ET.parse(mpd).getroot()
+        ended = root.get("type") == "static"
+        ast = root.get("availabilityStartTime")
+        if not ended:
+            _last_show[0] = ast
+        if ended and not ast:
+            ast = _last_show[0]
+        return ast, ended
+    except Exception:
+        return None, False
 
 
 def _note_live(is_live):
@@ -798,6 +872,10 @@ def source_stop(reason="manual", kill_after_s=None):
     sh(f"docker stop {t_opt}{cname}", t=(int(kill_after_s) + 4) if kill_after_s else 40)
     _last_stop[0] = time.time()      # invalidates any in-flight start coalesce
     print(f"source stopped ({cname}, {reason})", flush=True)
+    # The loop stopped for nobody (idle, or the dashboard's Stop): its show
+    # ends. A handover's end was already requested by whoever takes over.
+    if reason in ("idle", "manual"):
+        _show_end_async(f"loop {reason} stop")
     return {"ok": True, "state": "stopped", "reason": reason}
 
 
@@ -814,7 +892,11 @@ def live_probe():
     now = time.time()
     if now - _src_cache[0] > 5:
         _src_cache[0], _src_cache[1] = now, bool(source_container(running_only=True))
-    live = seg_age is not None and seg_age < SEG_STALE_S
+    # A show that has ended (its manifest turned static) is not live, however
+    # fresh its last segments are: a player started on it would play it from
+    # the start as a recording. The next show is.
+    show, ended = show_state()
+    live = seg_age is not None and seg_age < SEG_STALE_S and not ended
     since = _note_live(live)
     depth = timeline_depth()
     if depth is None:                       # no SegmentTimeline: fall back to wall clock
@@ -871,6 +953,11 @@ def live_probe():
             "on_demand": IDLE_STOP_MIN > 0,
             "starting": start_in_flight(now),
             "mpd": mpd,
+            # The show on air (its manifest's availabilityStartTime) and whether
+            # it has ended: a page that played a show to its end waits for
+            # another value here before it joins the next show.
+            "show": show,
+            "show_ended": ended,
             # off is a state, not an absence: the dashboard overlays this over
             # stats.json and would otherwise drop the row again. Unlike
             # status.json, which omits the key when guests are disabled, this
@@ -1956,6 +2043,30 @@ def _fence_direct_writers():
     print("fenced direct writers (listener sockets recycled)", flush=True)
 
 
+def _show_end(mark=False, why=""):
+    """Ask earshot to end the show (dash-end.sh, "Ending a show" in earshot's
+    dash-package.sh): the manifest turns static and the next run starts a new
+    show, which is how a deliberate stop reaches the viewers' players. mark
+    only leaves the request, for a new source about to take over: its run
+    ends the old show before it begins, so a takeover cannot slip into the
+    old show however the two race. Without mark this waits for the end
+    (up to about 25 s), so callers run it off their callback's thread.
+    Under earshot's default PACKAGER=ffmpeg the script does nothing."""
+    c = container_named(docker_ps(), "earshot")
+    if not c:
+        return
+    ok, out = run(f"docker exec -u nginx {c} /usr/local/bin/dash-end.sh"
+                  f"{' --mark' if mark else ''} 2>&1", t=4 if mark else 45)
+    msg = " / ".join(l.strip() for l in out.splitlines()
+                     if l.strip().startswith("[packager]"))
+    print(f"show end {'requested' if mark else 'asked'} ({why})"
+          + ("" if ok else ", dash-end.sh failed") + (f": {msg}" if msg else ""), flush=True)
+
+
+def _show_end_async(why):
+    threading.Thread(target=_show_end, kwargs={"why": why}, daemon=True).start()
+
+
 def _resume_after_guest():
     """Hand control back to the loop's NORMAL on-demand rule, evaluated now:
     with idling disabled the loop simply runs; with idling enabled it returns
@@ -2221,6 +2332,9 @@ def guest_publish(name, addr, projection=None):
     # a target and may well be slower again. Logging the ELAPSED time on both
     # paths turns "it timed out" into a number, so the budget can be set from
     # measurement on the slowest real host rather than from the fastest one.
+    # A new guest session is a new show (a grace reconnect is the same one).
+    if not resumed_session:
+        _show_end(mark=True, why="guest takes over")
     _hand_t0 = time.time()
     with _start_lock:
         source_stop("guest handover", kill_after_s=3)
@@ -2497,6 +2611,8 @@ def gw_done(role, session, end=None):
             how = _end_reason(end)
             print(f"owner left (direct session done): {_owner_label(name)}"
                   + (f" ({how})" if how else ""), flush=True)
+            if how == "stopped":
+                _show_end_async("owner stopped")
             _resume_after_guest()
         return 200, {}
     with _guest_lock:
@@ -2972,6 +3088,10 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     if ended:
         _refresh_pub_endpoint()     # no resume: the owner holds the slot now
     print(f"owner publishing: {_owner_label(name_arg)}; guests locked out", flush=True)
+    # A new owner session is a new show. Requested here, synchronously,
+    # because this callback is what admits the publish: the owner's run
+    # cannot reach earshot before the request is there.
+    _show_end(mark=True, why="owner takes over")
     # the loop stop probes docker and serializes on _start_lock (possibly
     # behind a source_start's `docker start`, up to ~30 s), far over this
     # callback's 3 s nginx budget - and the owner's publish is deliberately
@@ -3056,6 +3176,8 @@ def owner_done(name_arg, reason=None):
     if resume:
         how = _end_reason(reason)
         print(f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True)
+        if how == "stopped":
+            _show_end_async("owner stopped")
         _resume_after_guest()
 
 
