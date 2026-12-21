@@ -74,10 +74,40 @@ function schedule(ms) {
 }
 
 function show(id) {
-    ['gateIdle', 'gateWait', 'gateErr'].forEach(function (k) {
+    ['gateIdle', 'gateWait', 'gateHeld', 'gateErr'].forEach(function (k) {
         var e = document.getElementById(k); if (e) e.hidden = (k !== id);
     });
     var g = document.getElementById('gate'); if (g) g.hidden = false;
+}
+
+// A stream is on its way that the page cannot play yet, and the Start
+// button would only be refused ("a guest session holds the stream"):
+// 'starting' when an owner or a guest is connected and its first segments
+// are not out yet (a guest back after a lost connection, for one), 'grace'
+// while a guest that stopped keeps its slot for GUEST_GRACE_S in case it
+// comes back. The idle screen offered Start in both (measured 2026-12-21:
+// 9 s for a visitor arriving as a guest came back, and a whole grace for
+// one arriving after a stop).
+function heldFor(p) {
+    var st = p.endpoint && p.endpoint.state;
+    if (p.owner || st === 'owner' || st === 'live' || st === 'handover') return 'starting';
+    if (st === 'grace') return 'grace';
+    return '';
+}
+
+// The idle screen, or what to say instead while the slot is held.
+function showIdle(p) {
+    var held = heldFor(p);
+    if (held === 'starting') { show('gateWait'); return; }
+    if (held === 'grace') {
+        var left = p.endpoint.remaining_s, sub = document.getElementById('gateHeldSub');
+        if (sub) sub.textContent = left > 0
+            ? 'If it does not, the demo loop starts in about ' + left + ' second' + (left === 1 ? '' : 's') + '.'
+            : 'If it does not, the demo loop starts in a moment.';
+        show('gateHeld');
+        return;
+    }
+    show(p.on_demand ? 'gateIdle' : 'gateErr');
 }
 
 // The server's countdown drops in ~5 s steps, because the manifest grows
@@ -186,7 +216,7 @@ function pollGate() {
                 gateStarted = false;
                 var g0 = document.getElementById('gate');
                 if (g0) g0.hidden = false;
-                show('gateIdle');
+                showIdle(p);
                 schedule(3000);
                 return;
             }
@@ -201,7 +231,7 @@ function pollGate() {
                 // rather than a second bespoke one.
                 return beginPlayback();
             }
-            if (p.live || p.source_running || p.starting) {
+            if (p.live || p.source_running || p.starting || heldFor(p) === 'starting') {
                 show('gateWait');
                 startWaiting();
                 if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
@@ -217,7 +247,7 @@ function pollGate() {
                 }
             } else {
                 stopWaiting();
-                show(p.on_demand ? 'gateIdle' : 'gateErr');
+                showIdle(p);
             }
         })
         .catch(function () {
