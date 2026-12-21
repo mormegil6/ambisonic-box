@@ -435,6 +435,10 @@ jobs:
         # needs node; serves its own fixtures from a local HTTP server
         run: python3 tests/player-page/test_hoa_order.py
 
+      - name: the live page follows shows (who sent the one it plays, a lost sender's window, the end, the next show)
+        # needs node; runs live.js against a simulated /api/live and element
+        run: python3 tests/player-page/test_live_shows.py
+
       - name: the committed player bundle is a production build
         run: |
           # npm run build is webpack --mode development: an eval-devtool bundle

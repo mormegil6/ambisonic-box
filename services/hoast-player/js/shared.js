@@ -61,11 +61,13 @@ BRAND_JSON.catch(function () {});
 // differently ('starting'/'idle' against 'connecting'/'offline'). ready: the
 // stream can be played now; starting: a source is publishing or being
 // started but is not ready yet; who: whose stream it is ('owner', 'guest',
-// 'demo', see sourceLabel in live.js), or '' when nobody can be named.
-function setBroadcastBadge(ready, starting, who) {
+// 'demo', see sourceLabel in live.js), or '' when nobody can be named;
+// word, when given, is said instead of 'starting' or 'idle' ('reconnecting'
+// while a lost sender's show waits for it to come back).
+function setBroadcastBadge(ready, starting, who, word) {
     var badge = document.getElementById('stLive'), dot = document.getElementById('stDot');
     if (badge) {
-        badge.textContent = (ready ? 'LIVE' : (starting ? 'starting' : 'idle'))
+        badge.textContent = (ready ? 'LIVE' : (word || (starting ? 'starting' : 'idle')))
                           + (who ? ' \u00b7 ' + who : '');
         badge.className = 'stat-badge ' + (ready ? 'sb-live' : 'sb-off');
     }

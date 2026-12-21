@@ -49,7 +49,11 @@ function setBadge(p) {
     probeOk = true;
     window.__LAST_P__ = p;
     loudnessFromLive(p);        // player.js: the target, and the programme's level so far
-    var starting = p.live || p.source_running || p.starting;
+    // An owner or a guest connected whose first segments are not out yet is
+    // starting too: the badge said idle for the seconds of every takeover,
+    // between the loop's stop and the sender's first segments (measured
+    // 2026-12-22, the owner on air and the badge idle on all three pages).
+    var starting = p.live || p.source_running || p.starting || heldFor(p) === 'starting';
     // WHOSE stream this is, not just that one exists. The badge read
     // LIVE for the demo loop, a guest and an owner alike, so when the
     // loop resumed after a guest session the picture changed while the
@@ -58,7 +62,17 @@ function setBadge(p) {
     // how the three are told apart. The words themselves are decided in
     // setBroadcastBadge (shared.js), which status.js uses too.
     var who = (starting || p.ready) ? sourceLabel(p) : '';
-    setBroadcastBadge(p.ready, starting, who);
+    // A sender whose connection was lost holds its show open for it to come
+    // back (p.reconnect_s): neither idle, which said nothing is on and was
+    // what this badge read through an owner's reconnect window (measured
+    // 2026-12-21), nor live. Only an owner's window and a lost guest's grace
+    // set reconnect_s, and the guest's is the one in state 'grace'.
+    if (p.reconnect_s != null)
+        setBroadcastBadge(false, false,
+            p.endpoint && p.endpoint.state === 'grace' ? 'guest' : 'owner', 'reconnecting');
+    else
+        setBroadcastBadge(p.ready, starting, who);
+    noteShow(p);
     // The manifest to play comes from the probe, not a baked-in stream
     // name, so this page serves whichever stream currently owns the box.
     if (p.mpd) window.__MPD__ = p.mpd;
@@ -82,31 +96,43 @@ function show(id) {
 
 // A stream is on its way that the page cannot play yet, and the Start
 // button would only be refused ("a guest session holds the stream"):
-// 'starting' when an owner or a guest is connected and its first segments
-// are not out yet (a guest back after a lost connection, for one), 'grace'
-// while a guest that stopped keeps its slot for GUEST_GRACE_S in case it
-// comes back. The idle screen offered Start in both (measured 2026-12-21:
-// 9 s for a visitor arriving as a guest came back, and a whole grace for
-// one arriving after a stop).
+// 'reconnect' while the sender's connection is lost and its show waits for
+// it to come back (p.reconnect_s, an owner's reconnect window or a lost
+// guest's grace), 'starting' when an owner or a guest is connected and its
+// first segments are not out yet (a guest back after a lost connection, for
+// one), 'grace' while a guest that stopped keeps its slot for GUEST_GRACE_S
+// in case it comes back. The idle screen offered Start in all three
+// (measured 2026-12-21: 9 s for a visitor arriving as a guest came back, a
+// whole grace for one arriving after a stop, and the rest of an owner's
+// reconnect window for a page whose show had ended).
 function heldFor(p) {
+    if (p.reconnect_s != null) return 'reconnect';
     var st = p.endpoint && p.endpoint.state;
     if (p.owner || st === 'owner' || st === 'live' || st === 'handover') return 'starting';
     if (st === 'grace') return 'grace';
     return '';
 }
 
+function showReconnect() {
+    var sub = document.getElementById('gateReconnectSub');
+    if (sub) sub.textContent = 'Waiting for it to come back.';
+    show('gateReconnect');
+}
+
+function showGrace(p) {
+    var left = p.endpoint && p.endpoint.remaining_s, sub = document.getElementById('gateHeldSub');
+    if (sub) sub.textContent = left > 0
+        ? 'If it does not, the demo loop starts in about ' + left + ' second' + (left === 1 ? '' : 's') + '.'
+        : 'If it does not, the demo loop starts in a moment.';
+    show('gateHeld');
+}
+
 // The idle screen, or what to say instead while the slot is held.
 function showIdle(p) {
     var held = heldFor(p);
+    if (held === 'reconnect') { showReconnect(); return; }
     if (held === 'starting') { show('gateWait'); return; }
-    if (held === 'grace') {
-        var left = p.endpoint.remaining_s, sub = document.getElementById('gateHeldSub');
-        if (sub) sub.textContent = left > 0
-            ? 'If it does not, the demo loop starts in about ' + left + ' second' + (left === 1 ? '' : 's') + '.'
-            : 'If it does not, the demo loop starts in a moment.';
-        show('gateHeld');
-        return;
-    }
+    if (held === 'grace') { showGrace(p); return; }
     show(p.on_demand ? 'gateIdle' : 'gateErr');
 }
 
@@ -146,8 +172,9 @@ function stopWaiting() {
 // running player was built for (hoast360.switchSource). With nothing to
 // follow, the idle gate comes back as for any stop (pollGate).
 var SHOW_END_MS = 10000;
-// the show the player plays (p.show, its availabilityStartTime), its
-// projection and who sent it; showEndedAt: when it ended, null while it plays
+// the show the element plays (its availabilityStartTime, as p.show gives it),
+// its projection and who sent it; showEndedAt: when it ended, null while it
+// plays
 var playedShow = null, playedProj = null, playedWho = '', showEndedAt = null, joining = false;
 
 // The same show? p.show is the manifest's availabilityStartTime, which GPAC
@@ -159,10 +186,55 @@ function sameShow(a, b) {
     return isFinite(x) && isFinite(y) ? Math.abs(x - y) < 2000 : a === b;
 }
 
+// WHO SENT A SHOW, as /api/live named its sender while that show was on air:
+// the first name heard for it wins. The page plays about 30 s behind the
+// server, so the sender on air NOW is often not the one of the show the page
+// plays or joins: a show joined while an owner was already back on air was
+// labelled the owner's although it was the demo loop's (measured 2026-12-21),
+// and a takeover names the new sender a few seconds before its show exists.
+var showWho = [];
+
+function noteShow(p) {
+    if (!p.show || p.show_ended) return;
+    var who = sourceLabel(p);
+    if (!who || whoOf(p.show)) return;
+    showWho.push({ show: p.show, who: who });
+    if (showWho.length > 50) showWho.shift();
+}
+
+function whoOf(show) {
+    for (var i = showWho.length - 1; i >= 0; i--)
+        if (sameShow(showWho[i].show, show)) return showWho[i].who;
+    return '';
+}
+
+// The show the element is on, from dash.js: the availabilityStartTime of the
+// manifest it plays from, the value /api/live calls show. dash.js follows a
+// new manifest at the same address by itself under PACKAGER=ffmpeg, where
+// every encoder run is a show, so a show the page did not join itself is
+// still known (the panel said "The demo loop has ended." for a guest's stream
+// before, FFMPEG-GUEST-GRACE.md). null when dash.js cannot say.
+function elementShow() {
+    try {
+        var mp = window.hoast360.videoPlayer.dash.mediaPlayer;
+        var s = mp.getActiveStream();
+        var af = s && s.getStreamInfo().manifestInfo.availableFrom;
+        var t = af ? new Date(af).getTime() : NaN;
+        // a static manifest has no availabilityStartTime: no answer
+        return isFinite(t) && t > 0 ? new Date(t).toISOString() : null;
+    } catch (e) {
+        return null;
+    }
+}
+
+// The page now plays show p.show: from the start, a join, a rejoin.
 function playing(p) {
     playedShow = p.show || null;
     playedProj = projectionOf(p);
-    playedWho = sourceLabel(p);
+    playedWho = whoOf(playedShow) || sourceLabel(p);
+    // the new show's clock starts afresh: a still element before the join
+    // must not count against it, and its currentTime is not comparable
+    lastVt = null; lastMoveAt = Date.now();
 }
 
 // The projection the player shows for p: no declaration is 360-2d, `360`
@@ -173,9 +245,11 @@ function projectionOf(p) {
 }
 
 // Who is on air after the end: owner, guest, the demo loop, or nobody yet.
-// 'grace': a guest that stopped still holds the slot for a quick restart,
-// so nothing can be named yet, but something will follow.
+// 'reconnect': the sender's connection was lost and its show waits for it;
+// 'grace': a guest that stopped still holds the slot for a quick restart.
+// In both nothing can be named yet, but something will follow.
 function nextUp(p) {
+    if (p.reconnect_s != null) return 'reconnect';
     if (p.owner) return 'owner';
     var st = p.endpoint && p.endpoint.state;
     if (st === 'live' || st === 'handover') return 'guest';
@@ -184,12 +258,20 @@ function nextUp(p) {
     return '';
 }
 
+// What the page says once the show it played has stopped: the same as a
+// visitor arriving then is told (pollGate's gate), so two viewers never read
+// different things. A lost sender's show waiting for it is the reconnect
+// slate (under PACKAGER=ffmpeg the manifest turns static when an SRT
+// connection is lost, so the element ends while the sender may still come
+// back), a stopped guest's grace the held panel, and otherwise the end.
 function showEndPanel(p) {
     var next = nextUp(p);
+    if (next === 'reconnect') { showReconnect(); return; }
+    if (next === 'grace') { showGrace(p); return; }
     var msg = document.getElementById('gateEndedMsg');
     var sub = document.getElementById('gateEndedSub');
     // the demo loop gives way to a live stream: say which ended
-    if (msg) msg.textContent = playedWho === 'demo' && next && next !== 'demo'
+    if (msg) msg.textContent = (whoOf(playedShow) || playedWho) === 'demo' && next && next !== 'demo'
         ? 'The demo loop has ended.' : 'The stream has ended.';
     if (sub) {
         sub.textContent = next === 'demo' ? 'The demo loop starts in a moment.'
@@ -202,7 +284,7 @@ function showEndPanel(p) {
 function onShowEnded() {
     if (!gateStarted || showEndedAt !== null) return;
     showEndedAt = Date.now();
-    reconnecting = false; backAt = null;
+    backAt = null;
     // The element stands still from here until the next show is joined,
     // which can take minutes (a guest's grace): no reload meanwhile.
     holdStall(true);
@@ -213,7 +295,13 @@ function onShowEnded() {
     pollGate();
 }
 
-function joinNextShow(p) {
+// Attaches p's manifest afresh in place (hoast360.switchSource) and calls
+// then() once attached: the next show after an end, or the same show again
+// after its sender came back. A show the running player cannot show (another
+// ambisonic order or projection than it was built for) reloads the page
+// instead: an owner back with a square 180-2d picture was shown as 360 for
+// the whole of its return (measured 2026-12-21, RECONNECT.md).
+function joinShow(p, then) {
     if (joining) return;
     joining = true;
     var mpd = p.mpd || window.__MPD__ || '/dash/hoast_demo.mpd';
@@ -223,11 +311,18 @@ function joinNextShow(p) {
         var same = h && typeof h.switchSource === 'function' && h.order === order
             && projectionOf(p) === playedProj;
         if (!same || !h.switchSource(mpd)) { location.reload(); return; }
-        holdStall(false);
         loudness.order = order;
         loudnessFromLive(p);
         playing(p);
+        then();
+    });
+}
+
+function joinNextShow(p) {
+    joinShow(p, function () {
+        holdStall(false);
         showEndedAt = null;
+        reconnecting = false; backAt = null;
         var g = document.getElementById('gate'); if (g) g.hidden = true;
         schedule(10000);
     });
@@ -243,21 +338,25 @@ function joinNextShow(p) {
 // that gap by itself only sometimes (measured 2026-12-21 after 75 s away: one
 // page crossed 15 s after the sender's return, another stood at the end of
 // the earlier Period until the show ended). So once the show is ready and the
-// sender has been back REJOIN_MS, the page attaches the manifest afresh in
-// place (hoast360.switchSource), which starts at the new Period; the panel
-// stays until the picture moves. A sender that does not come back ends the
-// show, and the end panel follows as for a stop (onShowEnded).
+// sender has been back REJOIN_MS, the page joins the show afresh in place
+// (joinShow), which starts at the new Period; the panel stays until the
+// picture moves. A sender that does not come back ends the show, and the end
+// panel follows (onShowEnded).
 var REJOIN_MS = 15000;
-var reconnecting = false, backAt = null, lastVt = null, lastPollAt = 0, lastMoveAt = 0;
+var reconnecting = false, backAt = null, lastVt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
 
 // Has the picture played since the last poll? At least half the time between
 // the polls counts: a stalled element nudged by a few hundredths of a second
-// (dash.js does that at a gap) has not moved.
+// (dash.js does that at a gap) has not moved. Read on every poll while the
+// page plays, so that "still for 15 s" means the element's own stillness.
 function elementMoved() {
     var v = document.querySelector('video');
     var t = v ? v.currentTime : null, now = Date.now();
-    if (t !== null && lastVt !== null && !v.paused
-            && t - lastVt >= 0.5 * (now - lastPollAt) / 1000) lastMoveAt = now;
+    // movedNow: measured moving since the last poll, not merely within the
+    // start-up allowance a join gives (playing())
+    movedNow = t !== null && lastVt !== null && !v.paused
+        && t - lastVt >= 0.5 * (now - lastPollAt) / 1000;
+    if (movedNow) lastMoveAt = now;
     lastVt = t; lastPollAt = now;
     return now - lastMoveAt < 2500;
 }
@@ -267,41 +366,80 @@ function holdStall(on) {
     if (h && typeof h.holdStall === 'function') h.holdStall(on);
 }
 
-// true while the page is busy with a lost connection (nothing else to decide)
-function followReconnect(p) {
+// The page plays a show (gateStarted): follows it through a lost connection
+// and to its end. true when it decided what the page shows; false when the
+// idle checks in pollGate apply (a show playing, or an ended show with
+// nothing to follow).
+function followShow(p) {
     var moving = elementMoved();
+    if (showEndedAt === null && movedNow) {
+        // dash.js may have moved to another show by itself (PACKAGER=ffmpeg)
+        var es = elementShow();
+        if (es && !sameShow(es, playedShow)) {
+            playedShow = es;
+            playedWho = whoOf(es) || playedWho;
+        }
+    }
     if (p.reconnect_s != null) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
         backAt = null;
-        if (!moving) {
-            var sub = document.getElementById('gateReconnectSub');
-            if (sub) sub.textContent = 'Waiting for it to come back.';
-            show('gateReconnect');
-        }
+        if (showEndedAt !== null) showEndPanel(p);
+        else if (!moving) showReconnect();
         return true;
     }
-    if (!reconnecting) return false;
-    if (moving || p.show_ended) {
-        // back and playing, or the show ended (the ended event brings the end
-        // panel; here only the hold goes)
-        reconnecting = false; backAt = null;
-        holdStall(false);
-        if (!p.show_ended) {
-            var g = document.getElementById('gate'); if (g) g.hidden = true;
+    if (showEndedAt === null) {
+        if (reconnecting) {
+            if (movedNow) {
+                // back and playing (or still playing what it had); measured,
+                // since a rejoin's start-up allowance is not a moving picture
+                reconnecting = false; backAt = null;
+                holdStall(false);
+                var g = document.getElementById('gate'); if (g) g.hidden = true;
+                schedule(10000);
+                return true;
+            }
+            if (p.show_ended || (p.show && playedShow && !sameShow(p.show, playedShow))) {
+                // the window ran out (or another sender began a show): the
+                // end, at once; the slate has been up the whole window
+                reconnecting = false;
+                onShowEnded();
+                return true;
+            }
+            // the sender is back, and the same show goes on
+            if (backAt === null) backAt = Date.now();
+            if (p.ready && Date.now() - backAt > REJOIN_MS) {
+                console.warn('live: the sender is back and the picture has not moved; rejoining');
+                backAt = Date.now();
+                joinShow(p, function () { /* the slate stays until the picture moves */ });
+            }
+            return true;
         }
-        schedule(10000);
-        return !!p.show_ended && showEndedAt === null;
+        // An ended show whose element stands still without firing ended
+        // is over all the same. dash.js 4.7.4 leaves the element short of
+        // the end now and then after a Period change (measured
+        // 2026-12-21); by then the static manifest may already have made
+        // way for the next show, so a new show counts as the end too.
+        if (Date.now() - lastMoveAt > 15000
+                && (p.show_ended || (p.show && playedShow && !sameShow(p.show, playedShow)))) {
+            onShowEnded();
+            return true;
+        }
+        // playing: the idle checks in pollGate apply (the source stopped
+        // under a show that has not ended)
+        return false;
     }
-    if (backAt === null) backAt = Date.now();
-    if (p.ready && Date.now() - backAt > REJOIN_MS) {
-        var h = window.hoast360;
-        console.warn('live: the sender is back and the picture has not moved; rejoining');
-        backAt = Date.now();
-        if (!h || typeof h.switchSource !== 'function'
-                || !h.switchSource(p.mpd || window.__MPD__ || '/dash/hoast_demo.mpd'))
-            location.reload();
+    // the show has ended: its panel, then the next show
+    if (reconnecting) { reconnecting = false; holdStall(true); schedule(3000); }
+    showEndPanel(p);
+    if (Date.now() - showEndedAt < SHOW_END_MS) return true;
+    if (p.ready && p.show && !p.show_ended && !sameShow(p.show, playedShow)) {
+        joinNextShow(p);
+        return true;
     }
-    return true;
+    // still on its way: the panel stays up
+    if (nextUp(p) || p.live) return true;
+    // nothing follows: the idle gate, as for any stop
+    return false;
 }
 
 function beginPlayback() {
@@ -369,28 +507,7 @@ function pollGate() {
         .then(function (p) {
             setBadge(p);
             showBuildVersion(p.version);
-            if (gateStarted && showEndedAt === null && followReconnect(p)) return;
-            // An ended show whose element stands still without firing ended
-            // is over all the same. dash.js 4.7.4 leaves the element short of
-            // the end now and then after a Period change (measured
-            // 2026-12-21); by then the static manifest may already have made
-            // way for the next show, so a new show counts as the end too.
-            if (gateStarted && showEndedAt === null && Date.now() - lastMoveAt > 15000
-                    && (p.show_ended || (p.show && playedShow && !sameShow(p.show, playedShow)))) {
-                onShowEnded();
-                return;
-            }
-            if (gateStarted && showEndedAt !== null) {
-                showEndPanel(p);
-                if (Date.now() - showEndedAt < SHOW_END_MS) return;
-                if (p.ready && p.show && !sameShow(p.show, playedShow) && !p.show_ended) {
-                    joinNextShow(p);
-                    return;
-                }
-                // still on its way: the panel stays up
-                if (nextUp(p) || p.live) return;
-                // nothing follows: the idle gate below, as for any stop
-            }
+            if (gateStarted && followShow(p)) return;
             // The source can stop under a session that already started:
             // on-demand idling does exactly that once nobody has been
             // fetching segments for TEL_IDLE_STOP_MIN. Without this the
@@ -418,7 +535,7 @@ function pollGate() {
             if (gateStarted) return;
             if (p.reconnect_s != null && !p.ready) {
                 stopWaiting();
-                show('gateReconnect');
+                showReconnect();
                 return;
             }
             if (p.ready) {

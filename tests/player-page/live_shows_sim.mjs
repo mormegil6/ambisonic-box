@@ -1,0 +1,298 @@
+// The live page's show following (services/hoast-player/js/live.js), run in node against a simulated
+// /api/live, a simulated video element and a stand-in for the player library, on a simulated clock.
+// test_live_shows.py runs it; on its own:
+//
+//   node tests/player-page/live_shows_sim.mjs            every scenario, a JSON report on stdout
+//   node tests/player-page/live_shows_sim.mjs --log      and what each page showed, second by second, on stderr
+//   node tests/player-page/live_shows_sim.mjs owner      only the scenarios whose name contains "owner"
+//   node tests/player-page/live_shows_sim.mjs --live=/some/live.js   another copy of live.js
+//
+// Each scenario is a sequence of server states (what /api/live answers) and of what the element does (plays,
+// stands still, fires ended, moves to another show by itself as dash.js does under PACKAGER=ffmpeg), with
+// checks on what the page shows: which gate panel, its words, the Broadcast badge, the show it says it plays,
+// and whether it joined, rejoined or reloaded. A scenario passes when its list of problems is empty.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const JS = path.join(HERE, '..', '..', 'services', 'hoast-player', 'js');
+const LOG = process.argv.includes('--log');
+// --live=<file>: another copy of live.js (to show what a scenario catches in an older one)
+const LIVE = (process.argv.find((a) => a.startsWith('--live=')) || '').slice(7) || path.join(JS, 'live.js');
+const T0 = Date.UTC(2026, 11, 21, 22, 0, 0);
+const iso = (s) => new Date(T0 + s * 1000).toISOString();
+
+function functionSource(text, name) {
+  const m = text.match(new RegExp('^function ' + name + '\\(.*?^}', 'ms'));
+  if (!m) throw new Error('no function ' + name);
+  return m[0];
+}
+
+// ---------- one page ----------
+class Page {
+  constructor(sim, name, query) {
+    this.sim = sim; this.name = name; this.query = query || '';
+    this.els = {}; this.listeners = {}; this.video = null; this.reloads = 0; this.switches = []; this.held = false;
+    this.problems = []; this.log = [];
+    const page = this;
+    const el = (id) => page.els[id] || (page.els[id] = { id, hidden: !['gate', 'gateIdle'].includes(id) && /^gate/.test(id), textContent: '',
+      className: '', style: {}, disabled: false, parentNode: {}, addEventListener() {} });
+    const clock = () => sim.now;
+    class D extends Date { constructor(...a) { if (a.length) super(...a); else super(clock()); } static now() { return clock(); } }
+    const ctx = {
+      console: { log() {}, warn: (...a) => page.log.push(sim.t() + ' warn ' + a.join(' ')), error: (...a) => page.log.push(sim.t() + ' error ' + a.join(' ')) },
+      Date: D, Math, JSON, isFinite, parseInt, parseFloat, Promise, Error, URLSearchParams,
+      setInterval: (fn, ms) => sim.addTimer(page, fn, ms, true), clearInterval: (id) => sim.clearTimer(id),
+      setTimeout: (fn, ms) => sim.addTimer(page, fn, ms, false), clearTimeout: (id) => sim.clearTimer(id),
+      location: { search: page.query, reload: () => { page.reloads++; page.note('RELOAD'); page.dead = true; } },
+      document: {
+        getElementById: (id) => el(id),
+        querySelector: (q) => (/video/.test(q) ? page.video : null),
+        addEventListener: (t, fn) => { (page.listeners[t] = page.listeners[t] || []).push(fn); },
+      },
+      fetch: (url) => page.dead ? new Promise(() => {}) : Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(sim.api))) }),
+      getComputedStyle: () => ({ getPropertyValue: () => '#000' }),
+      // player.js and the rest, as far as live.js uses them
+      chooseProjection: (d) => ({ value: ({ 360: '360-2d', 180: '180-2d' })[d] || d || '360-2d' }),
+      projectionOptions: () => ({}),
+      orderFromMpd: () => Promise.resolve(sim.order),
+      loudness: {}, loudnessFromLive() {}, renderProjNotice() {}, setGuestCell() {},
+      playabilityCheck: () => Promise.resolve(null), cannotPlayMessage: () => '',
+    };
+    ctx.window = ctx;
+    ctx.LIVE_AT_START = ctx.fetch('/api/live').then((r) => r.json());
+    ctx.hoast360 = {
+      order: 3,
+      holdStall: (on) => { page.held = !!on; },
+      initialize: () => { page.video = { currentTime: 0, paused: false, ended: false }; page.rate = 1; page.dashShow = sim.api.show; page.note('initialize'); },
+      switchSource: (url) => { page.switches.push(sim.t()); page.video.currentTime = 0; page.video.ended = false; page.rate = 1;
+        page.dashShow = sim.api.show; page.note('switchSource'); return true; },
+      videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
+        ? { getStreamInfo: () => ({ manifestInfo: { availableFrom: new D(page.dashShow) } }) } : null } } },
+    };
+    vm.createContext(ctx);
+    vm.runInContext(functionSource(fs.readFileSync(path.join(JS, 'shared.js'), 'utf8'), 'setBroadcastBadge'), ctx);
+    vm.runInContext(fs.readFileSync(LIVE, 'utf8'), ctx, { filename: 'live.js' });
+    this.ctx = ctx;
+    ctx.init();
+  }
+  note(s) { this.log.push(this.sim.t() + ' ' + s); }
+  // what the page shows now
+  view() {
+    const e = this.els, gate = e.gate && !e.gate.hidden;
+    const panel = gate ? (['gateIdle', 'gateWait', 'gateEnded', 'gateReconnect', 'gateHeld', 'gateErr'].find((k) => e[k] && !e[k].hidden) || 'gate') : '-';
+    const words = panel === 'gateEnded' ? e.gateEndedMsg.textContent + (e.gateEndedSub && !e.gateEndedSub.hidden ? ' | ' + e.gateEndedSub.textContent : '')
+      : panel === 'gateHeld' ? (e.gateHeldSub || {}).textContent || '' : '';
+    return { panel, words, badge: (e.stLive || {}).textContent || '', who: this.ctx.playedWho, show: this.ctx.playedShow,
+      ct: this.video ? Math.round(this.video.currentTime * 10) / 10 : null };
+  }
+  fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
+}
+
+// ---------- the simulation: one clock, one server, any number of pages ----------
+class Sim {
+  constructor(name) { this.name = name; this.now = T0; this.timers = []; this.nextId = 1; this.pages = []; this.order = 3; this.samples = []; this.api = null; }
+  t() { return Math.round((this.now - T0) / 100) / 10; }
+  addTimer(page, fn, ms, every) { const id = this.nextId++; this.timers.push({ id, page, fn, ms, every, at: this.now + ms }); return id; }
+  clearTimer(id) { this.timers = this.timers.filter((x) => x.id !== id); }
+  set(p) { this.api = Object.assign({ live: false, ready: false, source_running: false, starting: false, owner: false, endpoint: { state: 'free' },
+    show: null, show_ended: false, reconnect_s: null, mpd: '/dash/hoast_demo.mpd', on_demand: true, projection: null, version: 'sim' }, p); }
+  open(name, query) { const p = new Page(this, name, query); this.pages.push(p); return p; }
+  async flush() { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); }
+  // run the clock for secs, 100 ms at a time; the element moves at page.rate
+  async run(secs) {
+    const end = this.now + secs * 1000;
+    await this.flush();
+    while (this.now < end) {
+      this.now += 100;
+      for (const p of this.pages) if (p.video && !p.dead && !p.video.paused && p.rate) p.video.currentTime += 0.1 * p.rate;
+      for (const tm of [...this.timers].sort((a, b) => a.at - b.at)) {
+        if (tm.at > this.now || !this.timers.includes(tm) || tm.page.dead) continue;
+        if (tm.every) tm.at += tm.ms; else this.clearTimer(tm.id);
+        tm.fn(); await this.flush();
+      }
+      if (this.now % 1000 === 0) for (const p of this.pages) {
+        const v = p.view(); this.samples.push({ t: this.t(), page: p.name, api: this.api, ...v });
+        if (LOG) { const k = JSON.stringify([v.panel, v.words, v.badge, v.who]); if (k !== p.lastK) process.stderr.write(`${this.name} ${p.name} ${this.t()} ${JSON.stringify(v)}\n`); p.lastK = k; }
+      }
+    }
+  }
+  // checks over the samples taken from t0 on (or between t0 and t1)
+  seen(page, t0, t1 = Infinity) { return this.samples.filter((s) => s.page === page.name && s.t >= t0 && s.t <= t1); }
+}
+
+function expect(problems, cond, msg) { if (!cond) problems.push(msg); }
+const fmt = (s) => s ? `${s.t} s: panel ${s.panel}${s.words ? ' "' + s.words + '"' : ''}, badge "${s.badge}", playedWho ${s.who}` : 'no sample';
+
+// ---------- scenarios ----------
+const LOOP = (show, extra) => ({ live: true, ready: true, source_running: true, show, ...extra });
+const scenarios = {
+  // usertiming2 (2026-12-21): the owner stops, the loop's next show is ready, the owner pushes again at once and its
+  // connection is lost; the page joins the loop's show while the owner is on air (fault 1), compares the joined show's
+  // clock with the old one's and ends a playing show (fault 3), then shows "The demo loop starts in a moment." and
+  // the idle screen through the owner's reconnect window (fault 4); the badge says idle there (fault 7).
+  async ownerBackAtOnce(sim, P) {
+    const L0 = iso(-300), O1 = iso(40), L1 = iso(130), O2 = iso(178), L2 = iso(330);
+    sim.set(LOOP(L0)); const a = sim.open('a');
+    await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L0, live: true, ready: true }); await sim.run(5);
+    // the loop stopped and its show ended, the owner's first segments not out yet
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L0, show_ended: true }); await sim.run(10);
+    expect(P, a.view().badge === 'starting \u00b7 owner', 'the badge between the loop\'s stop and the owner\'s first segments: ' + a.view().badge);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O1, live: true }); await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O1, live: true, ready: true }); await sim.run(10);
+    a.rate = 0; a.fireEnded(); await sim.run(2);
+    let v = a.view();
+    expect(P, v.panel === 'gateEnded' && /demo loop has ended/.test(v.words) && /live stream starts/.test(v.words), 'the loop\'s end, owner next: ' + fmt(v && { t: sim.t(), ...v }));
+    await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the owner\'s show 10 s after the end: ' + fmt({ t: sim.t(), ...a.view() }));
+    await sim.run(40);
+    // the owner stops on purpose: its show ends, the loop starts a new one
+    sim.set({ show: O1, show_ended: true, source_running: true, starting: true }); await sim.run(10);
+    sim.set(LOOP(L1, { ready: false })); await sim.run(25);
+    sim.set(LOOP(L1)); await sim.run(5);
+    a.rate = 0; a.fireEnded(); await sim.run(1);
+    v = a.view();
+    expect(P, v.panel === 'gateEnded' && /^The stream has ended/.test(v.words) && /demo loop starts/.test(v.words), 'the owner\'s end, loop next: ' + fmt({ t: sim.t(), ...v }));
+    // the owner pushes again while the end panel is up; /api/live still names the loop's show
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L1, live: true, ready: true, source_running: true }); await sim.run(12);
+    v = a.view();
+    expect(P, a.switches.length === 2, 'joined the loop\'s show: ' + a.switches.length + ' joins');
+    expect(P, v.who === 'demo', 'the joined show is labelled the demo loop\'s (fault 1): playedWho ' + v.who);
+    // the owner's new show begins while the page plays the loop's show, which has ended with the takeover
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, live: true }); const tJoin = sim.t(); await sim.run(14);
+    // the owner's connection is lost 15 s after it went on air
+    sim.set({ endpoint: { state: 'owner' }, show: O2, reconnect_s: 119, live: true }); await sim.run(6);
+    sim.set({ endpoint: { state: 'owner' }, show: O2, reconnect_s: 113 });
+    const tCut = sim.t();
+    await sim.run(10);
+    const early = sim.seen(a, tJoin, sim.t()).filter((s) => s.panel === 'gateEnded');
+    expect(P, !early.length, 'no end panel over the loop\'s show playing after the join (fault 3): ' + fmt(early[0]));
+    // the page reaches the end of the loop's show during the owner's window
+    a.rate = 0; a.fireEnded(); await sim.run(3);
+    for (let r = 100; r > 0; r -= 10) { sim.set({ endpoint: { state: 'owner' }, show: O2, reconnect_s: r }); await sim.run(10); }
+    const win = sim.seen(a, tCut + 1, sim.t());
+    const bad = win.filter((s) => s.panel !== '-' && s.panel !== 'gateReconnect');
+    expect(P, !bad.length, 'only the reconnect slate during the owner\'s window (faults 4, 6): ' + fmt(bad[0]));
+    expect(P, win.some((s) => s.panel === 'gateReconnect'), 'the slate shows once the picture stopped in the window');
+    const badge = win.filter((s) => s.badge !== 'reconnecting \u00b7 owner');
+    expect(P, !badge.length, 'the badge says "reconnecting \u00b7 owner" through the window (fault 7): ' + fmt(badge[0]));
+    // the window runs out; the show ends, the loop starts
+    sim.set({ show: O2, show_ended: true, source_running: true, starting: true }); await sim.run(3);
+    v = a.view();
+    expect(P, v.panel === 'gateEnded' && /^The stream has ended/.test(v.words) && /demo loop starts/.test(v.words), 'after the window: ' + fmt({ t: sim.t(), ...v }));
+    sim.set(LOOP(L2, { ready: false })); await sim.run(30);
+    sim.set(LOOP(L2)); await sim.run(5);
+    expect(P, a.switches.length === 3 && a.view().panel === '-' && a.view().who === 'demo', 'joins the loop after the window: ' + fmt({ t: sim.t(), ...a.view() }));
+    const idle = sim.seen(a, 0).filter((s) => /gateIdle|gateErr/.test(s.panel));
+    expect(P, !idle.length, 'never the idle screen or the error panel: ' + fmt(idle[0]));
+    expect(P, !a.reloads, 'no reload');
+  },
+
+  // The owner's connection is lost and it comes back under the same name, the same show going on, with a square
+  // 180-2d picture. The rejoin must reload (another projection than the player was built for), as the join of a next
+  // show does (fault 2); with the same projection it joins in place and keeps the show's sender.
+  async rejoinChecksProjection(sim, P) {
+    for (const back of ['180-2d', null]) {
+      const O = iso(-100);
+      sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true });
+      const a = sim.open(back ? 'proj' : 'same');
+      await sim.run(15);
+      sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 100, live: true }); await sim.run(5);
+      sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 95 }); await sim.run(10);
+      a.rate = 0; await sim.run(20);
+      expect(P, a.view().panel === 'gateReconnect', `${a.name}: slate once the picture stopped: ` + fmt({ t: sim.t(), ...a.view() }));
+      sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, projection: back }); await sim.run(20);
+      if (back) expect(P, a.reloads === 1 && a.switches.length === 0, `${a.name}: reload for a return as ${back}: ${a.reloads} reloads, ${a.switches.length} in-place joins`);
+      else {
+        expect(P, a.switches.length === 1 && !a.reloads, `${a.name}: rejoin in place: ${a.switches.length} joins, ${a.reloads} reloads`);
+        expect(P, a.view().panel === 'gateReconnect', `${a.name}: the slate stays until the picture moves: ` + fmt({ t: sim.t(), ...a.view() }));
+        await sim.run(4);
+        expect(P, a.view().panel === '-' && a.view().who === 'owner', `${a.name}: playing again, the owner's show: ` + fmt({ t: sim.t(), ...a.view() }));
+      }
+      a.dead = true; sim.pages = [];
+    }
+  },
+
+  // The window runs out while the slate is up: the end panel at the next poll, not 15 s later (fault 6).
+  async windowRunsOut(sim, P) {
+    const O = iso(-100), L = iso(60);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true });
+    const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 60 }); await sim.run(12);
+    a.rate = 0; await sim.run(30);
+    expect(P, a.view().panel === 'gateReconnect', 'slate: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.set({ show: O, show_ended: true, source_running: true, starting: true }); const t = sim.t(); await sim.run(4);
+    const s = sim.seen(a, t).find((x) => x.panel === 'gateEnded');
+    expect(P, s && s.t - t <= 3 && /^The stream has ended/.test(s.words) && /demo loop starts/.test(s.words), 'end panel within one poll of the window\'s end: ' + fmt(s || { t: sim.t(), ...a.view() }));
+    sim.set(LOOP(L)); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the loop: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=ffmpeg over SRT: the manifest turns static when the connection is lost, so show_ended and reconnect_s
+  // come together and the element fires ended. A playing page and a visitor arriving then must read the same thing:
+  // the slate (FFMPEG-GUEST-GRACE.md defect 3). The guest's show was joined by dash.js by itself; when the grace runs
+  // out its end is a stream's, not the demo loop's (defect 1).
+  async ffmpegLostGuest(sim, P) {
+    const L0 = iso(-300), G = iso(30), L1 = iso(200);
+    sim.set(LOOP(L0)); const a = sim.open('a'); await sim.run(20);
+    sim.set({ endpoint: { state: 'handover' }, show: L0, live: true, ready: true }); await sim.run(4);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true }); await sim.run(20);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); await sim.run(10);
+    a.dashShow = G; a.video.currentTime = 0;           // dash.js follows the new manifest by itself
+    await sim.run(40);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(20);
+    a.rate = 0; a.fireEnded(); await sim.run(2);
+    const b = sim.open('b'); await sim.run(10);
+    expect(P, a.view().panel === 'gateReconnect' && b.view().panel === 'gateReconnect', `both the slate: a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    await sim.run(60);
+    const bad = sim.seen(a, sim.t() - 70).filter((s) => s.panel !== 'gateReconnect');
+    expect(P, !bad.length, 'the slate through the grace on the playing page: ' + fmt(bad[0]));
+    expect(P, a.view().badge === 'reconnecting \u00b7 guest', 'badge: ' + a.view().badge);
+    sim.set({ show: G, show_ended: true, source_running: true, starting: true }); await sim.run(4);
+    const v = a.view();
+    expect(P, v.panel === 'gateEnded' && /^The stream has ended/.test(v.words), 'the guest\'s stream has ended, not the demo loop: ' + fmt({ t: sim.t(), ...v }));
+    sim.set(LOOP(L1)); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the loop: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=ffmpeg: dash.js moves to the loop's manifest by itself after a guest, and the element then stands
+  // still on it (a decode error). That show is the one on air: no end panel (FFMPEG-GUEST-GRACE.md defect 2).
+  async ffmpegStallOnCurrentShow(sim, P) {
+    const G = iso(-100), L = iso(20);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set(LOOP(L)); await sim.run(20);
+    a.dashShow = L; a.video.currentTime = 0; await sim.run(12);
+    a.rate = 0; const t = sim.t(); await sim.run(40);
+    const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
+    expect(P, !bad.length, 'no panel over a stall on the show on air: ' + fmt(bad[0]));
+    expect(P, a.view().who === 'demo', 'the element\'s show is the loop\'s: playedWho ' + a.view().who);
+  },
+
+  // A guest that stops on purpose keeps its slot through the grace: the playing page, once its show has ended, says
+  // what a visitor arriving then is told (the held panel), and joins the loop after the grace.
+  async guestStops(sim, P) {
+    const G = iso(-100), L = iso(160);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 110 }, show: G, show_ended: true }); await sim.run(30);
+    a.rate = 0; a.fireEnded(); await sim.run(5);
+    const b = sim.open('b'); await sim.run(10);
+    expect(P, a.view().panel === 'gateHeld' && b.view().panel === 'gateHeld', `both the held panel: a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    sim.set({ show: G, show_ended: true, source_running: true, starting: true }); await sim.run(4);
+    expect(P, /demo loop starts/.test(a.view().words), 'the loop next: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.set(LOOP(L)); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the loop: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+};
+
+const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));
+const out = {};
+for (const [name, fn] of Object.entries(scenarios)) {
+  if (only.length && !only.some((o) => name.includes(o))) continue;
+  const sim = new Sim(name), problems = [];
+  try { await fn(sim, problems); } catch (e) { problems.push('threw: ' + (e.stack || e)); }
+  out[name] = { problems, log: sim.pages.flatMap((p) => p.log.map((l) => p.name + ' ' + l)).slice(-30) };
+}
+process.stdout.write(JSON.stringify(out, null, 1) + '\n');

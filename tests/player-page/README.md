@@ -1,4 +1,4 @@
-# Player page: its scripts' cache keys, who it turns away, its order and its security headers
+# Player page: its scripts' cache keys, who it turns away, its order, how it follows shows and its security headers
 
 The player page ([services/hoast-player/index.html](../../services/hoast-player/index.html)) loads its own code from [services/hoast-player/js/](../../services/hoast-player/js/), in the order [shared.js](../../services/hoast-player/js/shared.js) describes. nginx serves that folder with no Cache-Control, so a browser may keep an old copy of a script without asking. The `?v=` on each `<script src="/js/...">` is what makes it fetch a changed file: the first 8 hex digits of the file's sha256 (`shasum -a 256 services/hoast-player/js/live.js | cut -c1-8`, or `sha256sum` on Linux). This test fails when a key no longer matches its file.
 
@@ -46,6 +46,25 @@ It runs `orderFromMpd` from [player.js](../../services/hoast-player/js/player.js
 - the stereo keep-alive set's `value="2"` is never read;
 - a whole-file WebM set is read from its header's byte range, and only that much is used when the server ignores `Range`;
 - the real VOD and live init segments give 16 channels, when this checkout has them.
+
+## How the live page follows shows
+
+A show is what one sender sends from its start to its end (the demo loop, an owner, a guest). The live page plays about 30 s behind the server, so what it shows is decided by the show it plays as much as by what `/api/live` says now: which sender's show it plays, when that show has ended, what comes next, and what to say while a sender whose connection was lost may still come back.
+
+```bash
+python3 tests/player-page/test_live_shows.py
+node tests/player-page/live_shows_sim.mjs --log     # what each simulated page showed, second by second
+```
+
+[live_shows_sim.mjs](live_shows_sim.mjs) loads [live.js](../../services/hoast-player/js/live.js) in node against a simulated `/api/live`, a simulated video element and a stand-in for the player library, on a simulated clock. Its scenarios are sequences measured on the local stack, and it checks that:
+
+- a show the page joins is named by the sender `/api/live` named while that show was on air, not by whoever is on air when the page joins it (an owner back on air while the page joins the demo loop's show);
+- the page does not end a show that plays on after a join, and does not end the show on air when its element stands still;
+- through an owner's reconnect window the page shows only the reconnect slate, never the end panel, "The demo loop starts in a moment." or the idle screen, and the Broadcast badge says "reconnecting · owner";
+- the end panel comes at the first poll after the window runs out under the slate;
+- a sender back in the same show with another projection reloads the page, and with the same projection the page rejoins in place and keeps the slate until the picture moves;
+- under PACKAGER=ffmpeg, where a lost SRT connection ends the show at once, a playing page and a visitor arriving then both read the slate, and a guest's show that dash.js joined by itself ends as a stream's, not the demo loop's;
+- a guest that stops on purpose: the playing page, once its show has ended, says what a new visitor is told (the held panel), and joins the demo loop after the grace.
 
 ## The pages' security headers
 
