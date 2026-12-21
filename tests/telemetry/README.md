@@ -13,6 +13,7 @@ python3 tests/telemetry/test_own_project.py
 python3 tests/telemetry/test_owner_session.py
 python3 tests/telemetry/test_retention.py
 python3 tests/telemetry/test_viewers_waiting.py
+python3 tests/telemetry/test_start_in_flight.py
 ```
 
 | File | What it checks |
@@ -27,5 +28,6 @@ python3 tests/telemetry/test_viewers_waiting.py
 | `test_owner_session.py` | A late beat or end message from a direct SRT owner session whose latch has already ended neither keeps alive nor ends the owner who latched next. |
 | `test_retention.py` | Past `GUEST_RETENTION_DAYS` the guest logs keep only the network part of an address and a masked stream name, as the privacy notice promises. The Telegram messages it checks, which leave the box, carry only the masked forms. |
 | `test_viewers_waiting.py` | A page still open after a guest's stream ended counts as waiting for the demo loop to come back: its `/api/live` polls count, as manifest polls did already, so the loop resumes at the end of the guest's grace. They count as nothing else; the audience figures stay the pages that fetched the stream. A failed poll or another `/api/` call does not count. |
+| `test_start_in_flight.py` | `/api/live` reports the demo loop as starting only from a start until it is on air or stopped: a guest or an owner taking over ends it at once. It used to stay true for 120 s after any start, so a stream taken over within two minutes of the loop's start showed "Starting the stream" and the badge "starting · demo" through the guest's grace. |
 
 What reaches the container logs is tested in [tests/privacy](../privacy/README.md). CI runs all of these on every push to main and on every release tag ([.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml)).

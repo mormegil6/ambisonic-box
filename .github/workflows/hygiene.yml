@@ -98,6 +98,9 @@ jobs:
       - name: a page waiting on the idle screen counts as waiting, so the demo loop comes back after a guest
         run: python3 tests/telemetry/test_viewers_waiting.py
 
+      - name: the page shows the demo loop as starting only while its start is in flight
+        run: python3 tests/telemetry/test_start_in_flight.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

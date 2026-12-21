@@ -774,6 +774,18 @@ def source_start():
         return {"ok": True, "state": "starting"}
 
 
+def start_in_flight(now):
+    """Whether the demo loop was started in the last 120 s and not stopped since.
+
+    The player shows "Starting the stream" and the badge "starting · demo" on
+    this. Without the stop check it stayed true for 120 s after a start that a
+    guest or an owner had already ended: a stream taken over within two minutes
+    of the loop's start showed the loop as starting through the guest's grace
+    or the owner's reconnect window (measured 2026-12-21, 120 s after the
+    loop's start to the second)."""
+    return now - _last_start[0] < 120 and _last_start[0] > _last_stop[0]
+
+
 def source_stop(reason="manual", kill_after_s=None):
     """kill_after_s bounds docker's SIGTERM grace (-t). The guest handover
     passes a small value because it answers a held RTMP callback with a hard
@@ -857,7 +869,7 @@ def live_probe():
             "segment_age_s": seg_age,
             "source_running": _src_cache[1],
             "on_demand": IDLE_STOP_MIN > 0,
-            "starting": now - _last_start[0] < 120,
+            "starting": start_in_flight(now),
             "mpd": mpd,
             # off is a state, not an absence: the dashboard overlays this over
             # stats.json and would otherwise drop the row again. Unlike
