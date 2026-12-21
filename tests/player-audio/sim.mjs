@@ -673,6 +673,130 @@ export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5, st
     };
 }
 
+// ---- a live show of several Periods and its HTTP origin ---------------------
+
+// Serves encoder runs as Periods of one live manifest, as earshot's GPAC
+// packager writes them (PACKAGER=gpac, dash-package.sh): every run is a
+// Period of the same manifest, whose availabilityStartTime is the first
+// run's and never moves; run k's Period starts where it began on that axis,
+// (fromMs - runs[0].fromMs) / 1000, its segments carry their run's own
+// timeline from zero, and its files are its own (prefixed p<k>-, as GPAC's
+// template names each run's files after the run). A run ends when the next
+// one starts, or at untilMs if given (a gap before the next); a run that has
+// ended gets its Period@duration, what it wrote (an Early Terminated
+// Period). Nothing leaves the window (GPAC's time-shift buffer is longer
+// than any scenario). ended: the clock ms after which the manifest is
+// static with mediaPresentationDuration, as GPAC's dmode=dynlast writes it
+// at the end of a show. runs: [{ fromMs, untilMs, files, mpd }], fixtures
+// built with SegmentTimeline addressing, as for makeLiveServer.
+export function makePeriodServer(clock, runs, { ended = null } = {}) {
+    const re = /(<Representation\s+id="([^"]+)"[\s\S]*?<SegmentTemplate\s)([^>]*?)(>\s*<SegmentTimeline>)([\s\S]*?)(<\/SegmentTimeline>)/g;
+    const t0 = runs[0].fromMs;
+    const parsed = runs.map((run, k) => {
+        const reps = new Map();
+        for (const m of run.mpd.matchAll(re)) {
+            const ts = +/timescale="(\d+)"/.exec(m[3])[1];
+            const start = +((/startNumber="(\d+)"/.exec(m[3]) || [0, 1])[1]);
+            const segs = [];
+            let t = 0, n = start;
+            for (const S of m[5].matchAll(/<S\s([^>]*)\/>/g)) {
+                const at = /\bt="(\d+)"/.exec(S[1]); if (at) t = +at[1];
+                const d = +/\bd="(\d+)"/.exec(S[1])[1];
+                const r = +((/\br="(\d+)"/.exec(S[1]) || [0, 0])[1]);
+                for (let j = 0; j <= r; j++) { segs.push({ n: n++, t, d }); t += d; }
+            }
+            reps.set(m[2], { ts, segs });
+        }
+        const body = /<Period[^>]*>([\s\S]*?)<\/Period>/.exec(run.mpd)[1];
+        const endMs = run.untilMs != null ? run.untilMs : (k + 1 < runs.length ? runs[k + 1].fromMs : Infinity);
+        return { ...run, k, reps, body, startS: (run.fromMs - t0) / 1000, endMs };
+    });
+    const head = /^[\s\S]*?<MPD[^>]*>/.exec(runs[0].mpd)[0];
+    const AST = '1970-01-01T00:00:00Z', ZERO_MS = 86400000;
+    const astMs = Date.parse(AST) + ZERO_MS + t0;
+    const ast = new Date(astMs).toISOString();
+    // indices of the segments of one representation of run written by now
+    const written = (run, rep, now = clock.now) => {
+        const out = [];
+        const until = Math.min(now, run.endMs);
+        rep.segs.forEach((s, i) => { if (run.fromMs + (s.t + s.d) / rep.ts * 1000 <= until) out.push(i); });
+        return out;
+    };
+    const started = (now = clock.now) => parsed.filter((r) => r.fromMs <= now);
+    const isEnded = (now = clock.now) => ended != null && now >= ended;
+    const mpdLog = [];
+    let reads = 0;
+    function periodXml(run, now) {
+        let span = 0;
+        const body = run.body.replace(re, (all, h, id, attrs, open, tl, close) => {
+            const rep = run.reps.get(id);
+            const w = written(run, rep, now);
+            if (w.length) span = Math.max(span, (rep.segs[w[w.length - 1]].t + rep.segs[w[w.length - 1]].d) / rep.ts);
+            const lines = w.map((i, j) => '<S ' + (j === 0 ? 't="' + rep.segs[i].t + '" ' : '') + 'd="' + rep.segs[i].d + '" />');
+            return h + attrs.replace(/initialization="/, 'initialization="p' + run.k + '-').replace(/media="/, 'media="p' + run.k + '-')
+                + open + lines.join('') + close;
+        });
+        const done = now >= run.endMs || isEnded(now);
+        return '<Period id="p' + run.k + '" start="PT' + run.startS.toFixed(3) + 'S"'
+            + (done ? ' duration="PT' + span.toFixed(3) + 'S"' : '') + '>' + body + '</Period>';
+    }
+    function manifest() {
+        const readNo = ++reads;
+        const now = clock.now;
+        const ps = started(now);
+        if (!ps.length) return undefined;
+        const fin = isEnded(now);
+        let mhead = head.replace(/\s+mediaPresentationDuration="[^"]*"/, '');
+        if (fin) {
+            const last = ps[ps.length - 1];
+            let span = 0;
+            for (const rep of last.reps.values()) { const w = written(last, rep, now); if (w.length) span = Math.max(span, (rep.segs[w[w.length - 1]].t + rep.segs[w[w.length - 1]].d) / rep.ts); }
+            mhead = mhead.replace(/type="static"/, 'type="static" mediaPresentationDuration="PT' + (last.startS + span).toFixed(3) + 'S"');
+        } else {
+            const published = new Date(Date.parse(AST) + ZERO_MS + now).toISOString();
+            mhead = mhead.replace(/type="static"/, 'type="dynamic" availabilityStartTime="' + ast + '" publishTime="' + published
+                + '" minimumUpdatePeriod="PT2S" timeShiftBufferDepth="PT600S"');
+        }
+        mpdLog.push({ atMs: now, readNo, periods: ps.length, ended: fin });
+        return Buffer.from(mhead + ps.map((r) => periodXml(r, now)).join('') + '</MPD>');
+    }
+    return {
+        mpdLog,
+        periodStarts: parsed.map((r) => r.startS),
+        astAt() { return ast; },
+        runAt(ms) { const ps = started(ms); return ps.length ? ps[ps.length - 1].k : -1; },
+        // every segment of representation id written by clock ms, across the
+        // Periods, with its run, its name and its presentation time
+        listedAll(id, ms = clock.now) {
+            const out = [];
+            for (const run of started(ms)) {
+                const rep = run.reps.get(id);
+                for (const i of written(run, rep, ms)) {
+                    const s = rep.segs[i];
+                    out.push({ run: run.k, n: s.n, t: run.startS + s.t / rep.ts, d: s.d / rep.ts,
+                               name: 'p' + run.k + '-chunk-stream' + id + '-' + String(s.n).padStart(5, '0') + '.m4s' });
+                }
+            }
+            return out;
+        },
+        ast,
+        get(path) {
+            if (path === 'manifest.mpd') return manifest();
+            const m = /^p(\d+)-(.+)$/.exec(path);
+            if (!m) return undefined;
+            const run = parsed[+m[1]];
+            if (!run || run.fromMs > clock.now) return undefined;
+            const seg = /^chunk-stream(\w+)-(\d+)\.m4s$/.exec(m[2]);
+            if (!seg) return run.files.get(m[2]);
+            const rep = run.reps.get(seg[1]);
+            if (!rep) return undefined;
+            const i = rep.segs.findIndex((s) => s.n === +seg[2]);
+            if (i < 0 || written(run, rep).indexOf(i) < 0) return undefined;
+            return run.files.get(m[2]);
+        },
+    };
+}
+
 // ---- install the globals the feed reads ------------------------------------
 
 export function installGlobals(clock, doc) {

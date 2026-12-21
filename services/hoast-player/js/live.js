@@ -74,7 +74,7 @@ function schedule(ms) {
 }
 
 function show(id) {
-    ['gateIdle', 'gateWait', 'gateHeld', 'gateErr'].forEach(function (k) {
+    ['gateIdle', 'gateWait', 'gateEnded', 'gateHeld', 'gateErr'].forEach(function (k) {
         var e = document.getElementById(k); if (e) e.hidden = (k !== id);
     });
     var g = document.getElementById('gate'); if (g) g.hidden = false;
@@ -137,6 +137,85 @@ function stopWaiting() {
     waitLeft = null;
 }
 
+// THE END OF A SHOW. A show ends when its sender stops on purpose: earshot
+// turns the manifest static (dash-end.sh), and the element plays what is
+// left and fires ended. The page says so for SHOW_END_MS, then joins the next
+// show in place once /api/live reports one ready (a new value in p.show), so
+// the sound goes on without the tap a reload would cost; it reloads instead
+// when the next show needs another ambisonic order or projection than the
+// running player was built for (hoast360.switchSource). With nothing to
+// follow, the idle gate comes back as for any stop (pollGate).
+var SHOW_END_MS = 10000;
+// the show the player plays (p.show, its availabilityStartTime), its
+// projection and who sent it; showEndedAt: when it ended, null while it plays
+var playedShow = null, playedProj = null, playedWho = '', showEndedAt = null, joining = false;
+
+function playing(p) {
+    playedShow = p.show || null;
+    playedProj = projectionOf(p);
+    playedWho = sourceLabel(p);
+}
+
+// The projection the player shows for p: no declaration is 360-2d, `360`
+// is `360-2d`, and ?projection= in this page's address outranks both
+// (chooseProjection in player.js).
+function projectionOf(p) {
+    return chooseProjection(p.projection, 'sender').value;
+}
+
+// Who is on air after the end: owner, guest, the demo loop, or nobody yet.
+function nextUp(p) {
+    if (p.owner) return 'owner';
+    var st = p.endpoint && p.endpoint.state;
+    if (st === 'live' || st === 'handover') return 'guest';
+    if (p.source_running || p.starting) return 'demo';
+    return '';
+}
+
+function showEndPanel(p) {
+    var next = nextUp(p);
+    var msg = document.getElementById('gateEndedMsg');
+    var sub = document.getElementById('gateEndedSub');
+    // the demo loop gives way to a live stream: say which ended
+    if (msg) msg.textContent = playedWho === 'demo' && next && next !== 'demo'
+        ? 'The demo loop has ended.' : 'The stream has ended.';
+    if (sub) {
+        sub.textContent = next === 'demo' ? 'The demo loop starts in a moment.'
+            : next ? 'The live stream starts in a moment.' : '';
+        sub.hidden = !next;
+    }
+    show('gateEnded');
+}
+
+function onShowEnded() {
+    if (!gateStarted || showEndedAt !== null) return;
+    showEndedAt = Date.now();
+    showEndPanel(window.__LAST_P__ || {});
+    schedule(3000);
+    // and a poll at once, for who comes next
+    pollGateFirst = false;
+    pollGate();
+}
+
+function joinNextShow(p) {
+    if (joining) return;
+    joining = true;
+    var mpd = p.mpd || window.__MPD__ || '/dash/hoast_demo.mpd';
+    orderFromMpd(mpd).then(function (order) {
+        joining = false;
+        var h = window.hoast360;
+        var same = h && typeof h.switchSource === 'function' && h.order === order
+            && projectionOf(p) === playedProj;
+        if (!same || !h.switchSource(mpd)) { location.reload(); return; }
+        loudness.order = order;
+        loudnessFromLive(p);
+        playing(p);
+        showEndedAt = null;
+        var g = document.getElementById('gate'); if (g) g.hidden = true;
+        schedule(10000);
+    });
+}
+
 function beginPlayback() {
     if (gateStarted) return;
     // Belt and braces for the re-armed case. Clearing gateStarted to
@@ -148,6 +227,7 @@ function beginPlayback() {
     if (gateRearmed) { location.reload(); return; }
     gateStarted = true;
     stopWaiting();
+    playing(window.__LAST_P__ || {});
     schedule(10000);        // keep probing, slower: the badge must stay honest
     var g = document.getElementById('gate'); if (g) g.hidden = true;
     // Whichever manifest the box is currently writing (from /api/live);
@@ -201,6 +281,17 @@ function pollGate() {
         .then(function (p) {
             setBadge(p);
             showBuildVersion(p.version);
+            if (gateStarted && showEndedAt !== null) {
+                showEndPanel(p);
+                if (Date.now() - showEndedAt < SHOW_END_MS) return;
+                if (p.ready && p.show && p.show !== playedShow && !p.show_ended) {
+                    joinNextShow(p);
+                    return;
+                }
+                // still on its way: the panel stays up
+                if (nextUp(p) || p.live) return;
+                // nothing follows: the idle gate below, as for any stop
+            }
             // The source can stop under a session that already started:
             // on-demand idling does exactly that once nobody has been
             // fetching segments for TEL_IDLE_STOP_MIN. Without this the
@@ -210,8 +301,12 @@ function pollGate() {
             // up - is then unreachable for precisely the people who
             // need it. The same hazard the telemetry-down branch below
             // already guards against, on the path that is now common.
-            if (gateStarted && p.on_demand && !p.live
-                    && !p.source_running && !p.starting) {
+            // Not while someone else is taking over (nextUp), and not while
+            // the element still plays out a show that has ended (the viewer
+            // is 30 s behind the end): the end panel comes first, from the
+            // ended event.
+            if (gateStarted && p.on_demand && !p.live && !nextUp(p)
+                    && !(p.show_ended && showEndedAt === null)) {
                 gateRearmed = true;
                 gateStarted = false;
                 var g0 = document.getElementById('gate');
@@ -294,6 +389,12 @@ function requestStart(btn) {
 }
 
 function init() {
+    // media events do not bubble; caught on the way down instead, as the
+    // player builds its element only once playback begins
+    document.addEventListener('ended', function (e) {
+        if (e.target && e.target.tagName === 'VIDEO') onShowEnded();
+    }, true);
+
     // Asked before Start (playabilityCheck in player.js): /api/start sits
     // behind the gate, so a visitor whose browser can never play the stream
     // would otherwise ask the server for a real encode and wait 45 s to find

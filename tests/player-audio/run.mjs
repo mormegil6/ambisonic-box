@@ -17,7 +17,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { Clock, SimAudioContext, SimElement, SimDocument, makeFetch, makeLiveServer, installGlobals } from './sim.mjs';
+import { Clock, SimAudioContext, SimElement, SimDocument, makeFetch, makeLiveServer, makePeriodServer, installGlobals } from './sim.mjs';
 import { decodeReference } from './reference.mjs';
 import { SCENARIOS } from './scenarios.mjs';
 import { judge, writeWav } from './judge.mjs';
@@ -604,6 +604,57 @@ function liveDashAudioLoader(clock, el, live, plan, mp, attempts, log, initFor, 
     el.addEventListener('seeked', () => { gen++; busy = false; upTo = el.currentTime; load(); });
 }
 
+// dash.js loading the audio of a live show of several Periods on the
+// Chromium route (makePeriodServer): the segments the origin lists, across
+// the Periods in presentation order, from the playhead on, up to AHEAD_S
+// past it. Each Period brings its own init, loaded before its first segment,
+// as dash.js loads each Period's init when it starts its stream. A request
+// carries the segment's presentation time (startTime: the Period's start
+// plus the segment's time in its run, as dash.js 4.7.4's
+// FragmentRequest.startTime is) and the Period it belongs to
+// (mediaInfo.streamInfo: id and start).
+function periodDashAudioLoader(clock, el, live, plan, mp, attempts, log) {
+    const AHEAD_S = 20;
+    let upTo = null, busy = false, gen = 0, initRun = -1;
+    function emit(type, req, body) {
+        mp.emit('fragmentLoadingCompleted', { request: Object.assign({ mediaType: 'audio', type, representationId: '1' }, req),
+            response: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) });
+    }
+    function load() {
+        if (busy) return;
+        if (upTo === null) upTo = el.currentTime;
+        const all = live.listedAll('1');
+        const s = all.find((x) => x.t + x.d > upTo + 1e-6);
+        if (!s || s.t > el.currentTime + AHEAD_S) return;
+        const streamInfo = { id: 'p' + s.run, start: live.periodStarts[s.run] };
+        if (s.run !== initRun) {
+            initRun = s.run;
+            const init = live.get('p' + s.run + '-init-stream1.m4s');
+            if (init) emit('InitializationSegment', { mediaInfo: { streamInfo }, url: 'http://fixture/p' + s.run + '-init-stream1.m4s' }, init);
+        }
+        busy = true;
+        const g = gen;
+        const n = (attempts.get(s.name) || 0) + 1;
+        attempts.set(s.name, n);
+        const p = plan(s.name, n, 'http://fixture/' + s.name) || { ms: 30 };
+        log.push({ atMs: clock.now, path: s.name, query: '', attempt: n, plan: p, by: 'dash.js', run: s.run });
+        const body = live.get(s.name);
+        const ast = new Date(Date.parse(live.ast) + (s.t + s.d) * 1000);
+        clock.setTimeout(() => {
+            busy = false;
+            if (g !== gen) { load(); return; }
+            if (body) {
+                emit('MediaSegment', { startTime: s.t, duration: s.d, url: 'http://fixture/' + s.name, availabilityStartTime: ast,
+                                       mediaInfo: { streamInfo } }, body);
+                upTo = s.t + s.d;
+            }
+            load();
+        }, p.ms);
+    }
+    clock.setInterval(load, 100);
+    el.addEventListener('seeked', () => { gen++; busy = false; upTo = el.currentTime; load(); });
+}
+
 // dash.js's refresh of a live manifest (live.dashMpd: { everyS, fromS,
 // applyMs }): it reads the manifest once as the feed is attached (its load
 // before playback), then every everyS seconds from context second fromS,
@@ -643,6 +694,20 @@ function initWrittenLater(bytes) {
     return b;
 }
 
+// A later Period's files: its inits written at its own start, as GPAC
+// writes each run's (their mvhd creation times differ, measured on the
+// local stack 2026-12-21: no two runs' inits had the same bytes).
+function periodFiles(files, k) {
+    const out = new Map(files);
+    for (const [name, bytes] of files) {
+        if (!/^init-/.test(name)) continue;
+        let b = bytes;
+        for (let j = 0; j < k; j++) b = initWrittenLater(b);
+        out.set(name, b);
+    }
+    return out;
+}
+
 async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
     const fx = fxs[0];
     const clock = new Clock();
@@ -657,9 +722,17 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
     const attempts = new Map();
     const plan = sc.plan ? sc.plan(fx) : () => null;
     const L = sc.live || null;
-    const live = L ? makeLiveServer(clock, fxs.map((f, i) => ({
-        fromMs: i === 0 ? -L.onAirS * 1000 : restartsOf(L)[i - 1] * 1000, files: f.files, mpd: f.mpd })),
-        { windowSegs: L.windowSegs || 100, stale: L.stale || {}, ast: L.ast || (() => null), fixedAst: !!L.fixedAst, noPub: !!L.noPub }) : null;
+    // live.periods: the runs are Periods of one manifest (makePeriodServer),
+    // as earshot's GPAC packager writes them; live.gapS: how long before the
+    // next run each run ends (one number, or one per run)
+    const runStarts = L ? fxs.map((f, i) => (i === 0 ? -L.onAirS * 1000 : restartsOf(L)[i - 1] * 1000)) : [];
+    const gapOf = (k) => (L && L.gapS != null ? [].concat(L.gapS)[Math.min(k, [].concat(L.gapS).length - 1)] : 0);
+    const live = !L ? null : L.periods
+        ? makePeriodServer(clock, fxs.map((f, i) => ({ fromMs: runStarts[i],
+            untilMs: i + 1 < fxs.length ? runStarts[i + 1] - gapOf(i) * 1000 : (L.endAtS != null ? L.endAtS * 1000 : null),
+            files: i > 0 ? periodFiles(f.files, i) : f.files, mpd: f.mpd })), { ended: L.endedAtS != null ? L.endedAtS * 1000 : null })
+        : makeLiveServer(clock, fxs.map((f, i) => ({ fromMs: runStarts[i], files: f.files, mpd: f.mpd })),
+            { windowSegs: L.windowSegs || 100, stale: L.stale || {}, ast: L.ast || (() => null), fixedAst: !!L.fixedAst, noPub: !!L.noPub });
     globalThis.fetch = makeFetch(clock, live || fx.files, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, fetchLog, attempts);
     const quiet = console.log, warn = console.warn, dbg = console.debug, err = console.error;
     const feedLog = [];
@@ -967,7 +1040,8 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         const epochLog = [];
         let epochSeen = feed.epoch;
         clock.setInterval(() => { if (feed.epoch !== epochSeen) { epochSeen = feed.epoch; epochLog.push({ at: clock.now / 1000, epoch: epochSeen }); } }, 5);
-        if (sc.native && live) liveDashAudioLoader(clock, el, live, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog,
+        if (sc.native && live && L.periods) periodDashAudioLoader(clock, el, live, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog);
+        else if (sc.native && live) liveDashAudioLoader(clock, el, live, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog,
             (k, bytes) => (k > 0 && L.cachedInit ? null : k > 0 && L.newInit ? initWrittenLater(bytes) : bytes), dashMpd ? dashMpd.appliedAt : null);
         else if (sc.native) dashAudioLoader(clock, el, fx, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, mp, attempts, fetchLog);
         const playAt = (sc.playAt != null ? sc.playAt : 0.5) * 1000;
@@ -994,7 +1068,28 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         // dash.js's and the page's business, which the sim does not
         // model; the scenario says which way it goes (see scenarios.mjs).
         const after = L ? [].concat(L.rejoinAfterS || 0) : [];
-        if (L) restartsOf(L).forEach((at, k) => {
+        if (L && L.periods) {
+            // dash.js plays from one Period into the next by itself; where a
+            // run ended before the next began it waits at the end of the
+            // Period (the picture holds still) and then moves to the next
+            // Period's start, as dash.js 4.7.4 and 5.3.0 did on the local
+            // stack (2026-12-21, scratch/periods): modelled as a seek that
+            // settles after the gap
+            const ends = live.periodStarts.map((st, k) => {
+                const segs = live.listedAll('1', Infinity).filter((x) => x.run === k);
+                return segs.length ? segs[segs.length - 1].t + segs[segs.length - 1].d : st;
+            });
+            live.periodStarts.forEach((st, k) => {
+                if (k === 0) return;
+                const gap = st - ends[k - 1];
+                if (gap <= 0.001) return;
+                let done = false;
+                const id = clock.setInterval(() => {
+                    if (done || el.paused || el.seeking) return;
+                    if (el.currentTime >= ends[k - 1]) { done = true; clock.clear(id); el.seek(st, gap * 1000); }
+                }, 5);
+            });
+        } else if (L) restartsOf(L).forEach((at, k) => {
             clock.setTimeout(() => {
                 if (L.rejoin === 'jump') el.jumpTo(L.rejoinTo || 0, k + 1);
                 else el.seek(L.rejoinTo || 0, 20, k + 1);
@@ -1020,7 +1115,9 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
             verdict = { pass: ok, problems: ok ? [] : [since === null ? 'the feed never handed over to the element audio'
                 : 'the feed handed over ' + since.toFixed(2) + ' s after the play, later than ' + sc.degradeWithinS + ' s'],
                 expected: out, summary: since === null ? 'never handed over' : 'handed over ' + since.toFixed(2) + ' s after the play' };
-        } else verdict = judge({ sc, fx: L ? { runs: fxs } : fx, el, out, sr: SR, playAtMs: playAt, endMs,
+        } else verdict = judge({ sc, fx: L ? { runs: fxs, periodStarts: L.periods ? live.periodStarts : null,
+                periodEnds: L.periods ? live.periodStarts.map((st, k) => { const g = live.listedAll('1', Infinity).filter((x) => x.run === k); return g.length ? g[g.length - 1].t + g[g.length - 1].d : st; }) : null } : fx,
+            el, out, sr: SR, playAtMs: playAt, endMs,
             fallback: gate ? { gate, silent: sc.fallbackSilent ? sc.fallbackSilent(fx) : [] } : null });
         if (process.env.PA_LAGTRACE && verdict.lagTrace) fs.writeFileSync(process.env.PA_LAGTRACE + '-' + sc.name + '.json', JSON.stringify(verdict.lagTrace));
         // NEVER DECODE AGAIN WHAT HAS FAILED TO DECODE. A decoder given the

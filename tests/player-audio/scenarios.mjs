@@ -73,7 +73,13 @@
 // availabilityStartTime; by default each run's is its own, as earshot's),
 // noPub (no publishTime), and dashMpd ({ everyS, fromS, applyMs }: dash.js
 // refreshes the manifest every everyS seconds from context second fromS and
-// fires 'manifestLoaded', and loads by it applyMs later, run.mjs) }. check({ counters, fetchLog, mpdLog })
+// fires 'manifestLoaded', and loads by it applyMs later, run.mjs), periods
+// (the runs are Periods of one manifest that keeps its
+// availabilityStartTime, as earshot's GPAC packager writes them,
+// makePeriodServer in sim.mjs: restartAtS starts the next Period, the
+// picture plays on into it, and gapS, one number or one per run, ends each
+// run that long before the next, which the picture waits out at the end of
+// the Period) }. check({ counters, fetchLog, mpdLog })
 // returns problems beyond the sound, also given decodeLog (every decode
 // asked for, with doneAtMs once it has landed, run.mjs), epochLog (each
 // change of the feed's epoch, { at, epoch }), dashMpdLog (each
@@ -2012,5 +2018,38 @@ export const SCENARIOS = [
         frames: { fps: 30, refreshHz: 60 },
         lagTolMs: 0.5,
         mainThread: { tasks: longTasks(0.5, 22, 1, 0.4) },
+    },
+    // ---- a show of several Periods (earshot's GPAC packager) ----
+    {
+        name: 'periods-next-run',
+        what: 'a show of two Periods: the second run starts at 15 s as a new Period of the same manifest, right where the first ends, and the picture plays on into it',
+        runS: 40,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, periods: true },
+    },
+    {
+        name: 'periods-gap',
+        what: 'a show of two Periods with 4 s between the first run\'s end and the second\'s start, which the picture waits out',
+        runS: 44,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, gapS: 4, periods: true },
+    },
+    {
+        name: 'periods-three-runs',
+        what: 'a show of three Periods, the second one short (8 s), each starting right where the one before ends',
+        runS: 50,
+        live: { onAirS: 40, delayS: 10, restartAtS: [12, 20], periods: true },
+    },
+    {
+        name: 'periods-chromium',
+        what: 'the Chromium route through a show of two Periods: dash.js loads each Period\'s init and segments, with presentation times',
+        runS: 40,
+        native: true,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, periods: true },
+    },
+    {
+        name: 'periods-chromium-gap',
+        what: 'the Chromium route through two Periods with a 4 s gap between them',
+        runS: 44,
+        native: true,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, gapS: 4, periods: true },
     },
 ];

@@ -81,9 +81,20 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
     for (let k = 0; k < len; k++) {
         const j = media[k] < 0 ? -1 : media[k] - delaySmp;
         if (j < 0) continue;
-        const R = runOf(spanOf[k]);
+        let R = runOf(spanOf[k]), jj = j;
+        if (fx.periodStarts) {
+            // a show of several Periods: the picture's time is presentation
+            // time; the Period it falls in says the run, and the run's own
+            // media time is the time since the Period's start (nothing past
+            // the end of what the run wrote)
+            const P = j / sr;
+            let r = 0;
+            while (r + 1 < fx.periodStarts.length && fx.periodStarts[r + 1] <= P + 1e-9) r++;
+            if (P >= fx.periodEnds[r] - 1e-9) continue;
+            R = fx.runs[r]; jj = j - Math.round(fx.periodStarts[r] * sr);
+        }
         const pOf = placementOf(R), ref = R.ref;
-        const q = j < pOf.length ? pOf[j] : -1;
+        const q = jj >= 0 && jj < pOf.length ? pOf[jj] : -1;
         if (q >= 0 && q < ref[0].length) for (let c = 0; c < nch; c++) expected[c][k] = ref[c][q];
     }
 
