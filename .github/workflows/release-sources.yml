@@ -73,7 +73,9 @@ jobs:
           # The only change to FFmpeg's source any release has made: the
           # suggestedPresentationDelay floor in dashenc.c. Anything else that
           # edits or patches the tree is not described here, so it stops the job.
-          other=$(grep -nE 'sed -i|git apply|patch -p|\.patch|\.diff' "$df" | grep -v 'suggestedPresentationDelay=.*libavformat/dashenc.c' || true)
+          # The nginx-rtmp module's patches (since v1.7.2, the frame-rate fix)
+          # change nginx-rtmp, not FFmpeg, and are left out of this check.
+          other=$(grep -nE 'sed -i|git apply|patch -p|\.patch|\.diff' "$df" | grep -v 'suggestedPresentationDelay=.*libavformat/dashenc.c' | grep -v 'nginx-rtmp' || true)
           [ -z "$other" ] || { echo "::error::the Dockerfile edits more than this job describes: $other"; exit 1; }
           if grep -q 'libavformat/dashenc.c' "$df"; then
             floor=$(sed -n 's/^ARG DASH_SPD_FLOOR=//p' "$df")
