@@ -35,8 +35,12 @@ the ninth cover a source the page did not attach that has data and never
 plays, a recovery from a decode error in the seconds after the page's own join
 and before it has played, and hoast360's re-attach of a join that has no
 metadata yet; and those of round 9's finding 5 cover the rejoin of a sender's
-show after it came back, on a source slow to start. Every scenario runs at
-four poll phases.
+show after it came back, on a source slow to start. The stand-in for the
+player library runs the player's own watchdogs (its re-attach 2 s after an
+emptied that leaves no metadata, its reload of a torn-down element and its 60 s
+stall reload), so the scenarios of the architecture review of 2026-12-22 check
+that those are the last resorts the page's comments name. Every scenario runs
+at four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

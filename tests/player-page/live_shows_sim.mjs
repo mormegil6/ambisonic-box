@@ -81,29 +81,39 @@ class Page {
     };
     ctx.window = ctx;
     ctx.LIVE_AT_START = ctx.fetch('/api/live').then((r) => r.json());
+    // hoast360's own watchdogs (hoast360.js, initialize), as page.w: the emptied listener (2 s after an emptied, an
+    // element at readyState 0 with nothing buffered is re-attached in place, once per collapse), the interval every
+    // STALL_CHECK_INTERVAL_MS (15 s: two ticks in a row at readyState 0 with nothing buffered re-attach in place, or
+    // reload once that is spent; with the element neither ended nor held, no clock change for STALL_RELOAD_MS, 60 s,
+    // reloads), and what arms and disarms them (a pause, which the element fires before ended, silences both until the
+    // next play; holdStall and switchSource restart the 60 s; switchSource and a moving clock re-arm the re-attach). The
+    // simulated element has nothing buffered exactly while its readyState is 0, and no tab is hidden.
+    const w = page.w = { userPaused: false, started: false, tried: false, ticks: 0, lastAt: 0, lastT: null };
+    const recoverInPlace = (why) => { if (w.tried) return false; w.tried = true; w.ticks = 0; page.note('hoast360 re-attach: ' + why); page.attach(); return true; };
+    page.hoastEmptied = () => { if (w.userPaused || page.video.paused || !w.started) return;
+      sim.addTimer(page, () => { if (page.video._rs === 0) recoverInPlace('emptied'); }, 2000, false); };
+    page.hoastTimeupdate = () => { const t = page.video._t;
+      if (t !== w.lastT) { w.lastT = t; w.lastAt = sim.now; }
+      if (t > 0) w.tried = false; };
+    const tick = () => {
+      const v = page.video;
+      if (w.userPaused || v.paused) return;
+      w.ticks = v._rs === 0 && w.started ? w.ticks + 1 : 0;
+      if (w.ticks >= 2) { if (recoverInPlace('torn down')) return; page.note('hoast360 reload: torn down'); ctx.location.reload(); return; }
+      if (v.ended || page.held) { w.lastAt = sim.now; return; }
+      if (sim.now - w.lastAt > 60000) { page.note('hoast360 reload: no progress for 60 s'); ctx.location.reload(); }
+    };
     ctx.hoast360 = {
       order: 3,
-      holdStall: (on) => { page.held = !!on; },
+      holdStall: (on) => { page.held = !!on; w.lastAt = sim.now; },
       // the first attach: the element's first source fires no emptied, and loadedmetadata after the call returns
       // (measured 2026-12-22 in Chrome 159 and Safari 27.2, scratch/periods/emptied-probe.mjs)
       initialize: () => { page.video = page.newVideo(); page.rate = 1; page.dashShow = sim.api.show; page.note('initialize');
+        w.started = true; w.lastAt = sim.now; sim.addTimer(page, tick, 15000, true);
         sim.addTimer(page, () => page.fire('loadedmetadata'), 0, false); },
-      // an in-place attach (dash.js's attachSource): the old source goes at once, and one emptied comes as a task after
-      // the call returns (the HTML load algorithm queues it), here at the next 100 ms step, with loadedmetadata after it
-      // (measured as for initialize: one emptied per switchSource in both browsers, loadedmetadata 8 to 194 ms later),
-      // or page.metaS seconds after the call if a scenario sets it. The new source has no data (readyState 1 from its
-      // metadata on, 0 before) until it has started, page.startS later (START_S unless a scenario sets it); an attach
-      // before that throws the load away and starts it afresh
-      switchSource: (url) => { page.switches.push(sim.t()); page.video._t = 0; page.video.ended = false; page.rate = 0;
-        page.video._rs = 0; page.video._seeking = false;
-        if (page.startTimer) sim.clearTimer(page.startTimer);
-        page.startTimer = sim.addTimer(page, () => { page.rate = 1; page.video._rs = 4; page.startTimer = null; },
-          (page.startS == null ? START_S : page.startS) * 1000, false);
-        page.dashShow = sim.api.show; page.dvrStart = null; page.note('switchSource');
-        const meta = () => { if (page.video._rs < 1) page.video._rs = 1; page.fire('loadedmetadata'); };
-        sim.addTimer(page, () => { page.fire('emptied'); if (page.metaS == null) meta(); }, 0, false);
-        if (page.metaS != null) sim.addTimer(page, meta, page.metaS * 1000, false);
-        return true; },
+      // an in-place attach of the page's (switchSource): page.attach() below, which the player's re-attach shares
+      switchSource: (url) => { page.switches.push(sim.t()); page.dashShow = sim.api.show; page.dvrStart = null; page.note('switchSource');
+        w.lastAt = sim.now; w.tried = false; page.attach(); return true; },
       videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
         ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow), isDynamic: page.dashStatic !== true } }) } : null,
         getDashMetrics: () => ({ getCurrentDVRInfo: () => page.dvr() }),
@@ -116,6 +126,24 @@ class Page {
     ctx.init();
   }
   note(s) { this.log.push(this.sim.t() + ' ' + s); }
+  // An in-place attach (dash.js's attachSource), by the page (switchSource) or by the player itself (its re-attach):
+  // the old source goes at once, and one emptied comes as a task after the call returns (the HTML load algorithm queues
+  // it), here at the next 100 ms step, with loadedmetadata after it (measured: one emptied per switchSource in Chrome 159
+  // and Safari 27.2, loadedmetadata 8 to 194 ms later, scratch/periods/emptied-probe.mjs), or page.metaS seconds after
+  // the call if a scenario sets it. The new source has no data (readyState 1 from its metadata on, 0 before) until it
+  // has started, page.startS later (START_S unless a scenario sets it); an attach before that throws the load away and
+  // starts it afresh. The player's play() after the attach (_playAfterAttach) ends a pause, here at the emptied.
+  attach() {
+    const page = this, sim = this.sim, v = this.video;
+    v._t = 0; v.ended = false; page.rate = 0; v._rs = 0; v._seeking = false;
+    if (page.startTimer) sim.clearTimer(page.startTimer);
+    page.startTimer = sim.addTimer(page, () => { page.rate = 1; v._rs = 4; page.startTimer = null; },
+      (page.startS == null ? START_S : page.startS) * 1000, false);
+    if (page.metaTimer) sim.clearTimer(page.metaTimer);
+    const meta = () => { page.metaTimer = null; if (v._rs < 1) v._rs = 1; page.fire('loadedmetadata'); };
+    sim.addTimer(page, () => { page.w.userPaused = false; page.fire('emptied'); if (page.metaS == null) meta(); }, 0, false);
+    if (page.metaS != null) page.metaTimer = sim.addTimer(page, meta, page.metaS * 1000, false);
+  }
   // The element. Its clock (_t) runs at page.rate; setting currentTime is a seek, and fires seeking with the element
   // already at its target and seeked after it, as a browser does; a new source (initialize, switchSource) fires emptied.
   // _rs is its readyState and _seeking a seek that waits for data (a scenario sets them for a source that cannot play).
@@ -137,7 +165,9 @@ class Page {
   }
   zeroRead() { this.zeroReads = 1; }
   // the element's events, to the page's capturing listeners on document
-  fire(type) { if (!this.video || this.dead) return; const target = this.readVideo(); for (const fn of this.listeners[type] || []) fn({ type, target }); }
+  // (the page's listeners capture on document, so they run before the player's own on the element)
+  fire(type) { if (!this.video || this.dead) return; const target = this.readVideo(); for (const fn of this.listeners[type] || []) fn({ type, target });
+    if (type === 'emptied') this.hoastEmptied(); else if (type === 'timeupdate') this.hoastTimeupdate(); }
   // dash.js's DVR window for the show it reads: from page.dvrStart (0 unless a scenario sets it) to that show's age,
   // a second short of the live edge
   dvr() {
@@ -155,7 +185,8 @@ class Page {
     return { panel, words, badge: (e.stLive || {}).textContent || '', who: this.ctx.playedWho, show: this.ctx.playedShow,
       ct: this.video ? Math.round(this.video._t * 10) / 10 : null };
   }
-  fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
+  // the element pauses as it ends (the HTML spec fires pause before ended), which the player takes for the viewer's
+  fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; this.w.userPaused = true; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
   // PACKAGER=ffmpeg, as measured 2026-12-22: dash.js reads the next show's manifest (its manifest info names the new
   // show) 7.0 to 10.9 s before the picture gets there (its forward buffer at that moment, bufferTimeAtTopQuality 8 s
   // plus a segment in flight); the picture plays on in the old show's buffer meanwhile, and crosses by a jump of its
@@ -1138,11 +1169,13 @@ const scenarios = {
 
   // The page joins the loop's next show on a link where the new source has no metadata for 4 s and data at 20 s. 2 s
   // after the join's emptied the element is at readyState 0 with no buffer, so hoast360 re-attaches it in place (a
-  // second emptied the page did not cause). That is the page's slow start going on, not a source that cannot play: one
-  // join, no stuck source, the picture plays once it has started.
+  // second emptied the page did not cause), which throws the load away and starts it afresh, once: the re-attach's own
+  // emptied finds the attempt spent. That is the page's slow start going on, not a source that cannot play: one join,
+  // one re-attach, no stuck source, no reload, the picture plays once the second load has started.
   // Sequence: composed: hoast360's re-attach 2 s after an emptied whose element is at readyState 0 with no buffer is
-  // from the code (hoast360.js, its emptied listener and _recoverInPlace); metadata 4 s and data 20 s after a join were
-  // not measured (locally the metadata came 8 to 194 ms after the emptied, emptied-probe 2026-12-22).
+  // from the code (hoast360.js, its emptied listener and _recoverInPlace, modelled in the stand-in); metadata 4 s and
+  // data 20 s after a join were not measured (locally the metadata came 8 to 194 ms after the emptied, emptied-probe
+  // 2026-12-22).
   async slowStartReattachedBeforeMetadata(sim, P) {
     const O = iso(-100), L = iso(20);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -1150,11 +1183,12 @@ const scenarios = {
     sim.set(LOOP(L, { show_by: 'demo' }));
     a.metaS = 4; a.startS = 20; a.rate = 0; a.fireEnded(); await sim.run(12);
     const tj = a.switches[0];
-    await sim.run(Math.max(0, tj + 2.1 - sim.t()));
-    expect(P, a.video._rs === 0, 'no metadata 2 s after the join: readyState ' + a.video._rs);
-    a.fire('emptied');
-    await sim.run(Math.max(0, tj + 25 - sim.t()));
-    expect(P, a.switches.length === 1 && !a.reloads, `one join through the re-attach: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads`);
+    await sim.run(Math.max(0, tj + 2.3 - sim.t()));
+    const re = a.log.filter((l) => /hoast360 re-attach/.test(l));
+    expect(P, re.length === 1, 'the player re-attached the join with no metadata 2 s after its emptied: ' + JSON.stringify(re));
+    await sim.run(Math.max(0, tj + 2.1 + 20 + 5 - sim.t()));
+    expect(P, a.switches.length === 1 && !a.reloads && a.log.filter((l) => /hoast360 re-attach/.test(l)).length === 1,
+      `one join and one re-attach, no reload: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads, ` + JSON.stringify(a.log.filter((l) => /hoast360/.test(l))));
     expect(P, !a.ctx.liveEvents.some((e) => /^stuck source/.test(e.kind)), 'no stuck source: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
     expect(P, a.view().ct >= 3 && a.view().who === 'demo' && a.view().panel === '-', 'playing the loop\'s show: ' + fmt({ t: sim.t(), ...a.view() }));
   },
@@ -1211,6 +1245,41 @@ const scenarios = {
     await sim.run(50);
     expect(P, a.switches.length === 2 && a.switches[1] - ts <= 30 && !a.reloads, `rejoined the show on air after its picture stood again: joins ${JSON.stringify(a.switches)}, stood at ${ts}, ${a.reloads} reloads`);
   },
+
+  // ---- architecture review of 2026-12-22, D4: the player's own watchdogs, modelled in the stand-in ----
+
+  // The stand-in's 60 s reload is the last resort the page's comments name: a picture that stands still while
+  // /api/live does not answer (so the page can decide nothing) is reloaded by the player 60 to 75 s after it stopped,
+  // the interval's 15 s check deciding when.
+  // Sequence: from the code (hoast360.js, the interval watchdog); a telemetry outage this long while playing was not
+  // run.
+  async watchdogStallReload(sim, P) {
+    const L = iso(-100);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(30);
+    sim.down = true; a.rate = 0; const ts = sim.t();
+    await sim.run(80);
+    const r = a.log.find((l) => /hoast360 reload: no progress/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
+    expect(P, a.reloads === 1 && tr - ts >= 60 && tr - ts <= 76, `the player reloaded 60 to 75 s after the picture stopped: ${a.reloads} reloads, stopped at ${ts}, ` + JSON.stringify(a.log.filter((l) => /hoast360/.test(l))));
+  },
+
+  // A join whose source gets no metadata at all: the player re-attaches it 2 s after its emptied, and reloads once two
+  // of its 15 s checks find it at readyState 0 with nothing buffered, held or not. The page itself joins nothing more
+  // (its own attach is a start, however slow).
+  // Sequence: from the code (hoast360.js, the emptied listener and the interval's torn-down check); a join that never
+  // gets metadata was not seen on the stack.
+  async watchdogJoinWithoutMetadata(sim, P) {
+    const O = iso(-100), L = iso(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ show: O, show_by: 'owner', show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    sim.set(LOOP(L, { show_by: 'demo' }));
+    a.metaS = 1000; a.startS = 1000; a.rate = 0; a.fireEnded(); await sim.run(12);
+    const tj = a.switches[0];
+    await sim.run(Math.max(0, tj + 40 - sim.t()));
+    const r = a.log.find((l) => /hoast360 reload: torn down/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
+    expect(P, a.switches.length === 1 && a.reloads === 1 && tr - tj >= 15 && tr - tj <= 33,
+      `one join, one re-attach, a reload 15 to 30 s on: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads, ` + JSON.stringify(a.log.filter((l) => /hoast360/.test(l))));
+  },
+
 };
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));

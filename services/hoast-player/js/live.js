@@ -463,10 +463,25 @@ function joinNextShow(p) {
 // joining again every REJOIN_MS threw away every start longer than that
 // (review of 2026-12-22, round 9, finding 5). From that point the stand-still
 // is no longer the sender's absence, so the stall watchdog is released
-// (backReleased), once, and its reload 60 s after the attach is the last
-// resort for a start that never comes; a sender lost again holds it again. A
-// sender that does not come back ends the show, and the end panel follows
-// (onShowEnded).
+// (backReleased), once, and the player's own watchdogs are the last resort
+// for a start that never comes (THE PLAYER'S WATCHDOGS below); a sender lost
+// again holds it again. A sender that does not come back ends the show, and
+// the end panel follows (onShowEnded).
+//
+// THE PLAYER'S WATCHDOGS (hoast360.js, initialize), which the page's own
+// rules rely on as the last resort. For a source that has its metadata
+// (readyState 1 or more): a reload after 60 s with no change of the clock,
+// counted afresh at every attach (switchSource) and every holdStall call, and
+// suspended while the element has ended, while the stall is held, and while
+// the tab is hidden. For a source still without metadata (readyState 0, nothing
+// buffered): a re-attach in place 2 s after its emptied, which throws the load
+// away and starts it afresh once (switchSource re-arms it, so a join whose
+// manifest and init segment take more than 2 s is loaded twice), and a reload
+// once two checks 15 s apart find it so, 15 to 30 s later, held or not. Both
+// are silent after a pause until the next play, and the element pauses as it
+// ends. Locally the metadata came 8 to 194 ms after a join's emptied
+// (emptied-probe, 2026-12-22), so only the 60 s reload has stood behind the
+// page's rules in any run (architecture review of 2026-12-22, D4).
 var REJOIN_MS = 15000;
 var reconnecting = false, backAt = null, backReleased = false, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
 // endLost: the show ended while its sender's connection was lost
@@ -906,8 +921,9 @@ function followShow(p) {
         // stuck (a decode error the player's own recovery did not get past,
         // measured under PACKAGER=ffmpeg after dash.js moved to the loop's
         // show by itself, FFMPEG-GUEST-GRACE.md case e). Rejoined in place, no
-        // panel, at most every 30 s; the player's stall watchdog (a reload at
-        // 60 s) stays the last resort. A paused element is the viewer's. Only
+        // panel, at most every 30 s; the player's watchdogs (its reload after
+        // 60 s without progress, for a source with metadata) stay the last
+        // resort. A paused element is the viewer's. Only
         // a picture that played on its source and then stood still: a source
         // that has not started yet is a start, however slow, and a rejoin
         // would throw its load away (round 8). A source the page did not
