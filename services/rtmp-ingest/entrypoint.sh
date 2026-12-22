@@ -63,6 +63,29 @@ case "${RTMP_OWNER_KEY}" in
         ;;
 esac
 
+# Both keys are pasted by envsubst into nginx.conf.template, inside single
+# quotes in `if ($arg_token = '...')`. A quote or a backslash there ends or
+# escapes the string, and nginx expands a $ inside it as a variable, so a key
+# carrying any of them would either stop nginx or compare against something
+# else than the key. Space and control characters cannot travel in a stream
+# key either. Keys from scripts/setup.sh are hexadecimal and never hit this.
+for var in RTMP_OWNER_KEY LOOP_SOURCE_KEY; do
+    eval "val=\${$var}"
+    case "$val" in
+        *[\'\\\$\;{}\ ]*|*[![:print:]]*)
+            echo "[rtmp-ingest] REFUSING TO START: $var contains a quote, backslash, \$, ;, { }, a space" >&2
+            echo "[rtmp-ingest] or a control character, which would break the nginx configuration it is" >&2
+            echo "[rtmp-ingest] written into. Use letters, digits and . _ ~ - (./scripts/setup.sh generates one)." >&2
+            exit 1 ;;
+    esac
+    # 32 characters: 128 bits as hex, the shortest key setup.sh would ever make
+    # (it makes 48). A shorter key still works; it is only easier to guess.
+    if [ "${#val}" -lt 32 ]; then
+        echo "[rtmp-ingest] WARNING: $var is ${#val} characters long. Anyone who guesses it can publish;" >&2
+        echo "[rtmp-ingest] ./scripts/setup.sh generates a 48-character (192-bit) key." >&2
+    fi
+done
+
 # A sender may add ,projection=<value> after the stream key, and /auth then
 # takes the part of the name (or of the token) before the first comma as the key
 # (nginx.conf.template). A key that itself contains a comma still works on its

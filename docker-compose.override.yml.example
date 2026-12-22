@@ -61,12 +61,14 @@ services:
   # srt://<your-public-address>:8891 with the same streamid and passphrase.
   # That is the whole recipe: an address, a port and your key.
   #
-  # A key is enough because SRT's passphrase is the connection's AES key, not
-  # a password checked after parsing - libsrt refuses the handshake before a
-  # byte of payload is demuxed. It is also less exposure than the guest
-  # endpoint on 8890, which takes no key at all. What it costs: the port is
-  # scannable, GUEST_MAX_TEMP_C/GUEST_MAX_MBPS do not apply to owner sessions,
-  # and whoever holds the passphrase can broadcast. Use a generated one.
+  # A key is enough because SRT derives the key that unwraps the stream's AES
+  # key from the passphrase (PBKDF2), and libsrt refuses a caller whose
+  # passphrase does not unwrap it during the handshake (enforced encryption,
+  # libsrt's default), before a byte of payload is demuxed. It is also less
+  # exposure than the guest endpoint on 8890, which takes no key at all. What
+  # it costs: the port is scannable, GUEST_MAX_TEMP_C/GUEST_MAX_MBPS do not
+  # apply to owner sessions, and whoever holds the passphrase can broadcast.
+  # Use a generated one.
   #
   # A VPN address (Tailscale/WireGuard) instead keeps the port off the
   # internet entirely, if you have one.
