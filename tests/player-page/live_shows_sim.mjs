@@ -1090,6 +1090,19 @@ const scenarios = {
     expect(P, !panel.length, 'no panel over the playing picture from the next poll on: ' + fmt(panel[0]));
     expect(P, sameShowSim(a.ctx.playedShow, G), 'plays the guest\'s show: ' + a.ctx.playedShow);
   },
+
+  // A source dash.js opens on the show on air (decode recovery, not the page's attach) has data at 8 s (readyState 4,
+  // not seeking), so the stuck-source check passes it, but it never plays. The page rejoins the show on air by the
+  // still-picture rule within 30 s instead of leaving it to the player's 60 s reload (round 9 review, probe A).
+  // Sequence: composed: the decode recovery on the show on air and a picture standing still are measured
+  // (TAKEOVER-DECODE.md, auto-smoke1); their combination with readyState 4 is not.
+  async probeRecoveryWithDataNeverPlays(sim, P) {
+    const L = iso(-100);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(40);
+    a.rate = 0; a.video._rs = 4; a.fire('emptied'); a.video._t = 20; a.fire('timeupdate'); const tr = sim.t();
+    await sim.run(45);
+    expect(P, a.switches.length >= 1 && a.switches[0] - tr <= 30, `rejoined within 30 s: joins ${JSON.stringify(a.switches)}, reset at ${tr}`);
+  },
 };
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));

@@ -871,10 +871,12 @@ function followShow(p) {
         // 60 s) stays the last resort. A paused element is the viewer's. Only
         // a picture that played on its source and then stood still: a source
         // that has not started yet is a start, however slow, and a rejoin
-        // would throw its load away (round 8; a source the page did not
-        // attach that never plays is checkStuck's)
+        // would throw its load away (round 8). A source the page did not
+        // attach is rejoined here too: checkStuck covers only one that is
+        // still seeking or without data at 8 s, and one with data that never
+        // plays would otherwise wait for the 60 s reload
         var vid = document.querySelector('video');
-        if (vPlayed && Date.now() - lastMoveAt > REJOIN_MS && vid && !vid.paused
+        if ((vPlayed || !ownAttach) && Date.now() - lastMoveAt > REJOIN_MS && vid && !vid.paused
                 && p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
                 && Date.now() - stillRejoinAt > 30000) {
             console.warn('live: the picture stands still on the show on air; rejoining');
