@@ -34,7 +34,9 @@ picture ends before a poll reports it (with that poll failing too); those of
 the ninth cover a source the page did not attach that has data and never
 plays, a recovery from a decode error in the seconds after the page's own join
 and before it has played, and hoast360's re-attach of a join that has no
-metadata yet. Every scenario runs at four poll phases.
+metadata yet; and those of round 9's finding 5 cover the rejoin of a sender's
+show after it came back, on a source slow to start. Every scenario runs at
+four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

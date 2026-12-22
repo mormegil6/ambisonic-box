@@ -1158,6 +1158,59 @@ const scenarios = {
     expect(P, !a.ctx.liveEvents.some((e) => /^stuck source/.test(e.kind)), 'no stuck source: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
     expect(P, a.view().ct >= 3 && a.view().who === 'demo' && a.view().panel === '-', 'playing the loop\'s show: ' + fmt({ t: sim.t(), ...a.view() }));
   },
+
+  // ---- round 9, finding 5: the rejoin after a sender came back, on a source that is slow to start ----
+
+  // reconnectSlowStart12, 25 and 40: the owner's connection is lost, the picture stops under the slate, the owner is
+  // back under the same name and the show goes on; the picture has not moved, so the page rejoins the show in place
+  // REJOIN_MS after the owner's return, and the new source takes 12, 25 or 40 s to start. That start is the page's own
+  // attach: one rejoin, the slate until the picture moves, then the owner's show playing, and the player's stall
+  // watchdog (a reload after 60 s without progress) released at the rejoin as the last resort for a source that never
+  // starts. On the page before this change the reconnecting branch rejoined every REJOIN_MS while the picture stood,
+  // and so threw away every start longer than 15 s (25 s and 40 s: never playing, a rejoin every 15 s).
+  // Sequence: composed: the owner lost and back under the same name and the page's rejoin in place under the slate
+  // are measured (periods runs, RECONNECT.md); a start longer than the local stack's 3 s is the same join on a slower
+  // link (as slowStart25).
+  ...Object.fromEntries([12, 25, 40].map((startS) => ['reconnectSlowStart' + startS, async (sim, P) => {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'owner' }, show: O, show_by: 'owner', reconnect_s: 100, live: true }); await sim.run(5);
+    sim.set({ endpoint: { state: 'owner' }, show: O, show_by: 'owner', reconnect_s: 95 }); await sim.run(10);
+    a.rate = 0; await sim.run(20);
+    expect(P, a.view().panel === 'gateReconnect' && a.held, 'the slate, the watchdog held: ' + fmt({ t: sim.t(), ...a.view() }));
+    a.startS = startS;
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const tb = sim.t();
+    await sim.run(20);
+    expect(P, a.switches.length === 1 && a.switches[0] - tb <= 20, `rejoined within 20 s of the owner's return: joins ${JSON.stringify(a.switches)}, back at ${tb}`);
+    const tj = a.switches[0];
+    expect(P, !a.held, 'the stall watchdog released at the rejoin, the last resort for a start that never comes');
+    await sim.run(Math.max(0, tj + startS - 1 - sim.t()));
+    const slate = sim.seen(a, tb, sim.t()).filter((s) => s.panel !== 'gateReconnect');
+    expect(P, !slate.length, 'the slate until the picture moves: ' + fmt(slate[0]));
+    await sim.run(Math.max(0, tj + startS + 12 - sim.t()));
+    expect(P, a.switches.length === 1 && !a.reloads, `one rejoin, no reload, through a ${startS} s start: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads`);
+    expect(P, a.view().panel === '-' && a.view().ct >= 3 && a.view().who === 'owner' && !a.held,
+      `playing the owner's show ${startS} s after the rejoin, the watchdog free: held ${a.held}, ` + fmt({ t: sim.t(), ...a.view() }));
+  }])),
+
+  // After that rejoin's source has played, the owner's picture stands still again with the owner on air (the new
+  // Period's segments stop coming): the page rejoins again, since the rule spares only a start, not a source that
+  // played and stopped.
+  // Sequence: composed: the rejoin under the slate is measured (as above); a stop after it played is the stand-still
+  // of the still-picture rule (FFMPEG-GUEST-GRACE.md case e), not seen inside a reconnect.
+  async reconnectRejoinPlayedThenStands(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'owner' }, show: O, show_by: 'owner', reconnect_s: 100, live: true }); await sim.run(5);
+    sim.set({ endpoint: { state: 'owner' }, show: O, show_by: 'owner', reconnect_s: 95 }); await sim.run(10);
+    a.rate = 0; await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); await sim.run(20);
+    const tj = a.switches[0];
+    await sim.run(Math.max(0, tj + START_S + 5 - sim.t()));
+    a.rate = 0; const ts = sim.t();
+    await sim.run(50);
+    expect(P, a.switches.length === 2 && a.switches[1] - ts <= 30 && !a.reloads, `rejoined the show on air after its picture stood again: joins ${JSON.stringify(a.switches)}, stood at ${ts}, ${a.reloads} reloads`);
+  },
 };
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));

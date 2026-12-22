@@ -457,10 +457,18 @@ function joinNextShow(p) {
 // the earlier Period until the show ended). So once the show is ready and the
 // sender has been back REJOIN_MS, the page joins the show afresh in place
 // (joinShow), which starts at the new Period; the panel stays until the
-// picture moves. A sender that does not come back ends the show, and the end
-// panel follows (onShowEnded).
+// picture moves. The page joins again only a source that played and stood
+// still, or one it did not attach, as the still-picture rejoin does: a
+// source it attached that has not started yet is a start, however slow, and
+// joining again every REJOIN_MS threw away every start longer than that
+// (review of 2026-12-22, round 9, finding 5). From that point the stand-still
+// is no longer the sender's absence, so the stall watchdog is released
+// (backReleased), once, and its reload 60 s after the attach is the last
+// resort for a start that never comes; a sender lost again holds it again. A
+// sender that does not come back ends the show, and the end panel follows
+// (onShowEnded).
 var REJOIN_MS = 15000;
-var reconnecting = false, backAt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
+var reconnecting = false, backAt = null, backReleased = false, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
 // endLost: the show ended while its sender's connection was lost
 // (showEndPanel); stillRejoinAt: the last rejoin in place of a picture that
 // stood still on the show on air or of a source that could not play;
@@ -842,8 +850,9 @@ function followShow(p) {
     }
     lateAdoption(movedNow);
     if (p.reconnect_s != null) {
-        if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
-        backAt = null;
+        if (!reconnecting || backReleased) holdStall(true);
+        if (!reconnecting) { reconnecting = true; schedule(2000); }
+        backAt = null; backReleased = false;
         if (showEndedAt !== null) showEndPanel(p);
         // a picture that replays what it already showed (dash.js jumped back
         // inside the show) is no news from the sender: the slate stays over it
@@ -873,9 +882,13 @@ function followShow(p) {
             // the sender is back, and the same show goes on
             if (backAt === null) backAt = Date.now();
             if (p.ready && Date.now() - backAt > REJOIN_MS) {
-                console.warn('live: the sender is back and the picture has not moved; rejoining');
                 backAt = Date.now();
-                joinShow(p, function () { /* the slate stays until the picture moves */ });
+                if (!backReleased) { backReleased = true; holdStall(false); }
+                // not a source the page attached that has not started yet
+                if (vPlayed || !ownAttach) {
+                    console.warn('live: the sender is back and the picture has not moved; rejoining');
+                    joinShow(p, function () { /* the slate stays until the picture moves */ });
+                }
             }
             return true;
         }
