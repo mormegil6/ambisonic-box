@@ -158,6 +158,14 @@ function startWaiting() {
     waitTicker = setInterval(tickWait, 1000);
 }
 
+// "Starting the stream", with the server's countdown
+function showStarting(p) {
+    show('gateWait');
+    startWaiting();
+    if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
+        waitLeft = p.ready_in_s;
+}
+
 function stopWaiting() {
     if (waitTicker) { clearInterval(waitTicker); waitTicker = null; }
     waitLeft = null;
@@ -186,42 +194,63 @@ function sameShow(a, b) {
     return isFinite(x) && isFinite(y) ? Math.abs(x - y) < 2000 : a === b;
 }
 
-// WHO SENT A SHOW, as /api/live named its sender while that show was on air:
-// the first name heard for it wins. The page plays about 30 s behind the
-// server, so the sender on air NOW is often not the one of the show the page
-// plays or joins: a show joined while an owner was already back on air was
-// labelled the owner's although it was the demo loop's (measured 2026-12-21),
-// and a takeover names the new sender a few seconds before its show exists.
+// WHO SENT A SHOW. The page plays about 30 s behind the server, so the sender
+// on air NOW is often not the one of the show the page plays or joins: a show
+// joined while an owner was already back on air was labelled the owner's
+// although it was the demo loop's (measured 2026-12-21). /api/live's show_by
+// is telemetry's answer for p.show itself (who held the slot when that show
+// began) and wins. Without it (a telemetry from before it) the first name
+// heard while the show was on air stands, which is wrong for a page that
+// opens in the seconds of a takeover: the new sender is named then while the
+// show is still the old one's (measured 2026-12-22, 9 s under PACKAGER=ffmpeg).
+// Every show /api/live reported is listed, named or not (who ''), so that
+// elementShow's answer can be checked against them.
 var showWho = [];
 
+function entryOf(show) {
+    for (var i = showWho.length - 1; i >= 0; i--)
+        if (sameShow(showWho[i].show, show)) return showWho[i];
+    return null;
+}
+
 function noteShow(p) {
-    if (!p.show || p.show_ended) return;
-    var who = sourceLabel(p);
-    if (!who || whoOf(p.show)) return;
-    showWho.push({ show: p.show, who: who });
-    if (showWho.length > 50) showWho.shift();
+    if (!p.show) return;
+    var e = entryOf(p.show);
+    if (!e) {
+        e = { show: p.show, who: '' };
+        showWho.push(e);
+        if (showWho.length > 50) showWho.shift();
+    }
+    if (p.show_by) e.who = p.show_by;
+    else if (!e.who && !p.show_ended) e.who = sourceLabel(p);
 }
 
 function whoOf(show) {
-    for (var i = showWho.length - 1; i >= 0; i--)
-        if (sameShow(showWho[i].show, show)) return showWho[i].who;
-    return '';
+    var e = entryOf(show);
+    return e ? e.who : '';
 }
 
-// The show the element is on, from dash.js: the availabilityStartTime of the
-// manifest it plays from, the value /api/live calls show. dash.js follows a
-// new manifest at the same address by itself under PACKAGER=ffmpeg, where
-// every encoder run is a show, so a show the page did not join itself is
-// still known (the panel said "The demo loop has ended." for a guest's stream
-// before, FFMPEG-GUEST-GRACE.md). null when dash.js cannot say.
+// The show of the manifest dash.js plays from: its availabilityStartTime, the
+// value /api/live calls show. dash.js follows a new manifest at the same
+// address by itself under PACKAGER=ffmpeg, where every encoder run is a show,
+// so a show the page did not join itself is still known (the panel said "The
+// demo loop has ended." for a guest's stream before, FFMPEG-GUEST-GRACE.md).
+// It is the manifest's show, not yet the picture's: dash.js reads the next
+// manifest 8 to 10 s before the picture gets there (followShow). A value
+// /api/live never reported is no answer: dash.js 4.7.4 puts the manifest's
+// load time in its place when the attribute is missing, as in a static
+// manifest (DashManifestModel.getMpd), though it kept the dynamic manifest's
+// value after the switch to static in every run measured. null when dash.js
+// cannot say.
 function elementShow() {
     try {
         var mp = window.hoast360.videoPlayer.dash.mediaPlayer;
         var s = mp.getActiveStream();
         var af = s && s.getStreamInfo().manifestInfo.availableFrom;
         var t = af ? new Date(af).getTime() : NaN;
-        // a static manifest has no availabilityStartTime: no answer
-        return isFinite(t) && t > 0 ? new Date(t).toISOString() : null;
+        if (!isFinite(t) || t <= 0) return null;
+        var iso = new Date(t).toISOString();
+        return entryOf(iso) ? iso : null;
     } catch (e) {
         return null;
     }
@@ -235,6 +264,7 @@ function playing(p) {
     // the new show's clock starts afresh: a still element before the join
     // must not count against it, and its currentTime is not comparable
     lastVt = null; lastMoveAt = Date.now();
+    nextShow = null; nextSince = 0; jumpedAt = 0; endLost = false;
 }
 
 // The projection the player shows for p: no declaration is 360-2d, `360`
@@ -266,8 +296,14 @@ function nextUp(p) {
 // back), a stopped guest's grace the held panel, and otherwise the end.
 function showEndPanel(p) {
     var next = nextUp(p);
-    if (next === 'reconnect') { showReconnect(); return; }
+    if (next === 'reconnect') { endLost = true; showReconnect(); return; }
     if (next === 'grace') { showGrace(p); return; }
+    // The show ended with its sender's connection (PACKAGER=ffmpeg ends it at
+    // once) and the sender, or another, is connecting now: a visitor arriving
+    // is told "Starting the stream", so this page says it too, where it said
+    // "The stream has ended." with "The live stream starts in a moment."
+    // (review of 2026-12-22, a lost SRT guest back under ffmpeg).
+    if (endLost && heldFor(p) === 'starting') { showStarting(p); return; }
     var msg = document.getElementById('gateEndedMsg');
     var sub = document.getElementById('gateEndedSub');
     // the demo loop gives way to a live stream: say which ended
@@ -284,6 +320,7 @@ function showEndPanel(p) {
 function onShowEnded() {
     if (!gateStarted || showEndedAt !== null) return;
     showEndedAt = Date.now();
+    endLost = false;
     backAt = null;
     // The element stands still from here until the next show is joined,
     // which can take minutes (a guest's grace): no reload meanwhile.
@@ -320,6 +357,7 @@ function joinShow(p, then) {
 
 function joinNextShow(p) {
     joinShow(p, function () {
+        stopWaiting();
         holdStall(false);
         showEndedAt = null;
         reconnecting = false; backAt = null;
@@ -344,6 +382,12 @@ function joinNextShow(p) {
 // panel follows (onShowEnded).
 var REJOIN_MS = 15000;
 var reconnecting = false, backAt = null, lastVt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
+// nextShow: the show of the manifest dash.js reads, while the picture is still
+// on playedShow, and since when (the poll before it was first seen); jumpedAt:
+// when the element's clock last went back; endLost: the show ended while its
+// sender's connection was lost (showEndPanel); stillRejoinAt: the last rejoin
+// of a still picture on the show on air
+var nextShow = null, nextSince = 0, jumpedAt = 0, endLost = false, stillRejoinAt = 0;
 
 // Has the picture played since the last poll? At least half the time between
 // the polls counts: a stalled element nudged by a few hundredths of a second
@@ -357,6 +401,8 @@ function elementMoved() {
     movedNow = t !== null && lastVt !== null && !v.paused
         && t - lastVt >= 0.5 * (now - lastPollAt) / 1000;
     if (movedNow) lastMoveAt = now;
+    // the clock went back: the picture moved onto another timeline
+    if (t !== null && lastVt !== null && t < lastVt - 1) jumpedAt = now;
     lastVt = t; lastPollAt = now;
     return now - lastMoveAt < 2500;
 }
@@ -366,20 +412,35 @@ function holdStall(on) {
     if (h && typeof h.holdStall === 'function') h.holdStall(on);
 }
 
+// DASH.JS MOVED TO ANOTHER SHOW BY ITSELF (PACKAGER=ffmpeg, where every encoder
+// run is a show at the same address). It reads the next manifest 8 to 10 s
+// before the picture gets there (measured 2026-12-22: a guest's show named by
+// dash.js at 79.1 s while the loop's buffer still played, the picture on it
+// at 89.1 s), and the picture gets onto the new timeline, which starts again
+// from 0, only by a jump of its clock back. So the page takes the new show for
+// the one it plays only once the clock went back after dash.js named it (or in
+// the poll before): taken at the naming, a picture that then stood at the end
+// of the old show counted as a stall on the show on air, neither the end it
+// was nor recovered (review of 2026-12-22).
+function followElement(pollBefore) {
+    var es = elementShow();
+    if (!es || sameShow(es, playedShow)) { nextShow = null; return; }
+    if (!nextShow || !sameShow(nextShow, es)) { nextShow = es; nextSince = pollBefore; }
+    if (jumpedAt && jumpedAt >= nextSince) {
+        playedShow = es;
+        playedWho = whoOf(es) || playedWho;
+        nextShow = null;
+    }
+}
+
 // The page plays a show (gateStarted): follows it through a lost connection
 // and to its end. true when it decided what the page shows; false when the
 // idle checks in pollGate apply (a show playing, or an ended show with
 // nothing to follow).
 function followShow(p) {
+    var pollBefore = lastPollAt;
     var moving = elementMoved();
-    if (showEndedAt === null && movedNow) {
-        // dash.js may have moved to another show by itself (PACKAGER=ffmpeg)
-        var es = elementShow();
-        if (es && !sameShow(es, playedShow)) {
-            playedShow = es;
-            playedWho = whoOf(es) || playedWho;
-        }
-    }
+    if (showEndedAt === null) followElement(pollBefore);
     if (p.reconnect_s != null) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
         backAt = null;
@@ -422,6 +483,21 @@ function followShow(p) {
         if (Date.now() - lastMoveAt > 15000
                 && (p.show_ended || (p.show && playedShow && !sameShow(p.show, playedShow)))) {
             onShowEnded();
+            return true;
+        }
+        // A picture that stands still on the show on air has not ended: it is
+        // stuck (a decode error the player's own recovery did not get past,
+        // measured under PACKAGER=ffmpeg after dash.js moved to the loop's
+        // show by itself, FFMPEG-GUEST-GRACE.md case e). Rejoined in place, no
+        // panel, at most every 30 s; the player's stall watchdog (a reload at
+        // 60 s) stays the last resort. A paused element is the viewer's.
+        var vid = document.querySelector('video');
+        if (Date.now() - lastMoveAt > REJOIN_MS && vid && !vid.paused
+                && p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
+                && Date.now() - stillRejoinAt > 30000) {
+            console.warn('live: the picture stands still on the show on air; rejoining');
+            stillRejoinAt = Date.now();
+            joinShow(p, function () {});
             return true;
         }
         // playing: the idle checks in pollGate apply (the source stopped
@@ -499,8 +575,11 @@ function fetchBuildVersionOnce() {
 // asks afresh.
 var pollGateFirst = true;
 function pollGate() {
+    // ?page=live: telemetry counts these polls, and only these, as a page
+    // waiting for the demo loop to come back (viewers() in collect.py); the
+    // answer at load is every page's, the on-demand page's too
     var answer = pollGateFirst ? LIVE_AT_START
-        : fetch('/api/live', { cache: 'no-store' })
+        : fetch('/api/live?page=live', { cache: 'no-store' })
             .then(function (r) { return r.json(); });
     pollGateFirst = false;
     answer
@@ -549,10 +628,7 @@ function pollGate() {
                 return beginPlayback();
             }
             if (p.live || p.source_running || p.starting || heldFor(p) === 'starting') {
-                show('gateWait');
-                startWaiting();
-                if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
-                    waitLeft = p.ready_in_s;
+                showStarting(p);
                 // Genuinely stuck: segments appear within ~15 s of a start and the
                 // readiness gate (telemetry's READY_S) waits for ~35 s of timeline,
                 // so 150 s is far past both.

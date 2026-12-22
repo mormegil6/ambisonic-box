@@ -15,6 +15,7 @@ python3 tests/telemetry/test_owner_session.py
 python3 tests/telemetry/test_retention.py
 python3 tests/telemetry/test_viewers_waiting.py
 python3 tests/telemetry/test_start_in_flight.py
+python3 tests/telemetry/test_show_sender.py
 ```
 
 | File | What it checks |
@@ -29,7 +30,8 @@ python3 tests/telemetry/test_start_in_flight.py
 | `test_owner_reconnect.py` | A sender that stops on purpose ends its show at once; one whose connection was lost keeps it open: the owner for `OWNER_RECONNECT_S`, with the demo loop off and guests refused meanwhile, a guest for its grace. The owner back under the same stream name continues the show, another owner starts a new one, and a window that runs out ends it. `/api/live` reports the time left as `reconnect_s`. |
 | `test_owner_session.py` | A late beat or end message from a direct SRT owner session whose latch has already ended neither keeps alive nor ends the owner who latched next. |
 | `test_retention.py` | Past `GUEST_RETENTION_DAYS` the guest logs keep only the network part of an address and a masked stream name, as the privacy notice promises. The Telegram messages it checks, which leave the box, carry only the masked forms. |
-| `test_viewers_waiting.py` | A page still open after a guest's stream ended counts as waiting for the demo loop to come back: its `/api/live` polls count, as manifest polls did already, so the loop resumes at the end of the guest's grace. They count as nothing else; the audience figures stay the pages that fetched the stream. A failed poll or another `/api/` call does not count. |
+| `test_viewers_waiting.py` | A page still open after a guest's stream ended counts as waiting for the demo loop to come back: its `/api/live` polls count (live.js marks them `?page=live`), as manifest polls did already, so the loop resumes at the end of the guest's grace. The one `/api/live` every page asks at load, the on-demand page's too, does not count. They count as nothing else; the audience figures stay the pages that fetched the stream. A failed poll or another `/api/` call does not count. |
 | `test_start_in_flight.py` | `/api/live` reports the demo loop as starting only from a start until it is on air or stopped: a guest or an owner taking over ends it at once. It used to stay true for 120 s after any start, so a stream taken over within two minutes of the loop's start showed "Starting the stream" and the badge "starting · demo" through the guest's grace. It is also true from the moment a guest's grace or an owner's reconnect window runs out until the loop's return has been decided: in between, `/api/live` said nothing was coming and a page on the end panel showed the idle screen with Start for one poll. The same holds from the moment an owner stops (or, under PACKAGER=ffmpeg, its connection is lost): the loop's return is counted under the lock that clears the owner's latch, and a lost owner's reconnect window opens under that lock too. |
+| `test_show_sender.py` | `/api/live`'s `show_by` names who sent the show it reports: whoever held the slot when that show began. In the seconds of a takeover the new sender is on air while the show is still the old sender's, and a page that opened then named the old show after the new sender. |
 
 What reaches the container logs is tested in [tests/privacy](../privacy/README.md). CI runs all of these on every push to main and on every release tag ([.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml)).

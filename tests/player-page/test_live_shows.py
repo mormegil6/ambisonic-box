@@ -10,7 +10,10 @@ wrong. The scenarios are the sequences measured on the local stack on
 an owner back on air while the page joins the demo loop's show, a rejoin after a
 lost connection with another projection, a reconnect window that runs out under
 the slate, PACKAGER=ffmpeg's static manifest on a lost SRT connection and its
-shows that dash.js joins by itself, and a guest that stops on purpose.
+shows that dash.js joins by itself (naming the next show 8 to 10 s before the
+picture crosses, a stall on either side of the crossing, a lost guest back), a
+page opened in the seconds of a takeover, and a guest that stops on purpose
+(added 2026-12-22 after a review of the first version).
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

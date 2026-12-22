@@ -58,12 +58,12 @@ node tests/player-page/live_shows_sim.mjs --log     # what each simulated page s
 
 [live_shows_sim.mjs](live_shows_sim.mjs) loads [live.js](../../services/hoast-player/js/live.js) in node against a simulated `/api/live`, a simulated video element and a stand-in for the player library, on a simulated clock. Its scenarios are sequences measured on the local stack, and it checks that:
 
-- a show the page joins is named by the sender `/api/live` named while that show was on air, not by whoever is on air when the page joins it (an owner back on air while the page joins the demo loop's show);
-- the page does not end a show that plays on after a join, and does not end the show on air when its element stands still;
+- a show the page joins is named by the sender `/api/live` named while that show was on air, not by whoever is on air when the page joins it (an owner back on air while the page joins the demo loop's show), and a page that opens in the seconds of a takeover names the show it plays by `/api/live`'s `show_by`, not by the new sender;
+- the page does not end a show that plays on after a join, and does not end the show on air when its element stands still: it rejoins that show in place, with no panel;
 - through an owner's reconnect window the page shows only the reconnect slate, never the end panel, "The demo loop starts in a moment." or the idle screen, and the Broadcast badge says "reconnecting · owner";
 - the end panel comes at the first poll after the window runs out under the slate;
 - a sender back in the same show with another projection reloads the page, and with the same projection the page rejoins in place and keeps the slate until the picture moves;
-- under PACKAGER=ffmpeg, where a lost SRT connection ends the show at once, a playing page and a visitor arriving then both read the slate, and a guest's show that dash.js joined by itself ends as a stream's, not the demo loop's;
+- under PACKAGER=ffmpeg, where a lost SRT connection ends the show at once, a playing page and a visitor arriving then both read the slate, and a guest's show that dash.js joined by itself ends as a stream's, not the demo loop's. dash.js names the next show 8 to 10 s before the picture gets there (simulated as measured): the page takes it for the show it plays only once the picture crossed, so a picture that stands at the end of the old show gets that show's end panel. A lost guest who comes back gets "Starting the stream" on the playing page, as a visitor arriving then does;
 - a guest that stops on purpose: the playing page, once its show has ended, says what a new visitor is told (the held panel), and joins the demo loop after the grace.
 
 ## The pages' security headers

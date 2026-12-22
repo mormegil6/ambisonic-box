@@ -506,8 +506,12 @@ def viewers(ps):
         seg = dash and SEGMENT_MARK in line
         ir = IR_MARK in line
         # the live page's status poll (live.js, every 3 to 10 s while it is
-        # open): evidence of a page waiting, and only that, see "waiting" below
-        poll = '"GET /api/live ' in line or '"GET /api/live?' in line
+        # open): evidence of a page waiting, and only that, see "waiting"
+        # below. Known by the query live.js adds: every page asks /api/live
+        # once at load (shared.js), the on-demand page too, and so can any
+        # client of the public endpoint, and none of those is waiting for the
+        # loop.
+        poll = '"GET /api/live?page=live ' in line
         if not dash and not ir and not poll:
             continue
         parts = line.split(" ", 2)
@@ -755,6 +759,39 @@ def timeline_depth():
 
 
 _last_show = [None]
+# WHO SENT A SHOW. /api/live names the sender on air now, and a page that joins
+# or opens a show needs the sender of THAT show: in the seconds of a takeover
+# the new sender is on air while the show is still the old one's (measured
+# 2026-12-22: owner true over the demo loop's show for 9 s under
+# PACKAGER=ffmpeg, starting true over the owner's show for 4 s under gpac), so
+# a page opened then named the old show after the new sender. Every change of
+# hands is noted here with its time (the loop started, an owner latched, a
+# guest admitted), and a show is the one who held the slot when it began: its
+# availabilityStartTime, which a sender's first run writes after it took the
+# slot and which the runs of one show keep. In memory only: a show that began
+# before telemetry started has no answer (null), and the page then names it
+# as before.
+_holders = []              # [(epoch, 'demo' | 'owner' | 'guest')], oldest first
+
+
+def _holder_note(who):
+    _holders.append((time.time(), who))
+    del _holders[:-50]
+
+
+def show_sender(show):
+    """Who held the slot when show began (see _holders), or None."""
+    try:
+        t = datetime.fromisoformat(str(show).replace("Z", "+00:00")).timestamp()
+    except (TypeError, ValueError):
+        return None
+    who = None
+    for at, w in list(_holders):
+        # a second's slack: both clocks are this host's, and a run's start
+        # is written well after its sender took the slot
+        if at <= t + 1:
+            who = w
+    return who
 
 
 def show_state():
@@ -843,6 +880,7 @@ def source_start():
             return {"ok": False, "state": "no_source",
                     "error": f"no {SOURCE_SVC} container in project {PROJECT}"}
         _last_start[0] = time.time()
+        _holder_note("demo")
         sh(f"docker start {cname}", t=30)
         print(f"source started ({cname})", flush=True)
         return {"ok": True, "state": "starting"}
@@ -988,6 +1026,9 @@ def live_probe():
             # another value here before it joins the next show.
             "show": show,
             "show_ended": ended,
+            # who sent that show ('demo', 'owner' or 'guest'), as telemetry
+            # saw the slot change hands; null when it cannot say (show_sender)
+            "show_by": show_sender(show) if show else None,
             # off is a state, not an absence: the dashboard overlays this over
             # stats.json and would otherwise drop the row again. Unlike
             # status.json, which omits the key when guests are disabled, this
@@ -2464,6 +2505,7 @@ def guest_publish(name, addr, projection=None):
         keep_term = _guest["terminating"] if resumed_session and keep_kill else None
         if _guest_timer[0]:
             _guest_timer[0].cancel(); _guest_timer[0] = None
+        _holder_note("guest")
         _guest.update(state="handover", name=name, addr=addr, start=start,
                       last_seen=time.time(), grace_started=None, kill=keep_kill,
                       terminating=keep_term, cooldown_until=None,
@@ -3215,6 +3257,8 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
             # calls for a direct session carry none
             _owner["via_ingest"] = addr is not None
         _owner.update(live=True, name=name_arg, since=time.time())
+        if not rearm:
+            _holder_note("owner")
         _owner_miss[0] = 0
         # The value checked above. A callback that carries none (_KEEP) leaves
         # a running session's value alone and starts a new one undeclared. A

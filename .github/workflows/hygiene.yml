@@ -104,6 +104,9 @@ jobs:
       - name: the page shows the demo loop as starting only while its start is in flight
         run: python3 tests/telemetry/test_start_in_flight.py
 
+      - name: /api/live names the sender of the show it reports, not the sender on air now
+        run: python3 tests/telemetry/test_show_sender.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

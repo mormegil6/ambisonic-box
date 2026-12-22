@@ -89,6 +89,11 @@ class Page {
       ct: this.video ? Math.round(this.video.currentTime * 10) / 10 : null };
   }
   fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
+  // PACKAGER=ffmpeg, as measured 2026-12-22: dash.js reads the next show's manifest (its manifest info names the new
+  // show) 8 to 10 s before the picture gets there; the picture plays on in the old show's buffer meanwhile, and
+  // crosses by a jump of its clock back to the new timeline's start
+  dashReads(show) { this.dashShow = show; }
+  cross() { this.video.currentTime = 0; }
 }
 
 // ---------- the simulation: one clock, one server, any number of pages ----------
@@ -241,8 +246,8 @@ const scenarios = {
     sim.set({ endpoint: { state: 'handover' }, show: L0, live: true, ready: true }); await sim.run(4);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true }); await sim.run(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); await sim.run(10);
-    a.dashShow = G; a.video.currentTime = 0;           // dash.js follows the new manifest by itself
-    await sim.run(40);
+    a.dashReads(G); await sim.run(9); a.cross();      // dash.js follows the new manifest by itself
+    await sim.run(31);
     sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(20);
     a.rate = 0; a.fireEnded(); await sim.run(2);
     const b = sim.open('b'); await sim.run(10);
@@ -258,17 +263,86 @@ const scenarios = {
     expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the loop: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
-  // PACKAGER=ffmpeg: dash.js moves to the loop's manifest by itself after a guest, and the element then stands
-  // still on it (a decode error). That show is the one on air: no end panel (FFMPEG-GUEST-GRACE.md defect 2).
+  // PACKAGER=ffmpeg: dash.js moves to the loop's manifest by itself after a guest, the picture crosses onto it, and
+  // then stands still on it (a decode error 1.5 s in, FFMPEG-GUEST-GRACE.md case e). That show is the one on air: no
+  // end panel (defect 2 there), and the page rejoins it in place rather than leave a frozen picture to the player's
+  // 60 s stall watchdog (review finding 2, 2026-12-22).
   async ffmpegStallOnCurrentShow(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
     sim.set(LOOP(L)); await sim.run(20);
-    a.dashShow = L; a.video.currentTime = 0; await sim.run(12);
+    a.dashReads(L); await sim.run(9);
+    expect(P, a.view().who === 'guest', 'the picture still plays the guest\'s show after dash.js read the loop\'s manifest: playedWho ' + a.view().who);
+    a.cross(); await sim.run(1.5);
     a.rate = 0; const t = sim.t(); await sim.run(40);
     const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
     expect(P, !bad.length, 'no panel over a stall on the show on air: ' + fmt(bad[0]));
     expect(P, a.view().who === 'demo', 'the element\'s show is the loop\'s: playedWho ' + a.view().who);
+    expect(P, a.switches.length === 1 && a.switches[0] - t <= 25 && !a.reloads, `rejoined in place within 25 s of the stall: joins at ${JSON.stringify(a.switches)}, stall at ${t}, ${a.reloads} reloads`);
+    expect(P, a.view().ct > 10, 'playing again after the rejoin: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=ffmpeg: dash.js reads the loop's manifest after a guest's show, and the picture stands still at the end of
+  // the guest's show before it crosses. The guest's show is what the page plays, and it has ended: the end panel says
+  // the stream ended (not the demo loop), and the page joins the loop. Taking the loop's show at the moment dash.js
+  // named it left this picture frozen with no panel (review finding 2, 2026-12-22).
+  async ffmpegStallAtBoundary(sim, P) {
+    const G = iso(-100), L = iso(20);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set(LOOP(L)); await sim.run(20);
+    a.dashReads(L); await sim.run(5);
+    a.rate = 0; const t = sim.t(); await sim.run(24);
+    expect(P, a.view().who === 'guest', 'the page still says it plays the guest\'s show: playedWho ' + a.view().who);
+    const s = sim.seen(a, t).find((x) => x.panel === 'gateEnded');
+    expect(P, s && s.t - t <= 21 && /^The stream has ended/.test(s.words) && /demo loop starts/.test(s.words), 'the guest\'s show ended, the loop next: ' + fmt(s || { t: sim.t(), ...a.view() }));
+    await sim.run(14);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'demo' && !a.reloads, 'joins the loop in place: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=ffmpeg over SRT: a lost guest comes back. The page's show ended with the connection (static manifest) and
+  // showed the slate; once the guest is connected again a visitor arriving is told "Starting the stream", and the
+  // playing page must say the same, not "The stream has ended." (review finding 4, 2026-12-22). Then both play the
+  // guest's new show, the playing page in place.
+  async ffmpegLostGuestBack(sim, P) {
+    const G = iso(-100), G2 = iso(80);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(20);
+    a.rate = 0; a.fireEnded(); await sim.run(10);
+    expect(P, a.view().panel === 'gateReconnect', 'the slate after the loss: ' + fmt({ t: sim.t(), ...a.view() }));
+    // the guest is connected again; its first segments are not out yet, the manifest is still the old show's
+    sim.set({ endpoint: { state: 'live' }, show: G, show_ended: true }); await sim.run(4);
+    const b = sim.open('b'); await sim.run(6);
+    expect(P, a.view().panel === 'gateWait' && b.view().panel === 'gateWait', `both "Starting the stream": a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true }); await sim.run(20);
+    expect(P, a.view().panel === 'gateWait', 'still "Starting the stream" until the new show is ready: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true, ready: true }); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'guest' && !a.reloads, 'the playing page joins the guest\'s new show in place: ' + fmt({ t: sim.t(), ...a.view() }));
+    expect(P, b.view().panel === '-', 'the visitor plays: ' + fmt({ t: sim.t(), ...b.view() }));
+    const ended = sim.seen(a, 0).filter((x) => x.panel === 'gateEnded');
+    expect(P, !ended.length, 'never "The stream has ended." on the playing page: ' + fmt(ended[0]));
+  },
+
+  // A page that opens in the seconds of a takeover: /api/live already names the owner while its show is still the demo
+  // loop's (9 s measured 2026-12-22 under PACKAGER=ffmpeg). The page plays the loop's show and must name it the
+  // loop's, from telemetry's show_by; at its end "The demo loop has ended." is true (review finding 5).
+  async takeoverOpen(sim, P) {
+    const L0 = iso(-300), O = iso(40);
+    sim.set(LOOP(L0, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L0, show_by: 'demo', live: true, ready: true });
+    const b = sim.open('b'); await sim.run(15);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true }); await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); await sim.run(5);
+    for (const x of [a, b]) {
+      expect(P, x.view().who === 'demo', `${x.name}: the loop's show is the loop's: playedWho ` + x.view().who);
+      x.rate = 0; x.fireEnded();
+    }
+    await sim.run(2);
+    for (const x of [a, b]) {
+      const v = x.view();
+      expect(P, v.panel === 'gateEnded' && /demo loop has ended/.test(v.words) && /live stream starts/.test(v.words), `${x.name}: the loop's end, the owner next: ` + fmt({ t: sim.t(), ...v }));
+    }
+    await sim.run(12);
+    for (const x of [a, b]) expect(P, x.switches.length === 1 && x.view().who === 'owner', `${x.name}: joins the owner's show: ` + fmt({ t: sim.t(), ...x.view() }));
   },
 
   // A guest that stops on purpose keeps its slot through the grace: the playing page, once its show has ended, says
