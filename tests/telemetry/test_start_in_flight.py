@@ -102,6 +102,102 @@ class ResumeDecided(unittest.TestCase):
         self.assertIsNone(tel._owner_wait["until"])
         self.assertEqual(tel._resuming[0], 0)
 
+    def _owner_end(self, clear):
+        """An owner on air, its end cleared by clear(); what /api/live's
+        starting and the window read once the lock that cleared the latch is
+        released, and during the decision."""
+        seen = {}
+        real_decide, real_end, real_refresh = tel._resume_decide, tel._show_end_async, tel._refresh_pub_endpoint
+        real_tick_probe = tel._ingest_owner_publishing
+
+        def decide():
+            seen["decide"] = tel.start_in_flight(time.time())
+        tel._resume_decide = decide
+        tel._show_end_async = lambda reason: None
+        tel._refresh_pub_endpoint = lambda: None
+        tel._ingest_owner_publishing = lambda name: False
+        real_left = tel._owner_left
+
+        def left(*a):
+            # the lock that cleared the latch is released here: what /api/live
+            # (which reads the latch under that lock) can read from now on
+            seen["cleared"] = tel.start_in_flight(time.time())
+            seen["window_at_release"] = tel._owner_wait["until"] is not None
+            return real_left(*a)
+        tel._owner_left = left
+        try:
+            tel.owner_notify("the-key", "203.0.113.5")
+            tel._owner["since"] -= 120
+            clear()
+            seen["after"] = tel.start_in_flight(time.time())
+            seen["window"] = tel._owner_wait["until"] is not None
+        finally:
+            tel._owner_left = real_left
+            tel._resume_decide, tel._show_end_async, tel._refresh_pub_endpoint = real_decide, real_end, real_refresh
+            tel._ingest_owner_publishing = real_tick_probe
+            with tel._owner_lock:
+                tel._owner_clear()
+                tel._owner_wait_close_locked()
+        return seen
+
+    def test_owner_stop_counts_from_the_latch_clear(self):
+        """An owner that stops: the loop's return is counted from the moment
+        the latch is cleared, under the same lock (review finding 3,
+        2026-12-22: it was counted only once _resume_after_guest began)."""
+        for how in ("stopped", None):
+            with self.subTest(how=how):
+                real_s = tel.OWNER_RECONNECT_S
+                tel.OWNER_RECONNECT_S = 0 if how is None else 300
+                try:
+                    seen = self._owner_end(lambda: tel.owner_done("the-key", "stop" if how else ""))
+                finally:
+                    tel.OWNER_RECONNECT_S = real_s
+                self.assertEqual(seen.get("cleared"), True)
+                self.assertEqual(seen.get("decide"), True)
+                self.assertFalse(seen["window"])
+                self.assertEqual(tel._resuming[0], 0)
+
+    def test_owner_lost_opens_the_window_under_the_lock(self):
+        """A lost owner with the window on: the window is open by the time
+        the lock that cleared the latch is released, and nothing is resumed."""
+        real_s = tel.OWNER_RECONNECT_S
+        tel.OWNER_RECONNECT_S = 300
+        opened = []
+        real_open = tel._owner_wait_open_locked
+
+        def open_locked(name):
+            real_open(name)
+            opened.append(tel._owner_lock.locked())
+        tel._owner_wait_open_locked = open_locked
+        try:
+            seen = self._owner_end(lambda: tel.owner_done("the-key", ""))
+        finally:
+            tel.OWNER_RECONNECT_S = real_s
+            tel._owner_wait_open_locked = real_open
+        self.assertEqual(opened, [True])
+        self.assertTrue(seen["window_at_release"])
+        self.assertFalse(seen["cleared"])
+        self.assertTrue(seen["window"])
+        self.assertNotIn("decide", seen)
+        self.assertEqual(tel._resuming[0], 0)
+
+    def test_owner_backstop_and_direct_done(self):
+        """The two other places an owner's latch is cleared do the same."""
+        real_s = tel.OWNER_RECONNECT_S
+        tel.OWNER_RECONNECT_S = 0
+        try:
+            seen = self._owner_end(lambda: (tel.owner_tick(), tel.owner_tick()))
+            self.assertEqual((seen.get("cleared"), seen.get("decide")), (True, True))
+
+            def direct():
+                tel._owner["session"] = "s1"
+                tel.gw_done("owner", "s1", "stop")
+            seen = self._owner_end(direct)
+            self.assertEqual((seen.get("cleared"), seen.get("decide")), (True, True))
+        finally:
+            tel.OWNER_RECONNECT_S = real_s
+        self.assertEqual(tel._resuming[0], 0)
+
     def test_an_owed_resume_does_not_say_starting_for_ever(self):
         tel._resume_flag[0] = True
         tel._guest.update(state="free", last_end=time.time() - 60)

@@ -867,9 +867,12 @@ def start_in_flight(now):
     # one poll and reloaded when the loop came up (measured 2026-12-22,
     # PACKAGER=ffmpeg, the guest's grace: free and not starting for one poll,
     # 0.37 s before "source started"). A guest's end sets _resume_flag under
-    # the same lock that frees the slot, and the decision counts itself in
-    # _resuming, so the two cover the whole of it; a decision that leaves the
-    # loop idle clears both, and the page goes to the idle screen then.
+    # the same lock that frees the slot, an owner's end and the end of its
+    # window enter _resuming under the lock that clears the latch or closes
+    # the window (_owner_left_locked, _owner_wait_expire), and the decision
+    # counts itself in _resuming, so they cover the whole of it; a decision
+    # that leaves the loop idle clears them, and the page goes to the idle
+    # screen then.
     if _resuming[0] > 0:
         return True
     return (_resume_flag[0] and _guest["state"] == "free"
@@ -2140,19 +2143,34 @@ def _owner_wait_open_locked(name):
     t.start()
 
 
-def _owner_left(name, how):
-    """After an owner's latch was cleared: a stop ends the show and hands the
-    slot back now; a lost connection (or one whose end nobody reported) opens
-    the reconnect window instead."""
+def _owner_left_locked(name, how):
+    """Called under _owner_lock right where an owner's latch was cleared, so
+    that /api/live never reads the owner gone with nothing to follow. A stop
+    (or a lost connection with the window off, every owner end under
+    PACKAGER=ffmpeg) counts the loop's return in _resuming before the lock is
+    released (start_in_flight); a lost connection (or one whose end nobody
+    reported) opens the reconnect window under it. Entered after the lock,
+    either left a moment in which a page on the end panel read owner false,
+    nothing starting and no window, and fell to the idle screen. Returns the
+    step _owner_left runs once the lock is released."""
     if how == "stopped" or OWNER_RECONNECT_S <= 0:
-        if how == "stopped":
-            _show_end_async("owner stopped")
-        _resume_after_guest()
+        _resuming_enter()
+        return "resume"
+    _owner_wait_open_locked(name)
+    return "wait"
+
+
+def _owner_left(name, how, step):
+    """After _owner_left_locked, outside the lock: a stop ends the show and
+    hands the slot back now; a lost connection waits for the owner."""
+    if step == "resume":
+        try:
+            if how == "stopped":
+                _show_end_async("owner stopped")
+            _resume_after_guest()
+        finally:
+            _resuming_exit()
         return
-    with _owner_lock:
-        if _owner["live"]:
-            return                  # back already
-        _owner_wait_open_locked(name)
     print(f"owner {_owner_label(name)}: connection lost; waiting up to "
           f"{OWNER_RECONNECT_S}s for it to come back", flush=True)
     _refresh_pub_endpoint()
@@ -2748,12 +2766,13 @@ def gw_done(role, session, end=None):
                 return 200, {}                  # a dead session's done (as in gw_beat)
             name = _owner["name"]
             _owner_clear()
+            how = _end_reason(end)
+            step = _owner_left_locked(name, how)
             resume = True
         if resume:
-            how = _end_reason(end)
             print(f"owner left (direct session done): {_owner_label(name)}"
                   + (f" ({how})" if how else ""), flush=True)
-            _owner_left(name, how)
+            _owner_left(name, how, step)
         return 200, {}
     with _guest_lock:
         if not _guest["direct"] or not session or _guest["session"] != session:
@@ -3321,11 +3340,12 @@ def owner_done(name_arg, reason=None):
                 or (cand and _owner["since"] != cand[1]):
             return
         _owner_clear()
+        how = _end_reason(reason)
+        step = _owner_left_locked(name_arg, how)
         resume = True
     if resume:
-        how = _end_reason(reason)
         print(f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True)
-        _owner_left(name_arg, how)
+        _owner_left(name_arg, how, step)
 
 
 def _owner_relatch_check():
@@ -3406,9 +3426,10 @@ def owner_tick():
         if _owner_miss[0] < 2:
             return
         _owner_clear()
+        step = _owner_left_locked(oname, None)
     print("owner latch cleared by backstop (no owner-app publisher at ingest)",
           flush=True)
-    _owner_left(oname, None)
+    _owner_left(oname, None, step)
 
 
 # --- ban store ---------------------------------------------------------
