@@ -857,7 +857,23 @@ def start_in_flight(now):
     of the loop's start showed the loop as starting through the guest's grace
     or the owner's reconnect window (measured 2026-12-21, 120 s after the
     loop's start to the second)."""
-    return now - _last_start[0] < 120 and _last_start[0] > _last_stop[0]
+    if now - _last_start[0] < 120 and _last_start[0] > _last_stop[0]:
+        return True
+    # The slot has just been freed (a guest's grace ran out, an owner's
+    # reconnect window ran out or an owner stopped) and the loop's return is
+    # being decided: on a waiting audience it starts. That decision takes
+    # docker calls, and /api/live read in between said nothing at all was
+    # coming, so a page on the end panel fell to the idle screen with Start for
+    # one poll and reloaded when the loop came up (measured 2026-12-22,
+    # PACKAGER=ffmpeg, the guest's grace: free and not starting for one poll,
+    # 0.37 s before "source started"). A guest's end sets _resume_flag under
+    # the same lock that frees the slot, and the decision counts itself in
+    # _resuming, so the two cover the whole of it; a decision that leaves the
+    # loop idle clears both, and the page goes to the idle screen then.
+    if _resuming[0] > 0:
+        return True
+    return (_resume_flag[0] and _guest["state"] == "free"
+            and now - (_guest.get("last_end") or 0) < 15)
 
 
 def source_stop(reason="manual", kill_after_s=None):
@@ -1246,6 +1262,9 @@ _stall_timer = [None]
 _guest_view = {"peak": 0, "sum": 0, "n": 0}
 _guest_timer = [None]      # the pending grace-expiry threading.Timer
 _resume_flag = [False]     # a resume attempt is owed (retried from guest_tick)
+# How many _resume_after_guest decisions are under way (start_in_flight)
+_resuming = [0]
+_resuming_lock = threading.Lock()
 _pub_cache = [None]        # last status.json dict, for out-of-cycle endpoint updates
 
 # --- owner-live latch --------------------------------------------------
@@ -2144,14 +2163,39 @@ def _owner_wait_expire(until):
         if _owner_wait["until"] != until or _owner["live"]:
             return
         name = _owner_wait["name"]
+        # counted before the window closes, so /api/live never reads the
+        # window gone with no decision under way (start_in_flight)
+        _resuming_enter()
         _owner_wait_close_locked()
-    print(f"owner {_owner_label(name)} did not come back within "
-          f"{OWNER_RECONNECT_S}s; the show ends", flush=True)
-    _show_end_async("owner did not come back")
-    _resume_after_guest()
+    try:
+        print(f"owner {_owner_label(name)} did not come back within "
+              f"{OWNER_RECONNECT_S}s; the show ends", flush=True)
+        _show_end_async("owner did not come back")
+        _resume_after_guest()
+    finally:
+        _resuming_exit()
+
+
+def _resuming_enter():
+    with _resuming_lock:
+        _resuming[0] += 1
+
+
+def _resuming_exit():
+    with _resuming_lock:
+        _resuming[0] -= 1
 
 
 def _resume_after_guest():
+    """_resume_decide, counted in _resuming while it runs (start_in_flight)."""
+    _resuming_enter()
+    try:
+        _resume_decide()
+    finally:
+        _resuming_exit()
+
+
+def _resume_decide():
     """Hand control back to the loop's NORMAL on-demand rule, evaluated now:
     with idling disabled the loop simply runs; with idling enabled it returns
     only if somebody is actually watching, otherwise the visitor flow starts it
