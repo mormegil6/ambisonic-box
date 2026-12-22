@@ -20,7 +20,11 @@ reviews of the first version). The element fires timeupdate, seeking, seeked
 and emptied as a browser does, and the page follows them; the scenarios of the
 fourth review (adv*) cover Safari's single read of 0, jumps back that land near
 the next show's start, a forward correction after a crossing, and an element
-that ends on the show still on air.
+that ends on the show still on air. The fifth review's (rev*) and the
+scenarios added with them cover a crossing that comes before any poll has
+reported the next show, a source hoast360 attaches again by itself, the late
+adoption that catches a missed crossing, and a read that stays at 0. Every
+scenario runs at four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

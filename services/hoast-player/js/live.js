@@ -223,6 +223,9 @@ function noteShow(p) {
     }
     if (p.show_by) e.who = p.show_by;
     else if (!e.who && !p.show_ended) e.who = sourceLabel(p);
+    // a show the page took before /api/live reported it (adoptShow) gets its
+    // sender now
+    if (!playedWho && playedShow && sameShow(e.show, playedShow)) playedWho = e.who;
 }
 
 function whoOf(show) {
@@ -236,24 +239,33 @@ function whoOf(show) {
 // so a show the page did not join itself is still known (the panel said "The
 // demo loop has ended." for a guest's stream before, FFMPEG-GUEST-GRACE.md).
 // It is the manifest's show, not yet the picture's: dash.js reads the next
-// manifest 8 to 10 s before the picture gets there (onSeeking). A value
-// /api/live never reported is no answer: dash.js 4.7.4 puts the manifest's
-// load time in its place when the attribute is missing, as in a static
-// manifest (DashManifestModel.getMpd), though it kept the dynamic manifest's
-// value after the switch to static in every run measured. null when dash.js
-// cannot say.
-function elementShow() {
+// manifest 8 to 10 s before the picture gets there (onSeeking). In a dynamic
+// manifest availabilityStartTime is required, so dash.js's value is the show.
+// In a static one it may be missing, and dash.js 4.7.4 then puts the
+// manifest's load time in its place (DashManifestModel.getMpd; it kept the
+// dynamic manifest's value after the switch to static in every run measured),
+// so a static manifest's value counts only once /api/live has reported that
+// show. dashShow() gives { show, known }: known is false for a static
+// manifest's show /api/live has not reported (yet); null when dash.js cannot
+// say. elementShow() gives only a known show.
+function dashShow() {
     try {
         var mp = window.hoast360.videoPlayer.dash.mediaPlayer;
         var s = mp.getActiveStream();
-        var af = s && s.getStreamInfo().manifestInfo.availableFrom;
+        var mi = s && s.getStreamInfo().manifestInfo;
+        var af = mi && mi.availableFrom;
         var t = af ? new Date(af).getTime() : NaN;
         if (!isFinite(t) || t <= 0) return null;
         var iso = new Date(t).toISOString();
-        return entryOf(iso) ? iso : null;
+        return { show: iso, known: !!entryOf(iso) || mi.isDynamic === true };
     } catch (e) {
         return null;
     }
+}
+
+function elementShow() {
+    var d = dashShow();
+    return d && d.known ? d.show : null;
 }
 
 // The page now plays show p.show: from the start, a join, a rejoin.
@@ -265,6 +277,19 @@ function playing(p) {
     // must not count against it, and its currentTime is not comparable
     vPos = null; vPlayed = false; backAt0 = null; playedSincePoll = 0; lastMoveAt = Date.now();
     topVt = null; replaying = false; endLost = false;
+    pendingCross = null; named = null;
+}
+
+// The page now plays `show`, which it found by itself (kind: how, for the
+// "live:" line): the crossing, a new source, the late adoption. Who sent it is
+// what /api/live said while it was on air; a show /api/live has not reported
+// yet gets its name at the poll that does (whoOf reads the list then).
+function adoptShow(show, kind, from, to) {
+    noteLive(kind, from, to, show);
+    playedShow = show;
+    playedWho = whoOf(show);
+    topVt = to; replaying = false;
+    pendingCross = null; named = null;
 }
 
 // The projection the player shows for p: no declaration is 360-2d, `360`
@@ -344,6 +369,13 @@ function senderBack(p) {
     return !p.show || sameShow(p.show, playedShow) || whoOf(p.show) === who;
 }
 
+// Did the element end on the show still on air (ready, not ended), with no
+// rejoin of that kind in the last 30 s? followShow rejoins it in place.
+function endedOnAir(p) {
+    return !!(p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
+        && Date.now() - stillRejoinAt > 30000);
+}
+
 function onShowEnded() {
     if (!gateStarted || showEndedAt !== null) return;
     showEndedAt = Date.now();
@@ -352,7 +384,11 @@ function onShowEnded() {
     // The element stands still from here until the next show is joined,
     // which can take minutes (a guest's grace): no reload meanwhile.
     holdStall(true);
-    showEndPanel(window.__LAST_P__ || {});
+    // an element that ended on the show still on air is rejoined by the poll
+    // below (endedOnAir): no panel first, which flashed "The stream has ended."
+    // or "Starting the stream" for the length of that poll
+    var p = window.__LAST_P__ || {};
+    if (!endedOnAir(p)) showEndPanel(p);
     schedule(3000);
     // and a poll at once, for who comes next
     pollGateFirst = false;
@@ -441,16 +477,28 @@ var UNANNOUNCED_MS = 1500;
 // show), so what it shows is not the sender's new picture
 var vPos = null, vPosAt = 0, vPlayed = false, backAt0 = null, playedSincePoll = 0;
 var topVt = null, replaying = false;
+// freshSource: an emptied element whose new source has not yet said which show
+// it plays (onVideoEvent); pendingCross: a crossing into a show of a static
+// manifest that /api/live has not reported yet, adopted at the poll that
+// reports it unless another seek came first ({ show, from, to }); named: the
+// show dash.js has named other than the page's, and the seconds the picture
+// has played since (lateAdoption)
+var freshSource = false, pendingCross = null, named = null;
 // The seeks, crossings and misreads the page recorded, newest last (the
 // harness reads window.liveEvents), and the same as "live:" console lines.
 var liveEvents = [];
 
+// A show the page takes before any poll has reported it is marked
+// "unreported" (e.unreported), so a run shows how often the crossing came
+// before the poll.
 function noteLive(kind, from, to, show) {
-    var e = { at: Date.now(), kind: kind, from: from, to: to, show: show || null };
+    var e = { at: Date.now(), kind: kind, from: from, to: to, show: show || null,
+        unreported: !!show && !entryOf(show) };
     liveEvents.push(e);
     if (liveEvents.length > 100) liveEvents.shift();
     console.log('live: ' + kind + ' ' + (from == null ? '-' : from.toFixed(2)) + ' -> '
-        + (to == null ? '-' : to.toFixed(2)) + (show ? ' show ' + show : ''));
+        + (to == null ? '-' : to.toFixed(2)) + (show ? ' show ' + show : '')
+        + (e.unreported ? ' unreported' : ''));
 }
 
 // A position read from the element at `now` (a timeupdate, a seeked, or the
@@ -458,13 +506,17 @@ function noteLive(kind, from, to, show) {
 // came.
 function takePosition(t, now) {
     if (t === null || !isFinite(t)) return;
+    if (freshSource) sourceShow(t);
     if (vPos === null) { vPos = t; vPosAt = now; backAt0 = null; noteTop(); return; }
     var d = t - vPos;
     if (d < -1) {
         // behind where the element was, with no seek: a misread, unless it
-        // stays there and plays on from it
-        if (backAt0 && t >= backAt0.t - 0.5 && t <= backAt0.t + (now - backAt0.at) / 1000 + 1) {
-            if (now - backAt0.at < UNANNOUNCED_MS) return;
+        // stays there and plays on from it: after UNANNOUNCED_MS it must have
+        // gone forward at least half that time (a read that stays at 0 does
+        // not), and no further than the time itself allows
+        var since = backAt0 ? (now - backAt0.at) / 1000 : 0;
+        if (backAt0 && t >= backAt0.t - 0.5 && t <= backAt0.t + since + 1) {
+            if (now - backAt0.at < UNANNOUNCED_MS || t < backAt0.t + 0.5 * since) return;
             noteLive('unannounced jump', vPos, t, null);
             vPos = t; vPosAt = now; backAt0 = null; noteTop();
             return;
@@ -479,7 +531,13 @@ function takePosition(t, now) {
     // taken, not playback
     if (d > 0 && d <= (now - vPosAt) / 1000 + 1) {
         playedSincePoll += d;
-        if (d >= 0.05) { lastMoveAt = now; vPlayed = true; }
+        if (named) named.played += d;
+        // it moved d seconds somewhere since vPosAt: as it plays at its own
+        // rate, it was moving until vPosAt + d. The poll's read after a stall
+        // gives the last fraction of a second before it (timeupdate comes
+        // every 250 ms at most), which counted as a move at the poll and put
+        // off the stall's rejoin by a whole poll
+        if (d >= 0.05) { lastMoveAt = Math.max(lastMoveAt, Math.min(now, vPosAt + d * 1000)); vPlayed = true; }
     }
     vPos = t; vPosAt = now;
     noteTop();
@@ -497,21 +555,87 @@ function noteTop() {
 // show dash.js names is not the picture's before that: taken at the naming, a
 // picture that then stood at the end of the old show counted as a stall on the
 // show on air, neither the end it was nor recovered (review of 2026-12-22).
+// The crossing does not wait for /api/live: a page polls every 10 s while it
+// plays, and dash.js reads the next manifest only 8.4 to 10.9 s before the
+// crossing (measured in five runs, 2026-12-22), so a page whose last poll came
+// just before the next show appeared reached the seek with the show unreported
+// and kept the old one for good (review of 2026-12-22, round 5). dash.js's show
+// is taken as it is from a dynamic manifest (dashShow); a static manifest's,
+// which may be dash.js's own substitute, waits as pendingCross for the poll
+// that reports it. The poll runs at once, so the panels are decided for the
+// new show.
 function onSeeking(to, now) {
     var from = vPos;
     backAt0 = null;
     vPos = to; vPosAt = now;
     if (from === null || !vPlayed || !isFinite(to)) { noteTop(); return; }
     if (Math.abs(to - from) <= 1) { noteTop(); return; }    // a nudge at a gap
-    var es = showEndedAt === null ? elementShow() : null;
-    if (es && !sameShow(es, playedShow) && dashSeeksTo(from, to)) {
-        noteLive('crossing', from, to, es);
-        playedShow = es;
-        playedWho = whoOf(es) || playedWho;
-        topVt = to; replaying = false;
+    pendingCross = null;
+    var ds = showEndedAt === null ? dashShow() : null;
+    if (ds && !sameShow(ds.show, playedShow) && dashSeeksTo(from, to)) {
+        if (!ds.known) {
+            pendingCross = { show: ds.show, from: from, to: to };
+            noteLive('crossing pending', from, to, ds.show);
+            noteTop();
+            return;
+        }
+        adoptShow(ds.show, 'crossing', from, to);
+        if (gateStarted) pollGate();
         return;
     }
     noteLive(to < from ? 'jump back' : 'jump forward', from, to, null);
+    noteTop();
+}
+
+// A pending crossing (onSeeking) whose show the poll has now reported is the
+// crossing, taken at the poll; the picture has gone on from where it landed.
+function settlePending() {
+    if (!pendingCross || showEndedAt !== null) { pendingCross = null; return; }
+    if (!entryOf(pendingCross.show)) return;
+    var c = pendingCross;
+    adoptShow(c.show, 'crossing at poll', c.from, c.to);
+    noteTop();
+}
+
+// A NEW SOURCE: the element emptied and attached again. playing() follows the
+// page's own attaches (beginPlayback, joinShow), but hoast360 also re-attaches
+// by itself (_recoverInPlace, after a torn-down media session, from its emptied
+// path and its watchdog), with no seeking event, and once dash.js has read the
+// next show's manifest that source plays the next show from its live edge
+// (review of 2026-12-22, round 5). A fresh source holds nothing of the old
+// show, so at its first position the page takes the show dash.js plays and
+// starts the furthest point afresh. If dash.js names no show before the
+// picture has played, the page keeps its own.
+function sourceShow(t) {
+    var es = elementShow();
+    if (!es && !vPlayed) return;
+    freshSource = false;
+    topVt = null; replaying = false;
+    if (es && showEndedAt === null && !sameShow(es, playedShow)) adoptShow(es, 'new source', null, t);
+}
+
+// THE FAILSAFE (review of 2026-12-22, round 5). The seek and the new source are
+// the page's ways into the next show; a crossing either one misses (a seek from
+// a position one timeupdate stale, see dashSeeksTo, or a show shorter than the
+// next one's age at the crossing, where dash.js need not seek at all) would
+// leave the page on the old show for as long as the next one lasts. So when a
+// poll finds dash.js naming a show other than the page's, and by a later poll
+// the picture has played LATE_S since (about twice what the old show still
+// holds when dash.js names the next one: 8.4 to 10.9 s measured), still moves,
+// and no seek is in progress or pending, the picture plays dash.js's show. It
+// is taken at that poll and logged as "live: late adoption", which the stack
+// runs count to show whether the primary paths ever miss. A jump back inside
+// the old show after the naming (seen once, under gpac, cause not known) gives
+// the old show more to play than this allows; the page would then take the
+// old show's end for a stall on the show on air and rejoin that in place.
+var LATE_S = 20;
+function lateAdoption(moving) {
+    var es = showEndedAt === null && !joining ? elementShow() : null;
+    if (!es || !playedShow || sameShow(es, playedShow)) { named = null; return; }
+    if (!named || !sameShow(named.show, es)) { named = { show: es, played: 0 }; return; }
+    var v = document.querySelector('video');
+    if (named.played < LATE_S || !moving || pendingCross || (v && v.seeking)) return;
+    adoptShow(es, 'late adoption', null, vPos);
     noteTop();
 }
 
@@ -527,6 +651,15 @@ function onSeeking(to, now) {
 // rule moves a picture to where the rule sends it, read from dash.js's DVR
 // window at that moment. A jump back inside the old show goes to wherever it
 // goes, and lands where the rule would only by chance, within 1 s.
+// Two edges, neither of which mattered in any run measured (every crossing so
+// far landed at the window's start: the new show 9 to 11 s old, so end less
+// delay is before the start). `from` is vPos, the last timeupdate, up to 250 ms
+// behind where the picture stalled (Chrome: 47.91 against the seek probe's
+// 47.99), so a picture stalled just past the window's end can test as inside
+// it. And dash.js moves to its current liveDelay, where the page reads
+// getTargetLiveDelay() (the delay set at start); they differ only after a seek
+// through dash.js's API with adjustLiveDelay, which this page never makes. A
+// crossing missed at either edge is left to lateAdoption.
 function dashSeeksTo(from, to) {
     var mp, w, delay = 30;
     try {
@@ -551,7 +684,11 @@ function onVideoEvent(e) {
     var v = e && e.target;
     if (!gateStarted || !v || v.tagName !== 'VIDEO') return;
     var now = Date.now();
-    if (e.type === 'emptied') { vPos = null; vPlayed = false; backAt0 = null; return; }    // a new source
+    if (e.type === 'emptied') {    // a new source (sourceShow)
+        vPos = null; vPlayed = false; backAt0 = null;
+        pendingCross = null; named = null; freshSource = true;
+        return;
+    }
     var t = v.currentTime;
     if (e.type === 'seeking') onSeeking(t, now);
     else takePosition(t, now);
@@ -581,6 +718,8 @@ function holdStall(on) {
 // nothing to follow).
 function followShow(p) {
     var moving = elementMoved();
+    settlePending();
+    lateAdoption(movedNow);
     if (p.reconnect_s != null) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
         backAt = null;
@@ -655,8 +794,7 @@ function followShow(p) {
     // page rejoins it in place at once, at most every 30 s, rather than wait
     // on a panel for a show that is already there (review of 2026-12-22,
     // round 4: "Starting the stream" for good)
-    if (p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
-            && Date.now() - stillRejoinAt > 30000) {
+    if (endedOnAir(p)) {
         console.warn('live: the element ended on the show on air; rejoining');
         stillRejoinAt = Date.now();
         joinNextShow(p);
