@@ -1342,6 +1342,31 @@ const scenarios = {
     expect(P, a.reloads === 1 && !a.switches.length, `reloaded for order 1: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads`);
   },
 
+  // D3: the owner's show ends and the owner, connected again, never gets a ready show (its stream never comes up). A
+  // visitor arriving is told after 150 s that the stream is taking much longer than usual, and that stays; the playing
+  // page, which waits too, says the same at the same limit (before: the visitor's error panel turned back into the
+  // countdown 3 s later, every 150 s, and the playing page said "Starting the stream" for good).
+  // Sequence: from the code (pollGate's 150 s limit, since before v1.7.1); an owner connected whose stream never comes
+  // up was not run.
+  async startingTooLong(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', show_ended: true }); a.rate = 0; a.fireEnded(); const te = sim.t(); await sim.run(2);
+    const b = sim.open('b'); const tb = sim.t(); await sim.run(300);
+    const firstErr = (pg) => sim.seen(pg, 0).find((x) => x.panel === 'gateErr');
+    const eb = firstErr(b), ea = firstErr(a);
+    expect(P, eb && eb.t - tb >= 150 && eb.t - tb <= 154, 'the visitor\'s error panel at 150 s: ' + fmt(eb));
+    expect(P, ea && ea.t - te >= 150 && ea.t - te <= 166, 'the playing page\'s error panel at 150 s of waiting: ' + fmt(ea));
+    for (const [pg, e] of [[b, eb], [a, ea]]) {
+      const back = e ? sim.seen(pg, e.t).filter((x) => x.panel !== 'gateErr') : [];
+      expect(P, !back.length, `${pg.name}: the error panel stays: ` + fmt(back[0]));
+    }
+    // the owner's stream comes up after all: both play it
+    const O2 = iso(sim.t());
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, show_by: 'owner', live: true, ready: true }); await sim.run(15);
+    expect(P, a.view().panel === '-' && a.switches.length === 1, 'the playing page joins the owner\'s new show: ' + fmt({ t: sim.t(), ...a.view() }));
+    expect(P, b.view().panel === '-', 'the visitor plays it: ' + fmt({ t: sim.t(), ...b.view() }));
+  },
 };
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));

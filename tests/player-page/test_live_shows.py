@@ -41,7 +41,9 @@ emptied that leaves no metadata, its reload of a torn-down element and its 60 s
 stall reload), so the scenarios of the architecture review of 2026-12-22 check
 that those are the last resorts the page's comments name, and that the join
 of the next show goes ahead in place when its manifest's fetch fails or never
-answers. Every scenario runs at four poll phases.
+answers, and that a wait of more than 150 s ends on the error panel for good on
+a playing page and for a visitor alike. Every scenario runs at four poll
+phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

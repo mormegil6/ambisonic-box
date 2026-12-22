@@ -114,12 +114,14 @@ function heldFor(p) {
 }
 
 function showReconnect() {
+    stopWaiting();
     var sub = document.getElementById('gateReconnectSub');
     if (sub) sub.textContent = 'Waiting for it to come back.';
     show('gateReconnect');
 }
 
 function showGrace(p) {
+    stopWaiting();
     var left = p.endpoint && p.endpoint.remaining_s, sub = document.getElementById('gateHeldSub');
     if (sub) sub.textContent = left > 0
         ? 'If it does not, the demo loop starts in about ' + left + ' second' + (left === 1 ? '' : 's') + '.'
@@ -170,7 +172,17 @@ function startWaiting() {
 // a page whose show ended as a lost guest came back took the ended show's 2 s,
 // and said "Almost there." for 35 s while a page that reached its end once the
 // guest's new show was on air counted down from 25 s (measured 2026-12-22).
+// Genuinely stuck after WAIT_LIMIT_MS: segments appear within ~15 s of a start
+// and the readiness gate (telemetry's READY_S) waits for ~35 s of timeline, so
+// 150 s is far past both. The error panel then stays until the wait ends
+// (stopWaiting: a ready show, the idle screen, a lost connection) or another
+// show is on air. Before, the next poll put the countdown back for another
+// 150 s, and a page that had played a show had no limit at all and said
+// "Starting the stream" for good (architecture review of 2026-12-22, D3).
+var WAIT_LIMIT_MS = 150000, waitFailed = false, waitFailedShow = null;
 function showStarting(p) {
+    if (waitFailed && sameShow(p.show || null, waitFailedShow)) { show('gateErr'); return; }
+    waitFailed = false;
     show('gateWait');
     var fresh = !waitTicker;
     startWaiting();
@@ -179,11 +191,18 @@ function showStarting(p) {
     if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
         waitLeft = p.ready_in_s;
     if (fresh || news) renderWait();
+    if (Date.now() - waitStartedAt > WAIT_LIMIT_MS) {
+        stopWaiting();
+        waitFailed = true; waitFailedShow = p.show || null;
+        var msg = document.getElementById('gateErrMsg');
+        if (msg) msg.textContent = 'The stream is taking much longer than usual to start. It may have failed to come up.';
+        show('gateErr');
+    }
 }
 
 function stopWaiting() {
     if (waitTicker) { clearInterval(waitTicker); waitTicker = null; }
-    waitLeft = null; waitShow = null;
+    waitLeft = null; waitShow = null; waitFailed = false;
 }
 
 // THE END OF A SHOW. A show ends when its sender stops on purpose: earshot
@@ -1082,15 +1101,6 @@ function pollGate() {
             }
             if (p.live || p.source_running || p.starting || heldFor(p) === 'starting') {
                 showStarting(p);
-                // Genuinely stuck: segments appear within ~15 s of a start and the
-                // readiness gate (telemetry's READY_S) waits for ~35 s of timeline,
-                // so 150 s is far past both.
-                if (Date.now() - waitStartedAt > 150000) {
-                    stopWaiting();
-                    var msg = document.getElementById('gateErrMsg');
-                    if (msg) msg.textContent = 'The stream is taking much longer than usual to start. It may have failed to come up.';
-                    show('gateErr');
-                }
             } else {
                 stopWaiting();
                 showIdle(p);
@@ -1130,6 +1140,7 @@ function pollGate() {
 function requestStart(btn) {
     if (btn) btn.disabled = true;
     show('gateWait');
+    stopWaiting();      // a new wait, after the error panel too
     startWaiting();
     fetch('/api/start', { method: 'POST' })
         .then(function (r) { return r.json(); })
