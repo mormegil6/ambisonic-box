@@ -198,6 +198,29 @@ class ResumeDecided(unittest.TestCase):
             tel.OWNER_RECONNECT_S = real_s
         self.assertEqual(tel._resuming[0], 0)
 
+    def test_owner_end_log_line_cannot_strand_starting(self):
+        """The log line about an owner's end is written inside the block that
+        uncounts the loop's return: if writing it raised, /api/live must not
+        say "starting" for good (review of 2026-12-22, round 2)."""
+        real_decide, real_end = tel._resume_decide, tel._show_end_async
+        tel._resume_decide = lambda: None
+        tel._show_end_async = lambda reason: None
+        real_s = tel.OWNER_RECONNECT_S
+        tel.OWNER_RECONNECT_S = 0
+
+        def boom():
+            raise OSError("stdout is gone")
+        try:
+            with tel._owner_lock:
+                step = tel._owner_left_locked("the-key", "stopped")
+            self.assertEqual(tel._resuming[0], 1)
+            with self.assertRaises(OSError):
+                tel._owner_left("the-key", "stopped", step, boom)
+        finally:
+            tel._resume_decide, tel._show_end_async = real_decide, real_end
+            tel.OWNER_RECONNECT_S = real_s
+        self.assertEqual(tel._resuming[0], 0)
+
     def test_an_owed_resume_does_not_say_starting_for_ever(self):
         tel._resume_flag[0] = True
         tel._guest.update(state="free", last_end=time.time() - 60)

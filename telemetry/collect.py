@@ -2201,17 +2201,26 @@ def _owner_left_locked(name, how):
     return "wait"
 
 
-def _owner_left(name, how, step):
+def _owner_left(name, how, step, note=None):
     """After _owner_left_locked, outside the lock: a stop ends the show and
-    hands the slot back now; a lost connection waits for the owner."""
+    hands the slot back now; a lost connection waits for the owner. note()
+    writes the caller's log line. It runs inside the try below, as nothing
+    else may run between _owner_left_locked and this call: _owner_left_locked
+    may have counted the loop's return in _resuming, and only the finally
+    here uncounts it (an exception in between left /api/live saying
+    "starting" for good, review of 2026-12-22)."""
     if step == "resume":
         try:
+            if note:
+                note()
             if how == "stopped":
                 _show_end_async("owner stopped")
             _resume_after_guest()
         finally:
             _resuming_exit()
         return
+    if note:
+        note()
     print(f"owner {_owner_label(name)}: connection lost; waiting up to "
           f"{OWNER_RECONNECT_S}s for it to come back", flush=True)
     _refresh_pub_endpoint()
@@ -2812,9 +2821,9 @@ def gw_done(role, session, end=None):
             step = _owner_left_locked(name, how)
             resume = True
         if resume:
-            print(f"owner left (direct session done): {_owner_label(name)}"
-                  + (f" ({how})" if how else ""), flush=True)
-            _owner_left(name, how, step)
+            _owner_left(name, how, step, lambda: print(
+                f"owner left (direct session done): {_owner_label(name)}"
+                + (f" ({how})" if how else ""), flush=True))
         return 200, {}
     with _guest_lock:
         if not _guest["direct"] or not session or _guest["session"] != session:
@@ -3388,8 +3397,8 @@ def owner_done(name_arg, reason=None):
         step = _owner_left_locked(name_arg, how)
         resume = True
     if resume:
-        print(f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True)
-        _owner_left(name_arg, how, step)
+        _owner_left(name_arg, how, step, lambda: print(
+            f"owner left: {_owner_label(name_arg)}" + (f" ({how})" if how else ""), flush=True))
 
 
 def _owner_relatch_check():
@@ -3471,9 +3480,8 @@ def owner_tick():
             return
         _owner_clear()
         step = _owner_left_locked(oname, None)
-    print("owner latch cleared by backstop (no owner-app publisher at ingest)",
-          flush=True)
-    _owner_left(oname, None, step)
+    _owner_left(oname, None, step, lambda: print(
+        "owner latch cleared by backstop (no owner-app publisher at ingest)", flush=True))
 
 
 # --- ban store ---------------------------------------------------------

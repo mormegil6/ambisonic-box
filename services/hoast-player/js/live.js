@@ -263,8 +263,8 @@ function playing(p) {
     playedWho = whoOf(playedShow) || sourceLabel(p);
     // the new show's clock starts afresh: a still element before the join
     // must not count against it, and its currentTime is not comparable
-    lastVt = null; lastMoveAt = Date.now();
-    nextShow = null; nextSince = 0; jumpedAt = 0; endLost = false;
+    lastVt = null; lastMoveAt = Date.now(); topVt = null;
+    nextShow = null; nextSince = 0; jumpedAt = 0; jumpLanding = NaN; jumpSpan = 0; endLost = false;
 }
 
 // The projection the player shows for p: no declaration is 360-2d, `360`
@@ -298,12 +298,11 @@ function showEndPanel(p) {
     var next = nextUp(p);
     if (next === 'reconnect') { endLost = true; showReconnect(); return; }
     if (next === 'grace') { showGrace(p); return; }
-    // The show ended with its sender's connection (PACKAGER=ffmpeg ends it at
-    // once) and the sender, or another, is connecting now: a visitor arriving
-    // is told "Starting the stream", so this page says it too, where it said
-    // "The stream has ended." with "The live stream starts in a moment."
-    // (review of 2026-12-22, a lost SRT guest back under ffmpeg).
-    if (endLost && heldFor(p) === 'starting') { showStarting(p); return; }
+    // The sender of the show that ended is connecting again: a visitor
+    // arriving is told "Starting the stream", so this page says it too, where
+    // it said "The stream has ended." with "The live stream starts in a
+    // moment." (reviews of 2026-12-22, a lost SRT guest back under ffmpeg).
+    if (senderBack(p)) { showStarting(p); return; }
     var msg = document.getElementById('gateEndedMsg');
     var sub = document.getElementById('gateEndedSub');
     // the demo loop gives way to a live stream: say which ended
@@ -315,6 +314,25 @@ function showEndPanel(p) {
         sub.hidden = !sub.textContent;
     }
     show('gateEnded');
+}
+
+// Is the sender of the show the page played, which has ended, connecting
+// again? PACKAGER=ffmpeg ends a show the moment its sender's connection is
+// lost (the manifest turns static), and the page, about 30 s behind, often
+// reaches that end only after the sender is back: a guest back within its
+// grace, or an owner (no reconnect window under ffmpeg) back before the demo
+// loop came up. Then /api/live has never said reconnect_s to this page, so
+// what tells it is that the sender connecting now (an owner, or a guest) is the
+// one whose show it played, and the show on air is that ended show still (the
+// sender's first segments are not out) or a new one by the same sender. A show
+// that the slate followed (endLost) counts whoever connects. The demo loop
+// never reconnects: its show's end is the end.
+function senderBack(p) {
+    if (heldFor(p) !== 'starting') return false;
+    if (endLost) return true;
+    var who = whoOf(playedShow) || playedWho;
+    if ((who !== 'owner' && who !== 'guest') || nextUp(p) !== who) return false;
+    return !p.show || sameShow(p.show, playedShow) || whoOf(p.show) === who;
 }
 
 function onShowEnded() {
@@ -384,10 +402,16 @@ var REJOIN_MS = 15000;
 var reconnecting = false, backAt = null, lastVt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
 // nextShow: the show of the manifest dash.js reads, while the picture is still
 // on playedShow, and since when (the poll before it was first seen); jumpedAt:
-// when the element's clock last went back; endLost: the show ended while its
-// sender's connection was lost (showEndPanel); stillRejoinAt: the last rejoin
-// of a still picture on the show on air
-var nextShow = null, nextSince = 0, jumpedAt = 0, endLost = false, stillRejoinAt = 0;
+// when the element's clock last went back, jumpLanding: how far past the start
+// of dash.js's current Period the clock stood at that poll, and jumpSpan: the
+// seconds since the poll before, the most it can have played since the jump (a
+// crossing onto the next show lands at its start); endLost: the show
+// ended while its sender's connection was lost (showEndPanel); stillRejoinAt:
+// the last rejoin of a still picture on the show on air; topVt: the furthest
+// the element got in this show, and replaying: it plays below that again (a
+// jump back inside the show), so what it shows is not the sender's new picture
+var nextShow = null, nextSince = 0, jumpedAt = 0, jumpLanding = NaN, jumpSpan = 0, endLost = false, stillRejoinAt = 0;
+var topVt = null, replaying = false;
 
 // Has the picture played since the last poll? At least half the time between
 // the polls counts: a stalled element nudged by a few hundredths of a second
@@ -401,10 +425,29 @@ function elementMoved() {
     movedNow = t !== null && lastVt !== null && !v.paused
         && t - lastVt >= 0.5 * (now - lastPollAt) / 1000;
     if (movedNow) lastMoveAt = now;
-    // the clock went back: the picture moved onto another timeline
-    if (t !== null && lastVt !== null && t < lastVt - 1) jumpedAt = now;
+    // the clock went back: onto another timeline, or back inside this one
+    if (t !== null && lastVt !== null && t < lastVt - 1) {
+        jumpedAt = now;
+        jumpLanding = t - periodStart();
+        jumpSpan = (now - lastPollAt) / 1000;
+    }
+    if (t !== null && (topVt === null || t > topVt)) topVt = t;
+    replaying = t !== null && topVt !== null && t < topVt - 1;
     lastVt = t; lastPollAt = now;
     return now - lastMoveAt < 2500;
+}
+
+// Where dash.js's current Period starts on the element's clock (0 when it
+// cannot say): a show's first Period starts at 0 under PACKAGER=ffmpeg, and at
+// its run's start in the show under gpac.
+function periodStart() {
+    try {
+        var s = window.hoast360.videoPlayer.dash.mediaPlayer.getActiveStream();
+        var st = s && s.getStreamInfo().start;
+        return isFinite(st) ? st : 0;
+    } catch (e) {
+        return 0;
+    }
 }
 
 function holdStall(on) {
@@ -419,17 +462,22 @@ function holdStall(on) {
 // at 89.1 s), and the picture gets onto the new timeline, which starts again
 // from 0, only by a jump of its clock back. So the page takes the new show for
 // the one it plays only once the clock went back after dash.js named it (or in
-// the poll before): taken at the naming, a picture that then stood at the end
-// of the old show counted as a stall on the show on air, neither the end it
-// was nor recovered (review of 2026-12-22).
+// the poll before), and landed at the start of the Period dash.js now plays
+// (within 2 s, counting from the poll before the jump): taken at the naming, a
+// picture that then stood at the end of the old show counted as a stall on the
+// show on air, neither the end it was nor recovered, and a jump back inside the
+// old show (30 s back on every page, measured 2026-12-22 under gpac) is not a
+// crossing (reviews of 2026-12-22).
 function followElement(pollBefore) {
     var es = elementShow();
     if (!es || sameShow(es, playedShow)) { nextShow = null; return; }
     if (!nextShow || !sameShow(nextShow, es)) { nextShow = es; nextSince = pollBefore; }
-    if (jumpedAt && jumpedAt >= nextSince) {
+    if (jumpedAt && jumpedAt >= nextSince && jumpLanding > -1 && jumpLanding < jumpSpan + 2) {
         playedShow = es;
         playedWho = whoOf(es) || playedWho;
         nextShow = null;
+        topVt = lastVt;
+        replaying = false;
     }
 }
 
@@ -445,12 +493,16 @@ function followShow(p) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
         backAt = null;
         if (showEndedAt !== null) showEndPanel(p);
-        else if (!moving) showReconnect();
+        // a picture that replays what it already showed (dash.js jumped back
+        // inside the show) is no news from the sender: the slate stays over it
+        // (measured 2026-12-22 in Safari: 30 s of the show again, twice, with no
+        // panel)
+        else if (!moving || replaying) showReconnect();
         return true;
     }
     if (showEndedAt === null) {
         if (reconnecting) {
-            if (movedNow) {
+            if (movedNow && !replaying) {
                 // back and playing (or still playing what it had); measured,
                 // since a rejoin's start-up allowance is not a moving picture
                 reconnecting = false; backAt = null;

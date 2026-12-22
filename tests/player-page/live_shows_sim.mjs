@@ -70,7 +70,7 @@ class Page {
       switchSource: (url) => { page.switches.push(sim.t()); page.video.currentTime = 0; page.video.ended = false; page.rate = 1;
         page.dashShow = sim.api.show; page.note('switchSource'); return true; },
       videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
-        ? { getStreamInfo: () => ({ manifestInfo: { availableFrom: new D(page.dashShow) } }) } : null } } },
+        ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow) } }) } : null } } },
     };
     vm.createContext(ctx);
     vm.runInContext(functionSource(fs.readFileSync(path.join(JS, 'shared.js'), 'utf8'), 'setBroadcastBadge'), ctx);
@@ -320,6 +320,80 @@ const scenarios = {
     expect(P, b.view().panel === '-', 'the visitor plays: ' + fmt({ t: sim.t(), ...b.view() }));
     const ended = sim.seen(a, 0).filter((x) => x.panel === 'gateEnded');
     expect(P, !ended.length, 'never "The stream has ended." on the playing page: ' + fmt(ended[0]));
+  },
+
+  // PACKAGER=ffmpeg over SRT: a lost guest is back 8 s later, before the page (about 30 s behind) has played to the end
+  // of the show that ended with the connection; the page never saw reconnect_s at its end. A visitor arriving is told
+  // "Starting the stream", and so must the playing page be (review of 2026-12-22, round 2, finding 1).
+  async ffmpegGuestBackBeforeEnded(sim, P) {
+    const G = iso(-100), G2 = iso(40);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(8);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_ended: true }); await sim.run(6);
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true }); await sim.run(9);
+    a.rate = 0; a.fireEnded(); await sim.run(1);
+    const b = sim.open('b'); await sim.run(8);
+    expect(P, a.view().panel === 'gateWait' && b.view().panel === 'gateWait', `both "Starting the stream": a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true, ready: true }); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'guest' && !a.reloads, 'the playing page joins the guest\'s new show in place: ' + fmt({ t: sim.t(), ...a.view() }));
+    const ended = sim.seen(a, 0).filter((x) => x.panel === 'gateEnded');
+    expect(P, !ended.length, 'never "The stream has ended." on the playing page: ' + fmt(ended[0]));
+  },
+
+  // PACKAGER=ffmpeg: an owner's connection is lost (no reconnect window there, OWNER_RECONNECT_S=0), so its show ends
+  // at once and the demo loop's return is counted; the owner is back 8 s later, before the loop came up and before the
+  // page reached the end of the owner's show. Both pages say "Starting the stream" (round 2, finding 1).
+  async ffmpegOwnerLostBack(sim, P) {
+    const O = iso(-100), O2 = iso(40);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ show: O, show_ended: true, source_running: true, starting: true }); await sim.run(8);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_ended: true }); await sim.run(6);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, live: true }); await sim.run(9);
+    a.rate = 0; a.fireEnded(); await sim.run(1);
+    const b = sim.open('b'); await sim.run(8);
+    expect(P, a.view().panel === 'gateWait' && b.view().panel === 'gateWait', `both "Starting the stream": a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, live: true, ready: true }); await sim.run(12);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'owner' && !a.reloads, 'the playing page joins the owner\'s new show in place: ' + fmt({ t: sim.t(), ...a.view() }));
+    const ended = sim.seen(a, 0).filter((x) => x.panel === 'gateEnded');
+    expect(P, !ended.length, 'never "The stream has ended." on the playing page: ' + fmt(ended[0]));
+  },
+
+  // PACKAGER=ffmpeg: dash.js has named the loop's show, and before the crossing the picture jumps 30 s back inside the
+  // guest's show (as every page did under gpac on 2026-12-22, periods-rf75 cycle 4), then stands at the guest's end.
+  // A jump back that does not land at the start of a Period is not the crossing: the page still plays the guest's
+  // show, which has ended (round 2, finding 4).
+  async ffmpegJumpBackBeforeCrossing(sim, P) {
+    const G = iso(-100), L = iso(60);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
+    sim.set(LOOP(L)); await sim.run(10);
+    a.dashReads(L); await sim.run(4);
+    a.video.currentTime -= 30; await sim.run(5);
+    a.rate = 0; const t = sim.t(); await sim.run(10);
+    expect(P, a.view().who === 'guest', 'the page still says it plays the guest\'s show after the jump back: playedWho ' + a.view().who);
+    await sim.run(14);
+    const s = sim.seen(a, t).find((x) => x.panel === 'gateEnded');
+    expect(P, s && s.t - t <= 21 && /^The stream has ended/.test(s.words) && /demo loop starts/.test(s.words), 'the guest\'s show ended, the loop next: ' + fmt(s || { t: sim.t(), ...a.view() }));
+    await sim.run(14);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'demo' && !a.reloads, 'joins the loop in place: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=gpac, the owner's reconnect window: the picture plays to the end of what it had, dash.js jumps it 30 s
+  // back and it plays those 30 s again (Safari, periods-rf75 cycle 4); the owner comes back meanwhile. The replay is no
+  // news from the sender: the slate stays over it, and the owner's return is met by the rejoin, not taken for the
+  // picture moving again (round 2, finding 3).
+  async gpacReplayInWindow(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
+    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 119, live: true }); await sim.run(12);
+    // at the end of what it had the picture goes 30 s back at once, never standing still for a poll
+    a.video.currentTime -= 30; const tj = sim.t(); await sim.run(12);
+    const open = sim.seen(a, tj + 3).filter((x) => x.panel !== 'gateReconnect');
+    expect(P, !open.length, 'the slate stays over the replay: ' + fmt(open[0]));
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const tb = sim.t(); await sim.run(16);
+    a.rate = 0; await sim.run(8);
+    expect(P, a.switches.length === 1 && a.switches[0] - tb <= 20 && !a.reloads, `rejoined in place within 20 s of the owner's return: joins at ${JSON.stringify(a.switches)}, return at ${tb}, ${a.reloads} reloads`);
+    await sim.run(4);
+    expect(P, a.view().panel === '-' && a.view().who === 'owner', 'playing the owner\'s show again: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
   // A page that opens in the seconds of a takeover: /api/live already names the owner while its show is still the demo
