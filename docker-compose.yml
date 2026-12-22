@@ -86,6 +86,10 @@ services:
       # entrypoint validates both.
       - DASH_TITLE=${DASH_TITLE:-Ambisonic Box}
       - DASH_INFO=${DASH_INFO:-https://github.com/mormegil6/ambisonic-box}
+      # The address the live manifest gives players for the time (UTCTiming):
+      # a public deployment's own https://<its address>/time. The default, the
+      # relative /time, is for a stack without a public name (see .env.example).
+      - DASH_UTC_URL=${DASH_UTC_URL:-/time}
       # Measures the live programme's loudness (W, BS.1770) into
       # loudness.json beside the manifest, for the player's loudness
       # normalisation (docs/LOUDNESS.md). 0 turns it off.
