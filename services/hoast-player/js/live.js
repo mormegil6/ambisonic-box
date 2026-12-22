@@ -236,7 +236,7 @@ function whoOf(show) {
 // so a show the page did not join itself is still known (the panel said "The
 // demo loop has ended." for a guest's stream before, FFMPEG-GUEST-GRACE.md).
 // It is the manifest's show, not yet the picture's: dash.js reads the next
-// manifest 8 to 10 s before the picture gets there (followShow). A value
+// manifest 8 to 10 s before the picture gets there (onSeeking). A value
 // /api/live never reported is no answer: dash.js 4.7.4 puts the manifest's
 // load time in its place when the attribute is missing, as in a static
 // manifest (DashManifestModel.getMpd), though it kept the dynamic manifest's
@@ -263,8 +263,8 @@ function playing(p) {
     playedWho = whoOf(playedShow) || sourceLabel(p);
     // the new show's clock starts afresh: a still element before the join
     // must not count against it, and its currentTime is not comparable
-    lastVt = null; lastMoveAt = Date.now(); topVt = null;
-    nextShow = null; nextSince = 0; jumpedAt = 0; jumpTo = null; landedAt = 0; endLost = false;
+    vPos = null; vPlayed = false; backAt0 = null; playedSincePoll = 0; lastMoveAt = Date.now();
+    topVt = null; replaying = false; endLost = false;
 }
 
 // The projection the player shows for p: no declaration is 360-2d, `360`
@@ -298,11 +298,11 @@ function showEndPanel(p) {
     var next = nextUp(p);
     if (next === 'reconnect') { endLost = true; showReconnect(); return; }
     if (next === 'grace') { showGrace(p); return; }
-    // A sender of the same kind as the one whose show ended is connecting
-    // (senderBack): a visitor arriving is told "Starting the stream", so this
-    // page says it too, where it said "The stream has ended." with "The live
-    // stream starts in a moment." (reviews of 2026-12-22, a lost SRT guest
-    // back under ffmpeg).
+    // A sender of the same kind as the one whose show ended is on air, its
+    // first segments out or not (senderBack): a visitor arriving is told
+    // "Starting the stream", so this page says it too, where it said "The
+    // stream has ended." with "The live stream starts in a moment." (reviews
+    // of 2026-12-22, a lost SRT guest back under ffmpeg).
     if (senderBack(p)) { showStarting(p); return; }
     var msg = document.getElementById('gateEndedMsg');
     var sub = document.getElementById('gateEndedSub');
@@ -318,22 +318,24 @@ function showEndPanel(p) {
 }
 
 // Is a sender of the same kind as the one whose show the page played, which
-// has ended, connecting? PACKAGER=ffmpeg ends a show the moment its sender's
-// connection is lost (the manifest turns static), and the page, about 30 s
-// behind, often reaches that end only after the sender is back: a guest back
-// within its grace, or an owner (no reconnect window under ffmpeg) back before
-// the demo loop came up. Then /api/live has never said reconnect_s to this
-// page. What it can tell is the KIND of sender: an owner after an owner's show,
-// a guest after a guest's, connecting now, with the show on air still the
-// ended one (the first segments are not out) or a new one by that kind of
-// sender. A show that the slate followed (endLost) counts whoever connects.
-// That is wider than "the same sender back after a lost connection": an owner
-// who stopped on purpose and pushes again, another owner stream name, or
-// another guest after the grace match too. The rule it keeps is the page's
-// rule: a visitor arriving then is told "Starting the stream", and so is this
-// page (an owner's stop and restart no longer says the show ended; review of
-// 2026-12-22, round 3). After the demo loop's show the page still says the loop
-// ended and who comes next, since that is what changed for the viewer.
+// has ended, on air, whether its first segments are out or not (heldFor
+// says 'starting' for any owner or guest)? PACKAGER=ffmpeg ends a show the
+// moment its sender's connection is lost (the manifest turns static), and
+// the page, about 30 s behind, often reaches that end only after the sender
+// is back: a guest back within its grace, or an owner (no reconnect window
+// under ffmpeg) back before the demo loop came up. Then /api/live has never
+// said reconnect_s to this page. What it can tell is the KIND of sender: an
+// owner after an owner's show, a guest after a guest's, on air now, with
+// the show on air still the ended one (the first segments are not out) or a
+// new one by that kind of sender. A show that the slate followed (endLost)
+// counts whoever connects. That is wider than "the same sender back after a
+// lost connection": an owner who stopped on purpose and pushes again,
+// another owner stream name, or another guest after the grace match too.
+// The rule it keeps is the page's rule: a visitor arriving then is told
+// "Starting the stream", and so is this page (an owner's stop and restart
+// no longer says the show ended; review of 2026-12-22, round 3). After the
+// demo loop's show the page still says the loop ended and who comes next,
+// since that is what changed for the viewer.
 function senderBack(p) {
     if (heldFor(p) !== 'starting') return false;
     if (endLost) return true;
@@ -406,93 +408,166 @@ function joinNextShow(p) {
 // picture moves. A sender that does not come back ends the show, and the end
 // panel follows (onShowEnded).
 var REJOIN_MS = 15000;
-var reconnecting = false, backAt = null, lastVt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
-// nextShow: the show of the manifest dash.js reads, while the picture is still
-// on playedShow, and since when (the poll before it was first seen); jumpedAt:
-// the poll at which the element's clock was last seen gone back, jumpTo: where
-// it stood then, jumpAtStart: whether that is the start of dash.js's Period or
-// of its DVR window (landedAtStart); landedAt: the later poll at which the
-// clock was still on from there, for a jump to such a start, 0 until then (a
-// crossing onto the next show lands at its start); endLost: the show
-// ended while its sender's connection was lost (showEndPanel); stillRejoinAt:
-// the last rejoin of a still picture on the show on air; topVt: the furthest
-// the element got in this show, and replaying: it plays below that again (a
-// jump back inside the show), so what it shows is not the sender's new picture
-var nextShow = null, nextSince = 0, jumpedAt = 0, jumpTo = null, jumpAtStart = false, landedAt = 0;
+var reconnecting = false, backAt = null, lastPollAt = 0, lastMoveAt = 0, movedNow = false;
+// endLost: the show ended while its sender's connection was lost
+// (showEndPanel); stillRejoinAt: the last rejoin in place of a picture that
+// stood still or ended on the show on air
 var endLost = false, stillRejoinAt = 0;
-var topVt = null, replaying = false;
 
-// Has the picture played since the last poll? At least half the time between
-// the polls counts: a stalled element nudged by a few hundredths of a second
-// (dash.js does that at a gap) has not moved. Read on every poll while the
-// page plays, so that "still for 15 s" means the element's own stillness.
-function elementMoved() {
-    var v = document.querySelector('video');
-    var t = v ? v.currentTime : null, now = Date.now();
-    // movedNow: measured moving since the last poll, not merely within the
-    // start-up allowance a join gives (playing())
-    movedNow = t !== null && lastVt !== null && !v.paused
-        && t - lastVt >= 0.5 * (now - lastPollAt) / 1000;
-    if (movedNow) lastMoveAt = now;
-    // the clock went back: onto another timeline, or back inside this one.
-    // Taken for a landing only at the next poll, if the clock is still on from
-    // where it went (at most the time between the polls on, standing still
-    // included): Safari now and then reads currentTime 0 for one poll and the
-    // element's place the next (three times in the harness's samples,
-    // faults-ut1, rel172-grace, rel172-grace2), and one such read is no jump
-    if (jumpTo !== null && !landedAt && t !== null) {
-        if (t >= jumpTo - 1 && t <= jumpTo + (now - jumpedAt) / 1000 + 1) {
-            if (jumpAtStart) landedAt = now;
-        } else {
-            jumpedAt = 0; jumpTo = null;
-        }
-    }
-    if (t !== null && lastVt !== null && t < lastVt - 1) {
-        jumpedAt = now;
-        jumpTo = t;
-        // the most it can have played since the jump: the time since the poll before
-        jumpAtStart = landedAtStart(t, (now - lastPollAt) / 1000);
-        landedAt = 0;
-    }
-    if (t !== null && (topVt === null || t > topVt)) topVt = t;
-    replaying = t !== null && topVt !== null && t < topVt - 1;
-    lastVt = t; lastPollAt = now;
-    return now - lastMoveAt < 2500;
+// WHERE THE PICTURE IS, FROM THE ELEMENT'S OWN EVENTS. The page used to read
+// currentTime once a poll (every 10 s while playing) and infer from two reads
+// whether the picture had moved, jumped back inside its show, or crossed into
+// the next one. Each review of 2026-12-22 found another way for that to go
+// wrong: Safari reads 0 for one poll now and then, a forward correction inside
+// a poll hid a crossing, and a jump back landed by chance where a crossing
+// would. A seek has an event of its own, fired as it happens with the element
+// already at its target, and the element reports playback in timeupdate, so
+// the page now keeps its position from those: a seek is recorded with where it
+// came from and where it went, and progress is the sum of the steps forward
+// between timeupdates. A position that goes back with no seeking event before
+// it is a misread and moves nothing (Safari's one-poll 0, three times in the
+// harness's samples, faults-ut1, rel172-grace, rel172-grace2); only one that
+// stays back for UNANNOUNCED_MS, playing on from there, is taken, as a jump
+// whose event was missed. The poll reads currentTime too, through the same
+// check, as a failsafe for a browser that sends no timeupdate.
+var UNANNOUNCED_MS = 1500;
+// vPos: the position the element's events last gave, vPosAt: when, null for a
+// source that has not reported one yet; vPlayed: the source has played from
+// a position of its own (a seek before that is where dash.js starts it, no
+// jump); backAt0: a position behind vPos seen
+// without a seek, and since when (UNANNOUNCED_MS); playedSincePoll: seconds
+// played forward since the last poll; topVt: the furthest point played in this
+// show, and replaying: the picture is behind it again (a jump back inside the
+// show), so what it shows is not the sender's new picture
+var vPos = null, vPosAt = 0, vPlayed = false, backAt0 = null, playedSincePoll = 0;
+var topVt = null, replaying = false;
+// The seeks, crossings and misreads the page recorded, newest last (the
+// harness reads window.liveEvents), and the same as "live:" console lines.
+var liveEvents = [];
+
+function noteLive(kind, from, to, show) {
+    var e = { at: Date.now(), kind: kind, from: from, to: to, show: show || null };
+    liveEvents.push(e);
+    if (liveEvents.length > 100) liveEvents.shift();
+    console.log('live: ' + kind + ' ' + (from == null ? '-' : from.toFixed(2)) + ' -> '
+        + (to == null ? '-' : to.toFixed(2)) + (show ? ' show ' + show : ''));
 }
 
-// Did a clock that went back to t, read span seconds after the poll before,
-// land at the start of what dash.js now plays? A crossing onto the next show
-// lands where dash.js seeks it: the start of its current Period (0 for a
-// show's first Period under PACKAGER=ffmpeg, its run's start in the show under
-// gpac), or the start of its DVR window, which is that Period's start for a
-// young show and later for one older than its time-shift buffer when the page
-// gets there (the seek probe read "49.94 -> 0 dvr=[0,9.57]" on every page in
-// gg-ffmpeg-r3). The clock can have played up to span seconds since (2 s
-// allowed on top), and the window's start moved on by as much. A jump back
-// inside the show it plays (30 s back on every page, measured 2026-12-22 under
-// gpac) lands at neither, nor did any of the 29 crossings measured under
-// ffmpeg land later than 0.93 s past the Period start. A later landing, at
-// the DVR window's start, has not been seen on the stack; the simulation
-// covers it (ffmpegCrossLandsLate in tests/player-page/live_shows_sim.mjs).
-function landedAtStart(t, span) {
-    var mp;
-    try { mp = window.hoast360.videoPlayer.dash.mediaPlayer; } catch (e) { return false; }
-    // past start by at most span + 2 s, and before it by at most `before`
-    var near = function (start, before) { return isFinite(start) && t - start > -before && t - start < span + 2; };
-    var ps = 0;
+// A position read from the element at `now` (a timeupdate, a seeked, or the
+// poll's own read): progress, a misread, or a jump whose seeking event never
+// came.
+function takePosition(t, now) {
+    if (t === null || !isFinite(t)) return;
+    if (vPos === null) { vPos = t; vPosAt = now; backAt0 = null; noteTop(); return; }
+    var d = t - vPos;
+    if (d < -1) {
+        // behind where the element was, with no seek: a misread, unless it
+        // stays there and plays on from it
+        if (backAt0 && t >= backAt0.t - 0.5 && t <= backAt0.t + (now - backAt0.at) / 1000 + 1) {
+            if (now - backAt0.at < UNANNOUNCED_MS) return;
+            noteLive('unannounced jump', vPos, t, null);
+            vPos = t; vPosAt = now; backAt0 = null; noteTop();
+            return;
+        }
+        if (!backAt0) noteLive('misread', vPos, t, null);
+        backAt0 = { t: t, at: now };
+        return;
+    }
+    backAt0 = null;
+    // forward by at most the time since the last position (1 s allowed on
+    // top): the picture played; more than that without a seek is a position
+    // taken, not playback
+    if (d > 0 && d <= (now - vPosAt) / 1000 + 1) {
+        playedSincePoll += d;
+        if (d >= 0.05) { lastMoveAt = now; vPlayed = true; }
+    }
+    vPos = t; vPosAt = now;
+    noteTop();
+}
+
+function noteTop() {
+    if (vPos !== null && (topVt === null || vPos > topVt)) topVt = vPos;
+    replaying = vPos !== null && topVt !== null && vPos < topVt - 1;
+}
+
+// A seek, as the element fires seeking (already at its target). A seek while
+// dash.js reads another show's manifest is the crossing into that show when it
+// went where dash.js sends a picture its new manifest cannot play
+// (dashSeeksTo); any other seek is a jump inside the show the page plays. The
+// show dash.js names is not the picture's before that: taken at the naming, a
+// picture that then stood at the end of the old show counted as a stall on the
+// show on air, neither the end it was nor recovered (review of 2026-12-22).
+function onSeeking(to, now) {
+    var from = vPos;
+    backAt0 = null;
+    vPos = to; vPosAt = now;
+    if (from === null || !vPlayed || !isFinite(to)) { noteTop(); return; }
+    if (Math.abs(to - from) <= 1) { noteTop(); return; }    // a nudge at a gap
+    var es = showEndedAt === null ? elementShow() : null;
+    if (es && !sameShow(es, playedShow) && dashSeeksTo(from, to)) {
+        noteLive('crossing', from, to, es);
+        playedShow = es;
+        playedWho = whoOf(es) || playedWho;
+        topVt = to; replaying = false;
+        return;
+    }
+    noteLive(to < from ? 'jump back' : 'jump forward', from, to, null);
+    noteTop();
+}
+
+// THE CROSSING INTO THE NEXT SHOW (PACKAGER=ffmpeg, where every encoder run is
+// a new show at the same address). dash.js reads the next show's manifest 8 to
+// 10 s before the picture gets there, the picture plays out the old show's
+// buffer, and when it stalls at its end dash.js finds its position outside the
+// new show's DVR window and seeks it in (PlaybackController.updateCurrentTime,
+// dash.js 4.7.4): from past the window's end to the window's end less the live
+// delay, or its start if that is earlier, and from before the window's start to
+// its start. The seek probe read "49.94 -> 0 dvr=[0,9.57]" on every page in
+// gg-ffmpeg-r3. So a seek is the crossing when it went from where dash.js's
+// rule moves a picture to where the rule sends it, read from dash.js's DVR
+// window at that moment. A jump back inside the old show goes to wherever it
+// goes, and lands where the rule would only by chance, within 1 s.
+function dashSeeksTo(from, to) {
+    var mp, w, delay = 30;
     try {
-        var s = mp.getActiveStream();
-        var st = s && s.getStreamInfo().start;
-        if (isFinite(st)) ps = st;
-    } catch (e) { /* 0: the first Period */ }
-    if (near(ps, 1)) return true;
-    try {
+        mp = window.hoast360.videoPlayer.dash.mediaPlayer;
         var m = mp.getDashMetrics();
-        var dvr = m.getCurrentDVRInfo('video') || m.getCurrentDVRInfo('audio');
-        return !!(dvr && dvr.range && near(dvr.range.start, span + 1));
+        w = m.getCurrentDVRInfo('video') || m.getCurrentDVRInfo('audio');
+        w = w && w.range;
     } catch (e) {
         return false;
     }
+    if (!w || !isFinite(w.start) || !isFinite(w.end)) return false;
+    try {
+        var d = mp.getTargetLiveDelay();
+        if (isFinite(d) && d > 0) delay = d;
+    } catch (e) { /* LIVE_DELAY_S in hoast360.js */ }
+    if (from > w.end) return Math.abs(to - Math.max(w.end - delay, w.start)) < 1;
+    if (from < w.start) return Math.abs(to - w.start) < 1;
+    return false;
+}
+
+function onVideoEvent(e) {
+    var v = e && e.target;
+    if (!gateStarted || !v || v.tagName !== 'VIDEO') return;
+    var now = Date.now();
+    if (e.type === 'emptied') { vPos = null; vPlayed = false; backAt0 = null; return; }    // a new source
+    var t = v.currentTime;
+    if (e.type === 'seeking') onSeeking(t, now);
+    else takePosition(t, now);
+}
+
+// Has the picture played since the last poll? At least half the time between
+// the polls counts, as the sum of the steps forward the element reported, so a
+// stalled element nudged by a few hundredths of a second (dash.js seeks over a
+// gap that way) has not moved. Returns whether it moved in the last 2.5 s.
+function elementMoved() {
+    var v = document.querySelector('video'), now = Date.now();
+    if (v) takePosition(v.currentTime, now);
+    movedNow = !!v && !v.paused && playedSincePoll >= 0.5 * (now - lastPollAt) / 1000;
+    playedSincePoll = 0;
+    lastPollAt = now;
+    return now - lastMoveAt < 2500;
 }
 
 function holdStall(on) {
@@ -500,41 +575,12 @@ function holdStall(on) {
     if (h && typeof h.holdStall === 'function') h.holdStall(on);
 }
 
-// DASH.JS MOVED TO ANOTHER SHOW BY ITSELF (PACKAGER=ffmpeg, where every encoder
-// run is a show at the same address). It reads the next manifest 8 to 10 s
-// before the picture gets there (measured 2026-12-22: a guest's show named by
-// dash.js at 79.1 s while the loop's buffer still played, the picture on it
-// at 89.1 s), and the picture gets onto the new timeline only by a jump of its
-// clock back. So the page takes the new show for the one it plays only once
-// the clock went back after dash.js named it (or in the poll before), landed
-// at the start of dash.js's Period or DVR window (landedAtStart), and was
-// still on from there at the next poll (elementMoved): taken at the naming, a
-// picture that then stood at the end of the old show counted as a stall on the
-// show on air, neither the end it was nor recovered; a jump back inside the
-// old show is not a crossing; and a single read of 0 is not a jump (reviews of
-// 2026-12-22).
-function followElement(pollBefore) {
-    var es = elementShow();
-    if (!es || sameShow(es, playedShow)) { nextShow = null; return; }
-    if (!nextShow || !sameShow(nextShow, es)) { nextShow = es; nextSince = pollBefore; }
-    if (landedAt && jumpedAt >= nextSince) {
-        playedShow = es;
-        playedWho = whoOf(es) || playedWho;
-        nextShow = null;
-        jumpTo = null; landedAt = 0;
-        topVt = lastVt;
-        replaying = false;
-    }
-}
-
 // The page plays a show (gateStarted): follows it through a lost connection
 // and to its end. true when it decided what the page shows; false when the
 // idle checks in pollGate apply (a show playing, or an ended show with
 // nothing to follow).
 function followShow(p) {
-    var pollBefore = lastPollAt;
     var moving = elementMoved();
-    if (showEndedAt === null) followElement(pollBefore);
     if (p.reconnect_s != null) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
         backAt = null;
@@ -604,6 +650,18 @@ function followShow(p) {
     }
     // the show has ended: its panel, then the next show
     if (reconnecting) { reconnecting = false; holdStall(true); schedule(3000); }
+    // An element that ended on the show still on air (ready, not ended) has
+    // not reached the show's end: a visitor arriving plays that show, so this
+    // page rejoins it in place at once, at most every 30 s, rather than wait
+    // on a panel for a show that is already there (review of 2026-12-22,
+    // round 4: "Starting the stream" for good)
+    if (p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
+            && Date.now() - stillRejoinAt > 30000) {
+        console.warn('live: the element ended on the show on air; rejoining');
+        stillRejoinAt = Date.now();
+        joinNextShow(p);
+        return true;
+    }
     showEndPanel(p);
     var nextReady = p.ready && p.show && !p.show_ended && !sameShow(p.show, playedShow);
     // A returning sender's new show that is already ready is joined at once: a
@@ -796,6 +854,10 @@ function init() {
     document.addEventListener('ended', function (e) {
         if (e.target && e.target.tagName === 'VIDEO') onShowEnded();
     }, true);
+    // the element's position, seeks and new sources (onVideoEvent)
+    ['timeupdate', 'seeking', 'seeked', 'emptied'].forEach(function (k) {
+        document.addEventListener(k, onVideoEvent, true);
+    });
 
     // Asked before Start (playabilityCheck in player.js): /api/start sits
     // behind the gate, so a visitor whose browser can never play the stream

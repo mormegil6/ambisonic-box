@@ -16,7 +16,11 @@ old show before the crossing, a lost guest back before or after the page's
 picture ended, an owner lost and back), a picture that replays part of the
 show during a reconnect window under gpac, a page opened in the seconds of a
 takeover, and a guest that stops on purpose (added 2026-12-22 after two
-reviews of the first version).
+reviews of the first version). The element fires timeupdate, seeking, seeked
+and emptied as a browser does, and the page follows them; the scenarios of the
+fourth review (adv*) cover Safari's single read of 0, jumps back that land near
+the next show's start, a forward correction after a crossing, and an element
+that ends on the show still on air.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

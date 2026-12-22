@@ -2202,10 +2202,11 @@ def _owner_left_locked(name, how):
 
 
 def _owner_note(note):
-    """The caller's log line about an owner's end. A failure to write it (a
-    closed stdout) must not stop what follows: the show's end, the loop's
-    return and the uncounting of _resuming would all be skipped, and /api/live
-    would say "starting" for good (reviews of 2026-12-22)."""
+    """A log line about an owner's end (the caller's, or _owner_left's own). A
+    failure to write it (a closed stdout) must not stop what follows: the
+    show's end, the loop's return and the uncounting of _resuming would all be
+    skipped, and /api/live would say "starting" for good; on a lost
+    connection, the guest endpoint's refresh (reviews of 2026-12-22)."""
     if not note:
         return
     try:
@@ -2232,8 +2233,8 @@ def _owner_left(name, how, step, note=None):
             _resuming_exit()
         return
     _owner_note(note)
-    print(f"owner {_owner_label(name)}: connection lost; waiting up to "
-          f"{OWNER_RECONNECT_S}s for it to come back", flush=True)
+    _owner_note(lambda: print(f"owner {_owner_label(name)}: connection lost; waiting up to "
+                              f"{OWNER_RECONNECT_S}s for it to come back", flush=True))
     _refresh_pub_endpoint()
 
 

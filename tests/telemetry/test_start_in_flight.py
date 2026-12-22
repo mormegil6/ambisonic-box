@@ -236,6 +236,39 @@ class ResumeDecided(unittest.TestCase):
         self.assertEqual(calls, ["end", "decide"])
         self.assertEqual(tel._resuming[0], 0)
 
+    def test_owner_lost_log_lines_cannot_skip_the_refresh(self):
+        """An owner whose connection is lost, with every log line failing (a
+        closed stdout): the reconnect window opens and the guest endpoint is
+        still refreshed. Up to a8b629b91 _owner_left printed its own "waiting
+        up to" line bare, after the caller's guarded one, so a failure there
+        skipped _refresh_pub_endpoint (review of 2026-12-22, round 4)."""
+        calls = []
+        real_refresh, real_probe, real_s = tel._refresh_pub_endpoint, tel._ingest_owner_publishing, tel.OWNER_RECONNECT_S
+        tel._refresh_pub_endpoint = lambda: calls.append("refresh")
+        tel._ingest_owner_publishing = lambda name: False
+        tel.OWNER_RECONNECT_S = 60
+
+        def print_failing(*a, **k):
+            raise OSError("stdout is gone")
+        try:
+            tel.owner_notify("the-key", "203.0.113.5")
+            tel._owner["since"] -= 120
+            calls.clear()
+            tel.print = print_failing
+            try:
+                tel.owner_done("the-key", "disconnect")
+            except OSError:
+                pass
+            window_open = tel._owner_wait.get("until") is not None
+        finally:
+            tel.__dict__.pop("print", None)
+            tel._refresh_pub_endpoint, tel._ingest_owner_publishing, tel.OWNER_RECONNECT_S = real_refresh, real_probe, real_s
+            with tel._owner_lock:
+                tel._owner_clear()
+                tel._owner_wait_close_locked()
+        self.assertTrue(window_open)
+        self.assertEqual(calls, ["refresh"])
+
     def test_an_owed_resume_does_not_say_starting_for_ever(self):
         tel._resume_flag[0] = True
         tel._guest.update(state="free", last_end=time.time() - 60)
