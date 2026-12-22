@@ -10,7 +10,7 @@ wrong. The scenarios are the sequences measured on the local stack on
 an owner back on air while the page joins the demo loop's show, a rejoin after a
 lost connection with another projection, a reconnect window that runs out under
 the slate, PACKAGER=ffmpeg's static manifest on a lost SRT connection and its
-shows that dash.js joins by itself (naming the next show 8 to 10 s before the
+shows that dash.js joins by itself (naming the next show 7 to 11 s before the
 picture crosses, a stall on either side of the crossing, a jump back inside the
 old show before the crossing, a lost guest back before or after the page's
 picture ended, an owner lost and back), a picture that replays part of the
@@ -23,8 +23,12 @@ the next show's start, a forward correction after a crossing, and an element
 that ends on the show still on air. The fifth review's (rev*) and the
 scenarios added with them cover a crossing that comes before any poll has
 reported the next show, a source hoast360 attaches again by itself, the late
-adoption that catches a missed crossing, and a read that stays at 0. Every
-scenario runs at four poll phases.
+adoption that catches a missed crossing, and a read that stays at 0. The
+sixth review's (mine*) and the scenarios added with them cover dash.js's own
+recovery from a decode error between its naming of the next show and the
+crossing, a lead longer than any measured, a seek on a static manifest, a
+browser that sends no timeupdate, and a failed poll after an element ended on
+the show on air. Every scenario runs at four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

@@ -66,8 +66,11 @@ class Page {
         addEventListener: (t, fn) => { (page.listeners[t] = page.listeners[t] || []).push(fn); },
       },
       // the page's own polls (?page=live) are recorded in page.polls, by the simulated second
+      // sim.down: /api/live does not answer (telemetry down), and the fetch fails
       fetch: (url) => { if (/page=live/.test(url)) (page.polls = page.polls || []).push(sim.t());
-        return page.dead ? new Promise(() => {}) : Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(sim.api))) }); },
+        if (page.dead) return new Promise(() => {});
+        if (sim.down) return Promise.reject(new Error('telemetry down'));
+        return Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(sim.api))) }); },
       getComputedStyle: () => ({ getPropertyValue: () => '#000' }),
       // player.js and the rest, as far as live.js uses them
       chooseProjection: (d) => ({ value: ({ 360: '360-2d', 180: '180-2d' })[d] || d || '360-2d' }),
@@ -136,8 +139,8 @@ class Page {
   }
   fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
   // PACKAGER=ffmpeg, as measured 2026-12-22: dash.js reads the next show's manifest (its manifest info names the new
-  // show) 8 to 10 s before the picture gets there; the picture plays on in the old show's buffer meanwhile, and
-  // crosses by a jump of its clock back to the new timeline's start
+  // show) 7.0 to 10.9 s before the picture gets there (its forward buffer at that moment); the picture plays on in the
+  // old show's buffer meanwhile, and crosses by a jump of its clock back to the new timeline's start
   dashReads(show) { this.dashShow = show; }
   // the crossing: dash.js finds the stalled picture outside the new show's DVR window and seeks it to the window's end
   // less the live delay, or to its start if that is later (PlaybackController.updateCurrentTime in dash.js 4.7.4)
@@ -161,10 +164,11 @@ class Sim {
     await this.flush();
     while (this.now < end) {
       this.now += 100;
-      // the element plays, and reports it in timeupdate every 200 ms
+      // the element plays, and reports it in timeupdate every 200 ms (never on a page with noTU set: a browser that
+      // sends no timeupdate, where only the poll's own read of currentTime tells the page where the picture is)
       for (const p of this.pages) if (p.video && !p.dead && !p.video.paused && p.rate) {
         p.video._t += 0.1 * p.rate;
-        if (this.now % 200 === 0) p.fire('timeupdate');
+        if (this.now % 200 === 0 && !p.noTU) p.fire('timeupdate');
       }
       for (const tm of [...this.timers].sort((a, b) => a.at - b.at)) {
         if (tm.at > this.now || !this.timers.includes(tm) || tm.page.dead) continue;
@@ -736,7 +740,7 @@ const scenarios = {
   // ---- review of 2026-12-22, round 5 (rev*: the reviewer's scenarios) ----
 
   // ffmpeg: the next show appears in /api/live and in dash.js at the same moment, just after the page's poll, and the
-  // crossing comes 8.4 s later (measured leads 8.4 to 10.8 s; the page polls every 10 s while it plays). Then the picture
+  // crossing comes 8.4 s later (dash.js's measured leads 7.0 to 10.9 s; the page polls every 10 s while it plays). Then the picture
   // stands still on the show on air (FFMPEG-GUEST-GRACE.md case e). The crossing is the page's at the seek, though no
   // poll has reported the show (round 5, finding 1).
   async revCrossingBeforePoll(sim, P) {
@@ -804,25 +808,6 @@ const scenarios = {
     }
   },
 
-  // ffmpeg, a static manifest: dash.js names a show /api/live has not reported (a static manifest's value may be
-  // dash.js's own substitute for a missing availabilityStartTime) and the picture crosses into it. The crossing waits
-  // for the poll that reports the show and is taken there, no seek having come between.
-  async crossingPendingForStaticManifest(sim, P) {
-    const G = iso(-100);
-    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(25);
-    const n = (a.polls || []).length; while ((a.polls || []).length === n) await sim.run(0.1);
-    await sim.run(0.5);
-    const L = iso(sim.t());
-    a.dashStatic = true; a.dashReads(L);
-    await sim.run(8.4); a.cross(); await sim.run(0.5);
-    expect(P, a.view().who === 'guest' && a.ctx.liveEvents.some((e) => e.kind === 'crossing pending'), 'held until reported: playedWho ' + a.view().who + ' ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
-    sim.set(LOOP(L)); await sim.run(11);
-    expect(P, a.view().who === 'demo' && a.ctx.liveEvents.some((e) => e.kind === 'crossing at poll'), 'taken at the poll that reported it: playedWho ' + a.view().who + ' ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
-    a.rate = 0; const t = sim.t(); await sim.run(30);
-    const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
-    expect(P, !bad.length, 'no panel over a stall on the show on air: ' + fmt(bad[0]));
-  },
-
   // ffmpeg: dash.js names the loop's show and the picture goes into it with no seek at all (the old show shorter than
   // the new one's age, so the old position lies inside the new DVR window). The failsafe takes dash.js's show once the
   // picture has played 20 s since the naming, logs "late adoption", and a stall then is one on the show on air (round
@@ -860,6 +845,109 @@ const scenarios = {
     const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
     expect(P, !bad.length, 'no slate over a picture that plays: ' + fmt(bad[0]));
     expect(P, !a.ctx.liveEvents.some((e) => e.kind === 'unannounced jump'), 'no jump taken: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
+  },
+
+  // ---- review of 2026-12-22, round 6 (mine*: the reviewer's scenarios) ----
+
+  // ffmpeg: dash.js's own recovery from a decode error (MEDIA_ERR_DECODE, StreamController._handleMediaErrorDecode: a
+  // new MediaSource, resumed at the OLD position, playbackController.getTime()) in the seconds between dash.js naming a
+  // guest's new show and the crossing. The load algorithm fires emptied and a timeupdate at 0; dash.js then writes the
+  // old position, which the new show's timeline lacks, and its DVR rule seeks the standing picture to the window start.
+  // Neither position is a point the picture reached in the new show: no replay, and when the guest is lost again 15 s
+  // later no slate over the picture that plays its buffer (round 6, finding 1; the resets are measured, TAKEOVER-DECODE.md).
+  async mineDecodeResetInLead(sim, P) {
+    const G = iso(-100);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
+    const G2 = iso(sim.t());
+    sim.set({ endpoint: { state: 'live' }, show: G2, show_by: 'guest', live: true }); a.dashReads(G2); await sim.run(3);
+    const old = a.video._t;
+    a.rate = 0; a.video._t = 0; a.fire('emptied'); a.fire('timeupdate');
+    await sim.run(0.3);
+    a.video.currentTime = old;            // dash.js resumes at the old position
+    await sim.run(1.5);
+    a.cross(); a.rate = 1; await sim.run(15);
+    expect(P, sameShowSim(a.ctx.playedShow, G2), 'adopted the new show: ' + a.ctx.playedShow + ' ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
+    expect(P, !a.ctx.replaying, 'not replaying on a fresh show: topVt ' + a.ctx.topVt + ' ct ' + a.view().ct);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G2, show_ended: true, reconnect_s: 119 }); const t = sim.t(); await sim.run(14);
+    const bad = sim.seen(a, t + 3).filter((s) => s.panel !== '-');
+    expect(P, !bad.length, 'no slate over a picture that plays its buffer: ' + fmt(bad[0]) + ' ct ' + a.view().ct);
+  },
+
+  // The same recovery with no timeupdate at 0: dash.js writes the old position before the element's first event.
+  async mineDecodeResetInLeadNoZero(sim, P) {
+    const G = iso(-100);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
+    const G2 = iso(sim.t());
+    sim.set({ endpoint: { state: 'live' }, show: G2, show_by: 'guest', live: true }); a.dashReads(G2); await sim.run(3);
+    const old = a.video._t;
+    a.rate = 0; a.fire('emptied'); a.video.currentTime = old; await sim.run(1.5);
+    a.cross(); a.rate = 1; await sim.run(15);
+    expect(P, sameShowSim(a.ctx.playedShow, G2), 'adopted the new show: ' + a.ctx.playedShow);
+    expect(P, !a.ctx.replaying, 'not replaying on a fresh show: topVt ' + a.ctx.topVt + ' ct ' + a.view().ct);
+  },
+
+  // ffmpeg: dash.js names the next show 14 s before the crossing, longer than any lead measured (7.0 to 10.9 s, which
+  // is its forward buffer: stableBufferTime 12 s plus a segment at most). The crossing is taken at the seek, and the
+  // failsafe does not take the show before it.
+  async mineLongLead(sim, P) {
+    const G = iso(-100);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(30);
+    const L = iso(sim.t()); sim.set(LOOP(L)); a.dashReads(L);
+    await sim.run(14); a.cross(); await sim.run(30);
+    const k = a.ctx.liveEvents.map((e) => e.kind);
+    expect(P, k.includes('crossing') && !k.includes('late adoption'), 'crossing at the seek, no late adoption: ' + JSON.stringify(k));
+  },
+
+  // A static manifest whose show /api/live has not reported, and a seek that lands where dash.js's DVR rule would send
+  // a picture (by chance: dash.js 4.7.4 makes that seek only for a dynamic manifest, PlaybackController.updateCurrentTime,
+  // so this one is GapController's, hoast360's clamp or the viewer's). It is no crossing: the page still plays the
+  // guest's show, and when the element ends the end panel names that show, the guest's (round 6, finding 2: a crossing
+  // held for the poll that would report the show was dropped at the end, and the panel named the show it had not taken).
+  async minePendingThenEnded(sim, P) {
+    const G = iso(-100);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(25);
+    const n = (a.polls || []).length; while ((a.polls || []).length === n) await sim.run(0.1);
+    await sim.run(0.5);
+    const L = iso(sim.t());
+    a.dashStatic = true; a.dashReads(L);
+    await sim.run(8.4); a.cross(); await sim.run(3);
+    const k = a.ctx.liveEvents.map((e) => e.kind);
+    expect(P, !k.some((x) => /crossing/.test(x)) && k.includes('jump back'), 'a seek on a static manifest is a jump, not a crossing: ' + JSON.stringify(k));
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L, show_by: 'demo', show_ended: true, live: true });
+    a.fireEnded(); await sim.run(1);
+    const v = a.view();
+    expect(P, v.who === 'guest' && v.panel === 'gateEnded' && /^The stream has ended/.test(v.words) && /live stream starts/.test(v.words),
+      'the end panel names the guest\'s show, the owner next: ' + fmt({ t: sim.t(), ...v }));
+  },
+
+  // A browser that sends no timeupdate (the poll's own read is the page's only position): within one 10 s poll the
+  // picture stands 6 s and then plays 3.5 s, and the owner's connection is lost just before the next poll. The picture
+  // plays: no slate over it; once it stands still, the slate (round 6, finding 4: the move was dated by its length from
+  // a read 10 s old, as moving until 6 s before the poll).
+  async noTimeupdateStallThenPlay(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a');
+    a.noTU = true; await sim.run(40);
+    const n = (a.polls || []).length; while ((a.polls || []).length === n) await sim.run(0.1);
+    a.rate = 0; await sim.run(6); a.rate = 1; await sim.run(3.5);
+    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 119, live: true }); const t = sim.t(); await sim.run(14);
+    const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
+    expect(P, !bad.length, 'no slate over a picture that plays: ' + fmt(bad[0]));
+    a.rate = 0; const ts = sim.t(); await sim.run(8);
+    const open = sim.seen(a, ts + 5).filter((s) => s.panel !== 'gateReconnect');
+    expect(P, !open.length, 'the slate once the picture stands still: ' + fmt(open[0]));
+  },
+
+  // The element fires ended on the show still on air, and /api/live does not answer the poll that would rejoin it
+  // (telemetry down). The end panel shows, as before the ended-on-air check; the rejoin follows once a poll succeeds
+  // (round 6, finding 5: no panel at all over the ended element).
+  async endedOnAirPollFails(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, show_by: 'owner' }); const a = sim.open('a'); await sim.run(30);
+    sim.down = true; a.rate = 0; a.fireEnded(); await sim.run(2);
+    expect(P, a.view().panel !== '-', 'a panel over the ended element: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.down = false; await sim.run(8);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && !a.reloads, 'rejoined in place once /api/live answers: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 };
 
