@@ -199,26 +199,41 @@ class ResumeDecided(unittest.TestCase):
         self.assertEqual(tel._resuming[0], 0)
 
     def test_owner_end_log_line_cannot_strand_starting(self):
-        """The log line about an owner's end is written inside the block that
-        uncounts the loop's return: if writing it raised, /api/live must not
-        say "starting" for good (review of 2026-12-22, round 2)."""
-        real_decide, real_end = tel._resume_decide, tel._show_end_async
-        tel._resume_decide = lambda: None
-        tel._show_end_async = lambda reason: None
-        real_s = tel.OWNER_RECONNECT_S
+        """An owner that stops, with its log line failing (a closed stdout):
+        the show still ends, the loop's return is still decided, and /api/live
+        does not say "starting" for good. Up to 0950c1082 the line was printed
+        between the latch being cleared and the block that uncounts the loop's
+        return, so a failure there left _resuming counted (review of
+        2026-12-22, rounds 2 and 3). Driven through owner_done, the route
+        rtmp-ingest's done takes."""
+        calls = []
+        real_decide, real_end, real_refresh = tel._resume_decide, tel._show_end_async, tel._refresh_pub_endpoint
+        real_probe, real_s = tel._ingest_owner_publishing, tel.OWNER_RECONNECT_S
+        tel._resume_decide = lambda: calls.append("decide")
+        tel._show_end_async = lambda reason: calls.append("end")
+        tel._refresh_pub_endpoint = lambda: None
+        tel._ingest_owner_publishing = lambda name: False
         tel.OWNER_RECONNECT_S = 0
 
-        def boom():
-            raise OSError("stdout is gone")
+        def print_failing(*a, **k):
+            if a and str(a[0]).startswith("owner left"):
+                raise OSError("stdout is gone")
+        tel.print = print_failing
         try:
-            with tel._owner_lock:
-                step = tel._owner_left_locked("the-key", "stopped")
-            self.assertEqual(tel._resuming[0], 1)
-            with self.assertRaises(OSError):
-                tel._owner_left("the-key", "stopped", step, boom)
+            tel.owner_notify("the-key", "203.0.113.5")
+            tel._owner["since"] -= 120
+            try:
+                tel.owner_done("the-key", "stop")
+            except OSError:
+                pass
         finally:
-            tel._resume_decide, tel._show_end_async = real_decide, real_end
-            tel.OWNER_RECONNECT_S = real_s
+            del tel.print
+            tel._resume_decide, tel._show_end_async, tel._refresh_pub_endpoint = real_decide, real_end, real_refresh
+            tel._ingest_owner_publishing, tel.OWNER_RECONNECT_S = real_probe, real_s
+            with tel._owner_lock:
+                tel._owner_clear()
+                tel._owner_wait_close_locked()
+        self.assertEqual(calls, ["end", "decide"])
         self.assertEqual(tel._resuming[0], 0)
 
     def test_an_owed_resume_does_not_say_starting_for_ever(self):

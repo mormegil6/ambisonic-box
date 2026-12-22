@@ -49,7 +49,7 @@ class Page {
       location: { search: page.query, reload: () => { page.reloads++; page.note('RELOAD'); page.dead = true; } },
       document: {
         getElementById: (id) => el(id),
-        querySelector: (q) => (/video/.test(q) ? page.video : null),
+        querySelector: (q) => (/video/.test(q) ? page.readVideo() : null),
         addEventListener: (t, fn) => { (page.listeners[t] = page.listeners[t] || []).push(fn); },
       },
       fetch: (url) => page.dead ? new Promise(() => {}) : Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(sim.api))) }),
@@ -70,7 +70,10 @@ class Page {
       switchSource: (url) => { page.switches.push(sim.t()); page.video.currentTime = 0; page.video.ended = false; page.rate = 1;
         page.dashShow = sim.api.show; page.note('switchSource'); return true; },
       videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
-        ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow) } }) } : null } } },
+        ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow) } }) } : null,
+        // dash.js's DVR window: none unless a scenario sets page.dvrStart
+        getDashMetrics: () => ({ getCurrentDVRInfo: () => page.dvrStart == null ? null
+          : { range: { start: page.dvrStart, end: page.video ? page.video.currentTime + 30 : 0 } } }) } } },
     };
     vm.createContext(ctx);
     vm.runInContext(functionSource(fs.readFileSync(path.join(JS, 'shared.js'), 'utf8'), 'setBroadcastBadge'), ctx);
@@ -79,6 +82,14 @@ class Page {
     ctx.init();
   }
   note(s) { this.log.push(this.sim.t() + ' ' + s); }
+  // the element as the page reads it: after zeroRead(), the next read gives currentTime 0 while the element stays where
+  // it is, as Safari does now and then for one poll (faults-ut1 428.8 s, rel172-grace 34.3 s, rel172-grace2 23.2 s)
+  readVideo() {
+    if (!this.video || !this.zeroReads) return this.video;
+    this.zeroReads--;
+    return { currentTime: 0, paused: this.video.paused, ended: this.video.ended };
+  }
+  zeroRead() { this.zeroReads = 1; }
   // what the page shows now
   view() {
     const e = this.els, gate = e.gate && !e.gate.hidden;
@@ -282,6 +293,79 @@ const scenarios = {
     expect(P, a.view().ct > 10, 'playing again after the rejoin: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
+  // PACKAGER=ffmpeg: the picture crosses onto the loop's show but lands 20 s into it, at the start of dash.js's DVR
+  // window, as it does when the new show is older than its time-shift buffer by the time the page gets there; then it
+  // stands still. The crossing is adopted (the landing is measured against the DVR window as well as the Period start),
+  // so the stall is one on the show on air: no panel, a rejoin in place (review of 2026-12-22, round 3, finding 1).
+  async ffmpegCrossLandsLate(sim, P) {
+    const G = iso(-100), L = iso(20);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set(LOOP(L)); await sim.run(20);
+    a.dashReads(L); await sim.run(9);
+    a.dvrStart = 20; a.video.currentTime = 20; await sim.run(1.5);
+    a.rate = 0; const t = sim.t(); await sim.run(40);
+    const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
+    expect(P, !bad.length, 'no panel over a stall on the show on air: ' + fmt(bad[0]));
+    expect(P, a.view().who === 'demo', 'the element\'s show is the loop\'s: playedWho ' + a.view().who);
+    expect(P, a.switches.length === 1 && a.switches[0] - t <= 25 && !a.reloads, `rejoined in place within 25 s of the stall: joins at ${JSON.stringify(a.switches)}, stall at ${t}, ${a.reloads} reloads`);
+  },
+
+  // PACKAGER=ffmpeg, Safari: dash.js has named the loop's show, and one poll reads currentTime 0 while the element is
+  // still in the guest's show; then the picture stands at the guest's end. One read of 0 is not a crossing: the page
+  // still plays the guest's show, which has ended (round 3, finding 4).
+  async ffmpegZeroReadBeforeCrossing(sim, P) {
+    const G = iso(-100), L = iso(20);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set(LOOP(L)); await sim.run(20);
+    a.dashReads(L); await sim.run(1);
+    a.zeroRead(); await sim.run(10);
+    expect(P, !a.zeroReads, 'a poll read the 0');
+    await sim.run(3);
+    a.rate = 0; const t = sim.t(); await sim.run(30);
+    expect(P, a.view().who === 'guest', 'still the guest\'s show: playedWho ' + a.view().who);
+    const s = sim.seen(a, t).find((x) => x.panel === 'gateEnded');
+    expect(P, s && /^The stream has ended/.test(s.words) && /demo loop starts/.test(s.words), 'the guest\'s show ended, the loop next: ' + fmt(s || { t: sim.t(), ...a.view() }));
+    await sim.run(14);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'demo' && !a.reloads, 'joins the loop in place: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // PACKAGER=ffmpeg: a lost guest is back 8 s later and its new show is ready before the page, about 30 s behind,
+  // reaches the end of the old one. A visitor arriving plays it at once, and so does the playing page, in place, rather
+  // than say "Starting the stream" over a show it could play for SHOW_END_MS (round 3, finding 3).
+  async ffmpegGuestBackReadyBeforeEnded(sim, P) {
+    const G = iso(-100), G2 = iso(40);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(8);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_ended: true }); await sim.run(6);
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true }); await sim.run(9);
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true, ready: true }); await sim.run(3);
+    a.rate = 0; a.fireEnded(); const te = sim.t(); await sim.run(1);
+    const b = sim.open('b'); await sim.run(4);
+    expect(P, a.view().panel === '-' && b.view().panel === '-', `both play: a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    expect(P, a.switches.length === 1 && a.switches[0] - te <= 1 && a.view().who === 'guest' && !a.reloads, `the playing page joins the guest's new show in place at once: joins at ${JSON.stringify(a.switches)}, ended at ${te}, ${a.reloads} reloads, playedWho ${a.view().who}`);
+    const panels = sim.seen(a, te + 1).filter((x) => x.panel !== '-');
+    expect(P, !panels.length, 'no panel once joined: ' + fmt(panels[0]));
+  },
+
+  // PACKAGER=gpac: the owner stops on purpose (the loop's return is counted) and pushes a new show 5 s later; the page
+  // reaches the end of the old show while the owner's first segments are not out. A visitor arriving is told "Starting
+  // the stream", and so is the playing page: senderBack matches an owner after an owner's show, not only the same
+  // owner after a lost connection (round 3, finding 2, the behaviour chosen).
+  async ownerStopsAndRestarts(sim, P) {
+    const O = iso(-100), O2 = iso(30);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ show: O, show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_ended: true }); await sim.run(10);
+    a.rate = 0; a.fireEnded(); await sim.run(2);
+    const b = sim.open('b'); await sim.run(3);
+    expect(P, a.view().panel === 'gateWait' && b.view().panel === 'gateWait', `both "Starting the stream": a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, live: true }); await sim.run(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, live: true, ready: true }); await sim.run(5);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && a.view().who === 'owner' && !a.reloads, 'joins the owner\'s new show in place: ' + fmt({ t: sim.t(), ...a.view() }));
+    const ended = sim.seen(a, 0).filter((x) => x.panel === 'gateEnded');
+    expect(P, !ended.length, 'never "The stream has ended." on the playing page: ' + fmt(ended[0]));
+  },
+
   // PACKAGER=ffmpeg: dash.js reads the loop's manifest after a guest's show, and the picture stands still at the end of
   // the guest's show before it crosses. The guest's show is what the page plays, and it has ended: the end panel says
   // the stream ended (not the demo loop), and the page joins the loop. Taking the loop's show at the moment dash.js
@@ -366,7 +450,8 @@ const scenarios = {
     const G = iso(-100), L = iso(60);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
     sim.set(LOOP(L)); await sim.run(10);
-    a.dashReads(L); await sim.run(4);
+    // the loop's show is young: dash.js's DVR window starts at its start, 0, and the jump lands 30 s from there
+    a.dashReads(L); a.dvrStart = 0; await sim.run(4);
     a.video.currentTime -= 30; await sim.run(5);
     a.rate = 0; const t = sim.t(); await sim.run(10);
     expect(P, a.view().who === 'guest', 'the page still says it plays the guest\'s show after the jump back: playedWho ' + a.view().who);

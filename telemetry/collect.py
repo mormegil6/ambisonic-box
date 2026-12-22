@@ -2201,26 +2201,37 @@ def _owner_left_locked(name, how):
     return "wait"
 
 
+def _owner_note(note):
+    """The caller's log line about an owner's end. A failure to write it (a
+    closed stdout) must not stop what follows: the show's end, the loop's
+    return and the uncounting of _resuming would all be skipped, and /api/live
+    would say "starting" for good (reviews of 2026-12-22)."""
+    if not note:
+        return
+    try:
+        note()
+    except Exception:
+        pass
+
+
 def _owner_left(name, how, step, note=None):
     """After _owner_left_locked, outside the lock: a stop ends the show and
     hands the slot back now; a lost connection waits for the owner. note()
-    writes the caller's log line. It runs inside the try below, as nothing
-    else may run between _owner_left_locked and this call: _owner_left_locked
+    writes the caller's log line, here rather than at the call site, as
+    nothing may run between _owner_left_locked and this call: _owner_left_locked
     may have counted the loop's return in _resuming, and only the finally
     here uncounts it (an exception in between left /api/live saying
     "starting" for good, review of 2026-12-22)."""
     if step == "resume":
         try:
-            if note:
-                note()
+            _owner_note(note)
             if how == "stopped":
                 _show_end_async("owner stopped")
             _resume_after_guest()
         finally:
             _resuming_exit()
         return
-    if note:
-        note()
+    _owner_note(note)
     print(f"owner {_owner_label(name)}: connection lost; waiting up to "
           f"{OWNER_RECONNECT_S}s for it to come back", flush=True)
     _refresh_pub_endpoint()
