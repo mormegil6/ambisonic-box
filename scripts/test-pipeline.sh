@@ -404,10 +404,12 @@ grep -q "$VIDEO_CODEC" "$mpd" || fail "manifest lacks expected video codec $VIDE
 # opt-in the keep-alive set is Opus too, so a bare grep for codecs="opus" is
 # satisfied by the silent stereo track even with the programme encode broken -
 # which is what the `opus` entry in scripts/verify-tests-can-fail.sh mutates.
+# Compared without case: ffmpeg writes "opus", GPAC the RFC 6381 sample entry
+# "Opus" (and ffmpeg will too once FFmpeg #27029 is fixed).
 python3 - "$mpd" <<'PY' || fail "manifest lacks Opus audio"
 import re, sys
 blocks = open(sys.argv[1]).read().split('<AdaptationSet')[1:]
-sys.exit(0 if any('codecs="opus"' in b and
+sys.exit(0 if any('codecs="opus"' in b.lower() and
                   re.search(r'AudioChannelConfiguration[^>]*value="16"', b)
                   for b in blocks) else 1)
 PY

@@ -297,7 +297,7 @@ check_clean() {  # no dangling guest publisher, exactly the expected transcoders
     local n; n=$(ingest_guest_publishers)
     [ "${n:-0}" = "0" ] || fail "$label: $n dangling guest publisher(s) on ingest"
     local mpd; mpd=$(curl -s --max-time 4 "$PLAYER/dash/hoast_demo.mpd" 2>/dev/null)
-    echo "$mpd" | grep -q 'codecs="opus"' || fail "$label: manifest lacks Opus after resume"
+    echo "$mpd" | grep -qi 'codecs="opus"' || fail "$label: manifest lacks Opus after resume"
     echo "$mpd" | grep -q 'value="16"'    || fail "$label: manifest lost 16 channels after resume"
 }
 
