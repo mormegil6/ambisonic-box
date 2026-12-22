@@ -28,7 +28,7 @@ The pipeline is order-flexible where the tools allow it. `earshot`'s transcode c
 
 A reasonable idea, once you know modern ffmpeg: send 2nd order as a 10-channel named layout such as `5.1.4` and waste one channel instead of seven, or as 9 channels tagged `ambisonic 2` and waste none. Up to v1.5.x the image's ffmpeg ruled both out. From v1.6.0 the encoder takes the 9-channel tag, and what keeps the padding is that nothing past the encoder has carried a 9-channel stream.
 
-`earshot` builds the unmodified FFmpeg 9.1 release from the checksum-verified tarball (`FFMPEG_VERSION=9.1`); up to v1.5.x it built 7.1.6. Two lists matter here and they are not the same one: the layouts ffmpeg can *name*, and the shorter set its AAC encoder can *encode*. From 6 channels up, the 7.1.6 columns were measured in the image shipped up to v1.5.x; the 9.1 column holds what has been measured on 9.1 (a stock build on 2026-11-25, `22.2` on 2026-12-10, the 16-channel rows again in the image on 2026-12-12), and says so where nothing was:
+`earshot` builds the FFmpeg 9.1 release from the checksum-verified tarball (`FFMPEG_VERSION=9.1`), with two manifest-writing fixes since v1.7.3 that do not touch the AAC encoder or the channel layouts; up to v1.5.x it built 7.1.6. Two lists matter here and they are not the same one: the layouts ffmpeg can *name*, and the shorter set its AAC encoder can *encode*. From 6 channels up, the 7.1.6 columns were measured in the image shipped up to v1.5.x; the 9.1 column holds what has been measured on 9.1 (a stock build on 2026-11-25, `22.2` on 2026-12-10, the 16-channel rows again in the image on 2026-12-12), and says so where nothing was:
 
 | Channels | Named in 7.1.6 | AAC encoder, 7.1.6 | AAC encoder, 9.1 |
 |---|---|---|---|

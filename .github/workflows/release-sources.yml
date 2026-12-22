@@ -1,26 +1,39 @@
 name: release sources
 
-# Attaches the corresponding source of the FFmpeg binary in the published
-# earshot image to each GitHub release. That binary is built from ffmpeg.org's
-# release tarball under GPL v3 (--enable-gpl --enable-version3), and GPL v3
-# section 6 makes whoever distributes the binary answerable for the source
-# staying available as long as the binary is offered. A link to ffmpeg.org
-# alone leaves that to a server we do not control, so every release carries:
+# Attaches the corresponding source of the FFmpeg and GPAC binaries in the
+# published earshot image to each GitHub release. FFmpeg is built from
+# ffmpeg.org's release tarball under GPL v3 (--enable-gpl --enable-version3),
+# and GPL v3 section 6 makes whoever distributes the binary answerable for the
+# source staying available as long as the binary is offered. GPAC (since
+# v1.7.3, the PACKAGER=gpac dasher) is LGPL v2.1 or later and linked
+# statically, and LGPL v2.1 section 6 asks the same of its source. A link to
+# ffmpeg.org or GitHub alone leaves that to a server we do not control, so
+# every release carries:
 #
 #   ffmpeg-<version>.tar.xz   the exact tarball the image was built from,
 #                             verified against the SHA-256 pinned in the
 #                             Dockerfile before it is attached
 #   earshot-Dockerfile        the build recipe: configure flags and every step
-#                             from that tarball to the binary in the image
+#                             from the tarballs to the binaries in the image
+#   ffmpeg-<version>-NN-*.patch
+#                             since v1.7.3: the files in patches/ffmpeg/, fixes
+#                             submitted to FFmpeg and not yet released, each
+#                             checked to apply to the verified tarball without
+#                             fuzz, as the Dockerfile applies them
 #   ffmpeg-<version>-earshot.patch
-#                             only for a release that changed FFmpeg's source
-#                             (up to v1.5.5: the Dockerfile rewrote one line of
-#                             libavformat/dashenc.c to floor
-#                             suggestedPresentationDelay): the change as a
+#                             only up to v1.5.5, when the Dockerfile rewrote one
+#                             line of libavformat/dashenc.c to floor
+#                             suggestedPresentationDelay: the change as a
 #                             patch, made by applying the Dockerfile's own sed
 #                             to the verified tarball
-#   SOURCE.txt                which commit and pin the files come from, and
-#                             whether FFmpeg was built modified (GPL v3 5a)
+#   gpac-<commit>.tar.gz and gpac-NN-*.patch
+#                             since v1.7.3: the GPAC source archive at the
+#                             pinned commit, verified against its pinned
+#                             SHA-256, and the files in patches/gpac/, each
+#                             checked to apply in order
+#   SOURCE.txt                which commit and pins the files come from, and
+#                             whether each program was built modified (GPL v3
+#                             5a, LGPL v2.1 2a)
 #
 # Any other edit of the FFmpeg tree in the Dockerfile stops the job: what it
 # attaches must describe the binary exactly.
@@ -70,13 +83,16 @@ jobs:
           echo "$sum  out/ffmpeg-$ver.tar.xz" | sha256sum -c -
           cp "$df" out/earshot-Dockerfile
           earshot=$(git -C services/earshot/src rev-parse HEAD)
-          # The only change to FFmpeg's source any release has made: the
-          # suggestedPresentationDelay floor in dashenc.c. Anything else that
-          # edits or patches the tree is not described here, so it stops the job.
-          # The nginx-rtmp module's patches (since v1.7.2, the frame-rate fix)
-          # change nginx-rtmp, not FFmpeg, and are left out of this check.
-          other=$(grep -nE 'sed -i|git apply|patch -p|\.patch|\.diff' "$df" | grep -v 'suggestedPresentationDelay=.*libavformat/dashenc.c' | grep -v 'nginx-rtmp' || true)
+          # Two kinds of change to FFmpeg's source have shipped: up to v1.5.5 a
+          # sed that floored suggestedPresentationDelay in dashenc.c, and since
+          # v1.7.3 the patch files in patches/ffmpeg/. Anything else that edits
+          # or patches the tree is not described here, so it stops the job. The
+          # nginx-rtmp patch (since v1.7.2, the frame-rate fix) changes
+          # nginx-rtmp, and the GPAC patches change GPAC, which the next step
+          # attaches; both are left out of this check.
+          other=$(grep -nE 'sed -i|git apply|patch -p|patch -d|\.patch|\.diff' "$df" | grep -v 'suggestedPresentationDelay=.*libavformat/dashenc.c' | grep -v 'nginx-rtmp' | grep -v 'ffmpeg-patches' | grep -v 'gpac-patches' || true)
           [ -z "$other" ] || { echo "::error::the Dockerfile edits more than this job describes: $other"; exit 1; }
+          modified="FFmpeg is built unmodified."
           if grep -q 'libavformat/dashenc.c' "$df"; then
             floor=$(sed -n 's/^ARG DASH_SPD_FLOOR=//p' "$df")
             [ -n "$floor" ] || { echo "::error::dashenc.c is patched but DASH_SPD_FLOOR is not found in $df"; exit 1; }
@@ -90,8 +106,22 @@ jobs:
               "Modified: the Dockerfile rewrites one line of libavformat/dashenc.c, so that the live" \
               "  manifest's suggestedPresentationDelay is at least ${floor} s, before configure runs;" \
               "  ffmpeg-$ver-earshot.patch is that change, applied to the tarball above.")
-          else
-            modified="FFmpeg is built unmodified."
+          fi
+          if grep -q 'ffmpeg-patches' "$df"; then
+            mkdir -p ffp
+            tar -xJf "out/ffmpeg-$ver.tar.xz" -C ffp
+            names=""
+            for p in services/earshot/src/patches/ffmpeg/*.patch; do
+              [ -f "$p" ] || { echo "::error::the Dockerfile applies patches/ffmpeg/ but it holds no patch"; exit 1; }
+              patch -d "ffp/ffmpeg-$ver" -p1 -F0 --dry-run < "$p" >/dev/null && patch -d "ffp/ffmpeg-$ver" -p1 -F0 < "$p" >/dev/null || { echo "::error::$p does not apply to the tarball"; exit 1; }
+              n="ffmpeg-$ver-$(basename "$p")"
+              cp "$p" "out/$n"
+              names="$names $n"
+            done
+            modified=$(printf '%s\n' \
+              "Modified: before configure runs, the Dockerfile applies these patches to the tarball above," \
+              "  in this order, with GNU patch -p1 -F0:$names" \
+              "  Each one is a fix submitted to FFmpeg and names its upstream pull request.")
           fi
           {
             echo "Corresponding source for the FFmpeg binary in the earshot image of $TAG."
@@ -102,9 +132,51 @@ jobs:
             echo "  (https://github.com/mormegil6/Earshot/blob/$earshot/Dockerfile), with the configure"
             echo "  flags and every build step."
             echo "$modified"
-            echo
-            echo "ambisonic-box commit: $(git rev-parse HEAD)"
           } > out/SOURCE.txt
+
+      - name: fetch and verify the GPAC source
+        run: |
+          set -euo pipefail
+          df=services/earshot/src/Dockerfile
+          commit=$(sed -n 's/^ARG GPAC_COMMIT=//p' "$df")
+          if [ -z "$commit" ]; then
+            echo "no GPAC stage in $df (releases before v1.7.3), nothing to attach"
+            exit 0
+          fi
+          sum=$(sed -n 's/^ARG GPAC_SHA256=//p' "$df")
+          [ -n "$sum" ] || { echo "::error::GPAC_COMMIT is set but GPAC_SHA256 is not found in $df"; exit 1; }
+          a="gpac-$commit.tar.gz"
+          curl -fsSL --retry 5 --retry-all-errors -o "out/$a" "https://github.com/gpac/gpac/archive/$commit.tar.gz"
+          echo "$sum  out/$a" | sha256sum -c -
+          mkdir -p gp/gpac
+          tar -xzf "out/$a" --strip-components=1 -C gp/gpac
+          names=""
+          for p in services/earshot/src/patches/gpac/*.patch; do
+            [ -f "$p" ] || continue
+            patch -d gp/gpac -p1 -F0 < "$p" >/dev/null || { echo "::error::$p does not apply to GPAC $commit"; exit 1; }
+            n="gpac-$(basename "$p")"
+            cp "$p" "out/$n"
+            names="$names $n"
+          done
+          {
+            echo
+            echo "Corresponding source for the GPAC binary (LGPL v2.1 or later, linked statically) in the same image."
+            echo
+            echo "$a: GPAC's source at commit $commit (https://github.com/gpac/gpac/tree/$commit),"
+            echo "  SHA-256 $sum, the value pinned in the Dockerfile and checked at build time."
+            if [ -n "$names" ]; then
+              echo "Modified: before configure runs, the Dockerfile applies these patches, in this order,"
+              echo "  with GNU patch -p1 -F0:$names"
+              echo "  Each patch file says whether and where it was submitted to GPAC."
+            else
+              echo "GPAC is built unmodified."
+            fi
+          } >> out/SOURCE.txt
+
+      - name: close SOURCE.txt
+        run: |
+          set -euo pipefail
+          { echo; echo "ambisonic-box commit: $(git rev-parse HEAD)"; } >> out/SOURCE.txt
           ls -l out
 
       - name: attach to the release
