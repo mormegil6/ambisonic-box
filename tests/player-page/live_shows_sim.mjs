@@ -72,10 +72,13 @@ class Page {
       },
       // the page's own polls (?page=live) are recorded in page.polls, by the simulated second
       // sim.down: /api/live does not answer (telemetry down), and the fetch fails
+      // sim.slowNext: the next answer comes that many ms late, with what /api/live said when it was asked
       fetch: (url) => { if (/page=live/.test(url)) (page.polls = page.polls || []).push(sim.t());
         if (page.dead) return new Promise(() => {});
         if (sim.down) return Promise.reject(new Error('telemetry down'));
-        return Promise.resolve({ json: () => Promise.resolve(JSON.parse(JSON.stringify(sim.api))) }); },
+        const snap = JSON.parse(JSON.stringify(sim.api)), late = sim.slowNext; sim.slowNext = 0;
+        const r = { json: () => Promise.resolve(snap) };
+        return late ? new Promise((res) => sim.addTimer(page, () => res(r), late, false)) : Promise.resolve(r); },
       getComputedStyle: () => ({ getPropertyValue: () => '#000' }),
       // player.js and the rest, as far as live.js uses them
       chooseProjection: (d) => ({ value: ({ 360: '360-2d', 180: '180-2d' })[d] || d || '360-2d' }),
@@ -1366,6 +1369,25 @@ const scenarios = {
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O2, show_by: 'owner', live: true, ready: true }); await sim.run(15);
     expect(P, a.view().panel === '-' && a.switches.length === 1, 'the playing page joins the owner\'s new show: ' + fmt({ t: sim.t(), ...a.view() }));
     expect(P, b.view().panel === '-', 'the visitor plays it: ' + fmt({ t: sim.t(), ...b.view() }));
+  },
+
+  // D5: the owner's connection is lost and the page polls every 2 s under the slate; one answer, asked while the owner
+  // was still away, comes 5 s late, after newer answers said the owner is back and the picture moves again. Dropped,
+  // it changes nothing: the badge stays "LIVE · owner", the watchdog free (before: applied last, it put the page back
+  // into the reconnect state, the badge "reconnecting · owner" and the watchdog held, until the next poll).
+  // Sequence: composed: the owner lost and back under the same name is measured (periods runs); a late answer is from
+  // the code (the interval and the polls the page makes at once are not ordered) and was not seen.
+  async lateAnswerDropped(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'owner' }, show: O, show_by: 'owner', reconnect_s: 100, live: true }); await sim.run(12);
+    expect(P, a.view().badge === 'reconnecting \u00b7 owner', 'reconnecting: ' + fmt({ t: sim.t(), ...a.view() }));
+    const n = (a.polls || []).length; while ((a.polls || []).length === n) { sim.slowNext = 5000; await sim.run(0.1); }
+    sim.slowNext = 0;
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const tb = sim.t();
+    await sim.run(12);
+    const bad = sim.seen(a, tb + 3).filter((x) => x.badge !== 'LIVE \u00b7 owner' || x.panel !== '-');
+    expect(P, !bad.length && !a.held, `no reconnect state from the late answer: held ${a.held}, ` + fmt(bad[0]));
   },
 };
 

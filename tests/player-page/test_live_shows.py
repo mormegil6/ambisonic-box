@@ -42,7 +42,8 @@ stall reload), so the scenarios of the architecture review of 2026-12-22 check
 that those are the last resorts the page's comments name, and that the join
 of the next show goes ahead in place when its manifest's fetch fails or never
 answers, and that a wait of more than 150 s ends on the error panel for good on
-a playing page and for a visitor alike. Every scenario runs at four poll
+a playing page and for a visitor alike, and that an answer from /api/live that
+comes after a newer one is dropped. Every scenario runs at four poll
 phases.
 
 Run:  python3 tests/player-page/test_live_shows.py

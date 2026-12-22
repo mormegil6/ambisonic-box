@@ -1043,9 +1043,15 @@ function fetchBuildVersionOnce() {
 
 // The first poll takes the answer the page already asked for at load
 // (LIVE_AT_START in shared.js) instead of asking again; every later poll
-// asks afresh.
-var pollGateFirst = true;
+// asks afresh. The interval and the polls the page makes at once (an end, a
+// stuck source, a crossing) can overlap, and an answer that comes after a
+// newer one is dropped (pollSeq, pollApplied): applied last, a slow answer
+// from before a sender's return put the reconnect state back, held the
+// watchdog again and restarted the rejoin's 15 s (architecture review of
+// 2026-12-22, D5).
+var pollGateFirst = true, pollSeq = 0, pollApplied = 0;
 function pollGate() {
+    var seq = ++pollSeq;
     // ?page=live: telemetry counts these polls, and only these, as a page
     // waiting for the demo loop to come back (viewers() in collect.py); the
     // answer at load is every page's, the on-demand page's too
@@ -1055,6 +1061,8 @@ function pollGate() {
     pollGateFirst = false;
     answer
         .then(function (p) {
+            if (seq < pollApplied) return;
+            pollApplied = seq;
             endedPanelOwed = false;
             setBadge(p);
             showBuildVersion(p.version);
@@ -1107,6 +1115,8 @@ function pollGate() {
             }
         })
         .catch(function () {
+            if (seq < pollApplied) return;
+            pollApplied = seq;
             if (gateStarted) {
                 // the poll after the element's ended event failed: the panel
                 // the last answer decides shows now, over the ended element
