@@ -19,7 +19,11 @@ Checks, with orderFromMpd run in node against a local HTTP server:
   - an on-demand WebM set (BaseURL plus Initialization range) is read from
     its byte range, and only that much of the file is used when the server
     ignores Range (Python's server does);
-  - the real VOD and live init segments, when present in this checkout.
+  - the real VOD and live init segments, when present in this checkout;
+  - a manifest that cannot be read gives the default order 3, or the caller's
+    own value for an unknown order (the live page's join passes null);
+  - a fetch that never answers gives up after ORDER_FETCH_MS (here 1 s) with
+    that value, instead of leaving the caller waiting for good.
 """
 import functools
 import http.server
@@ -31,6 +35,7 @@ import struct
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -96,7 +101,8 @@ const attrs = {};
 globalThis.document = { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } };
 globalThis.window = { console: { log() {}, warn() {} } };
 %s
-orderFromMpd(process.argv[3]).then(o => {
+const unknown = process.argv[4] === undefined ? undefined : JSON.parse(process.argv[4]);
+orderFromMpd(process.argv[3], unknown).then(o => {
   console.log(JSON.stringify({ order: o, attr: attrs['data-hoa-order'] || null, ver: LAST_MPD_VER }));
 });
 """
@@ -106,8 +112,16 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def do_GET(self):
+        if self.path.startswith("/hang"):   # a stalled connection: the request is read, nothing is answered
+            time.sleep(20)
+            return
+        super().do_GET()
+
 
 class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+
     def handle_error(self, request, client_address):
         pass   # the page cancels the on-demand read after the header: a broken pipe is expected
 
@@ -117,7 +131,7 @@ class HoaOrder(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         text = open(JS).read()
-        src = ["var LAST_MPD_VER = '';"]
+        src = ["var LAST_MPD_VER = '';", "var ORDER_FETCH_MS = 1000;"]
         for name in ("mpdFingerprint", "opusSetsFromMpd", "opusChannelsFromInit", "readPrefix", "orderFromMpd"):
             f = function_source(text, name)
             assert f, "player.js has no function " + name
@@ -141,8 +155,8 @@ class HoaOrder(unittest.TestCase):
             with open(os.path.join(d, name), "wb") as f:
                 f.write(data if isinstance(data, bytes) else data.encode())
 
-    def order(self, mpd_path):
-        out = subprocess.run(["node", self.harness, self.base + "page.html", self.base + mpd_path],
+    def order(self, mpd_path, *unknown):
+        out = subprocess.run(["node", self.harness, self.base + "page.html", self.base + mpd_path] + [json.dumps(u) for u in unknown],
                              capture_output=True, text=True, timeout=30)
         self.assertEqual(out.returncode, 0, out.stderr)
         return json.loads(out.stdout.strip().splitlines()[-1])
@@ -173,6 +187,22 @@ class HoaOrder(unittest.TestCase):
         self.put("e", {"m.mpd": MPD_ONDEMAND.format(a=len(whole) - 10, b=len(whole) - 1, end=len(head) - 1),
                        "whole.webm": whole})
         self.assertEqual(self.order("e/m.mpd")["attr"], "4:25")
+
+    def test_unreadable_manifest(self):
+        self.assertEqual(self.order("missing/m.mpd")["order"], 3)
+        self.assertIsNone(self.order("missing/m.mpd", None)["order"])
+        # a manifest that names no count, whose header does not load, is unknown too
+        self.put("f", {"m.mpd": MPD_LIVE.replace("{acc}", "")})
+        self.assertIsNone(self.order("f/m.mpd", None)["order"])
+        # and a readable one is read as ever
+        self.put("g", {"m.mpd": MPD_LIVE.replace("{acc}", ""), "init-stream1.m4s": dops_init(4)})
+        self.assertEqual(self.order("g/m.mpd", None)["order"], 1)
+
+    def test_fetch_that_never_answers(self):
+        t = time.monotonic()
+        self.assertIsNone(self.order("hang/m.mpd", None)["order"])
+        self.assertLess(time.monotonic() - t, 8, "gave up after ORDER_FETCH_MS")
+        self.assertEqual(self.order("hang/m.mpd")["order"], 3)
 
     def test_real_init_segments(self):
         found = 0

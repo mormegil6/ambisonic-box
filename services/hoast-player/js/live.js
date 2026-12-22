@@ -414,14 +414,20 @@ function onShowEnded(fresh) {
 // after its sender came back. A show the running player cannot show (another
 // ambisonic order or projection than it was built for) reloads the page
 // instead: an owner back with a square 180-2d picture was shown as 360 for
-// the whole of its return (measured 2026-12-21, RECONNECT.md).
+// the whole of its return (measured 2026-12-21, RECONNECT.md). An order that
+// cannot be read (the manifest's fetch failed or timed out: orderFromMpd's
+// null) keeps the order the page plays. A reload would read it the same way
+// and take order 3 when that fails too, so it is never the better guess, and
+// on a first-order show one failed fetch cost the viewer the tap the join
+// exists to save (architecture review of 2026-12-22, D2).
 function joinShow(p, then) {
     if (joining) return;
     joining = true;
     var mpd = p.mpd || window.__MPD__ || '/dash/hoast_demo.mpd';
-    orderFromMpd(mpd).then(function (order) {
+    orderFromMpd(mpd, null).then(function (order) {
         joining = false;
         var h = window.hoast360;
+        if (order === null && h) order = h.order;
         var same = h && typeof h.switchSource === 'function' && h.order === order
             && projectionOf(p) === playedProj;
         if (!same) { location.reload(); return; }

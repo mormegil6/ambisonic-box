@@ -6,6 +6,7 @@
 //   node tests/player-page/live_shows_sim.mjs --log      and what each page showed, second by second, on stderr
 //   node tests/player-page/live_shows_sim.mjs owner      only the scenarios whose name contains "owner"
 //   node tests/player-page/live_shows_sim.mjs --live=/some/live.js   another copy of live.js
+//   node tests/player-page/live_shows_sim.mjs --player=/some/player.js   orderFromMpd's timeout from another player.js
 //   node tests/player-page/live_shows_sim.mjs --phase=2500   the page's 10 s polls 2.5 s later than at phase 0
 //
 // Every scenario runs at four poll phases (0, 2.5, 5 and 7.5 s: the page's first 10 s poll interval, once it plays,
@@ -33,6 +34,10 @@ const T0 = Date.UTC(2026, 11, 21, 22, 0, 0);
 const iso = (s) => new Date(T0 + s * 1000).toISOString();
 // seconds from an in-place attach (switchSource) to the picture moving: about 3 s on the local stack
 const START_S = 3;
+// how long orderFromMpd waits for a fetch, from player.js (--player=<file>: another copy; one without the timeout waits
+// for good)
+const PLAYER = (process.argv.find((a) => a.startsWith('--player=')) || '').slice(9) || path.join(JS, 'player.js');
+const ORDER_FETCH_MS = +((/var ORDER_FETCH_MS = (\d+)/.exec(fs.readFileSync(PLAYER, 'utf8')) || [])[1] || Infinity);
 
 function functionSource(text, name) {
   const m = text.match(new RegExp('^function ' + name + '\\(.*?^}', 'ms'));
@@ -75,7 +80,13 @@ class Page {
       // player.js and the rest, as far as live.js uses them
       chooseProjection: (d) => ({ value: ({ 360: '360-2d', 180: '180-2d' })[d] || d || '360-2d' }),
       projectionOptions: () => ({}),
-      orderFromMpd: () => Promise.resolve(sim.order),
+      // orderFromMpd (player.js): sim.order, or what a scenario queues in sim.orderQueue for the next calls: 'fail' (the
+      // manifest did not load: the caller's value for an unknown order, 3 by default) or 'hang' (a fetch that never
+      // answers: the same, once ORDER_FETCH_MS has passed)
+      orderFromMpd: (url, unknown) => { const q = sim.orderQueue && sim.orderQueue.shift(), u = unknown === undefined ? 3 : unknown;
+        if (q === 'fail') return Promise.resolve(u);
+        if (q === 'hang') return new Promise((res) => { if (isFinite(ORDER_FETCH_MS)) sim.addTimer(page, () => res(u), ORDER_FETCH_MS, false); });
+        return Promise.resolve(q != null ? q : sim.order); },
       loudness: {}, loudnessFromLive() {}, renderProjNotice() {}, setGuestCell() {},
       playabilityCheck: () => Promise.resolve(null), cannotPlayMessage: () => '',
     };
@@ -1278,6 +1289,57 @@ const scenarios = {
     const r = a.log.find((l) => /hoast360 reload: torn down/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
     expect(P, a.switches.length === 1 && a.reloads === 1 && tr - tj >= 15 && tr - tj <= 33,
       `one join, one re-attach, a reload 15 to 30 s on: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads, ` + JSON.stringify(a.log.filter((l) => /hoast360/.test(l))));
+  },
+
+  // ---- architecture review of 2026-12-22 ----
+
+  // D1: the owner stops, the page plays its show to the end, and the join of the demo loop's next show reads the
+  // manifest on a connection that never answers. orderFromMpd gives up after ORDER_FETCH_MS with an unknown order, and
+  // the page joins in place with the order it plays (before: the page waited for good, "The stream has ended. | The
+  // demo loop starts in a moment." under a LIVE badge, joining nothing, and with the stall watchdog held never
+  // reloading either).
+  // Sequence: composed: the owner's stop, its end and the join of the loop's next show are measured (periods runs); a
+  // fetch that never answers is from the code (fetch has no timeout of its own) and was not seen on the stack.
+  async joinFetchHangs(sim, P) {
+    const O = iso(-100), L = iso(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ show: O, show_by: 'owner', show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    sim.set(LOOP(L, { show_by: 'demo' }));
+    sim.orderQueue = ['hang'];
+    a.rate = 0; a.fireEnded(); const te = sim.t(); await sim.run(30);
+    expect(P, a.switches.length === 1 && a.switches[0] - te <= 10 + ORDER_FETCH_MS / 1000 + 3.5 && !a.reloads,
+      `joined in place once the fetch gave up: joins ${JSON.stringify(a.switches)}, ended at ${te}, ${a.reloads} reloads, joining=${a.ctx.joining}`);
+    expect(P, a.view().panel === '-' && a.view().who === 'demo' && a.view().ct >= 3, 'plays the loop\'s show: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // D2: a first-order owner show, its end, and the join's manifest fetch fails once. The order cannot be read, so the
+  // page keeps the first order it plays and joins in place (before: orderFromMpd answered 3 for the failure, and the
+  // page reloaded for an order change that was not there).
+  // Sequence: composed: as joinFetchHangs, with a first-order stream (4 channels, measured end to end on 2026-07-26)
+  // and a failed fetch from the code.
+  async joinFetchFailsFirstOrder(sim, P) {
+    sim.order = 1;
+    const O = iso(-100), L = iso(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(1);
+    a.ctx.hoast360.order = 1; await sim.run(14);
+    sim.set({ show: O, show_by: 'owner', show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    sim.set(LOOP(L, { show_by: 'demo' }));
+    sim.orderQueue = ['fail'];
+    a.rate = 0; a.fireEnded(); await sim.run(30);
+    expect(P, !a.reloads && a.switches.length === 1, `joined in place: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads`);
+  },
+
+  // The control for joinFetchFailsFirstOrder: the next show's order is read, and it is another order than the page
+  // plays, so the page reloads (switchSource cannot change the order of the audio graph).
+  // Sequence: from the code (joinShow, hoast360.switchSource).
+  async joinOtherOrderReloads(sim, P) {
+    const O = iso(-100), L = iso(20);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ show: O, show_by: 'owner', show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    sim.set(LOOP(L, { show_by: 'demo' }));
+    sim.orderQueue = [1];
+    a.rate = 0; a.fireEnded(); await sim.run(30);
+    expect(P, a.reloads === 1 && !a.switches.length, `reloaded for order 1: joins ${JSON.stringify(a.switches)}, ${a.reloads} reloads`);
   },
 
 };

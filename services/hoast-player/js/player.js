@@ -468,11 +468,25 @@ function readPrefix(reader, max) {
     return step();
 }
 
-function orderFromMpd(url) {
+// The ambisonic order of the manifest at url, from its Opus set: the init
+// segment's channel count, else the manifest's. When neither can be read (the
+// manifest did not load, or names no count and its header did not load) the
+// answer is `unknown`, 3 unless the caller passes another value (the live
+// page's join passes null, to keep the order it plays). The fetches give up
+// after ORDER_FETCH_MS: a fetch has no timeout of its own, and one on a stalled
+// connection can stay pending for minutes, which left the caller neither
+// starting the player nor joining the next show for as long (architecture
+// review of 2026-12-22, D1).
+var ORDER_FETCH_MS = 10000;
+function orderFromMpd(url, unknown) {
+    if (unknown === undefined) unknown = 3;
     var mpdUrl;
     try { mpdUrl = new URL(url, location.href).href; } catch (e) { mpdUrl = url; }
     var fromMpd = 0;
-    return fetch(url, { cache: 'no-store' })
+    var ac = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ac ? setTimeout(function () { ac.abort(); }, ORDER_FETCH_MS) : null;
+    var signal = ac ? ac.signal : undefined;
+    return fetch(url, { cache: 'no-store', signal: signal })
         .then(function (r) { return r.ok ? r.text() : ''; })
         .then(function (t) {
             LAST_MPD_VER = t ? mpdFingerprint(t) : '';
@@ -483,7 +497,7 @@ function orderFromMpd(url) {
             // set. Each fetch is a few hundred bytes; any failure falls
             // back to the manifest's count.
             return Promise.all(withInit.map(function (s) {
-                var opt = { cache: 'no-store' };
+                var opt = { cache: 'no-store', signal: signal };
                 if (s.range) opt.headers = { Range: 'bytes=' + s.range };
                 return fetch(s.init, opt)
                     .then(function (r) {
@@ -499,8 +513,13 @@ function orderFromMpd(url) {
             }));
         })
         .then(function (counts) {
+            if (timer) clearTimeout(timer);
             var fromHead = 0;
             counts.forEach(function (c) { if (c > fromHead) fromHead = c; });
+            if (!fromHead && !fromMpd && unknown !== 3) {
+                if (window.console) console.warn('HOA order: not readable from ' + url);
+                return unknown;
+            }
             var ch = fromHead || fromMpd || 16;
             var src = fromHead ? 'stream header' : fromMpd ? 'manifest' : 'default';
             if (fromHead && fromMpd && fromHead !== fromMpd && window.console)
@@ -511,7 +530,10 @@ function orderFromMpd(url) {
             document.documentElement.setAttribute('data-hoa-order', order + ':' + ch);
             return order;
         })
-        .catch(function () { return 3; });
+        .catch(function () {
+            if (timer) clearTimeout(timer);
+            return unknown;
+        });
 }
 
 // ---- view bearing helpers (console) --------------------------------
