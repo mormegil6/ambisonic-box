@@ -30,8 +30,11 @@ dash.js patch), a paused new source, and the countdown of "Starting the
 stream" on a playing page and for a visitor; those of the eighth cover a
 source the page attached that is slow to start (3 to 40 s), a stuck source
 that starts after all, and a guest lost within one poll of a crossing, whose
-picture ends before a poll reports it (with that poll failing too). Every
-scenario runs at four poll phases.
+picture ends before a poll reports it (with that poll failing too); those of
+the ninth cover a source the page did not attach that has data and never
+plays, a recovery from a decode error in the seconds after the page's own join
+and before it has played, and hoast360's re-attach of a join that has no
+metadata yet. Every scenario runs at four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)

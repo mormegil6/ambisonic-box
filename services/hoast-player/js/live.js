@@ -425,7 +425,7 @@ function joinShow(p, then) {
         var same = h && typeof h.switchSource === 'function' && h.order === order
             && projectionOf(p) === playedProj;
         if (!same) { location.reload(); return; }
-        ownAttach = true;
+        ownAttachStarts();
         if (!h.switchSource(mpd)) { location.reload(); return; }
         loudness.order = order;
         loudnessFromLive(p);
@@ -542,7 +542,7 @@ function takePosition(t, now) {
         if (d >= 0.05) {
             lastMoveAt = Math.max(lastMoveAt, Math.min(now, vPosAt + d * 1000));
             vPlayed = true;
-            ownAttach = false;
+            ownAttach = false; ownEmptied = 0;
         }
     }
     vPos = t; vPosAt = now;
@@ -640,9 +640,31 @@ function sourceShow(t) {
 // finished (review of 2026-12-22, round 8). Every stand-still measured followed
 // dash.js's own attach. A paused element is left alone (the viewer's pause, or
 // a browser that wants a tap).
+// Which emptied is the page's own: an attach fires emptied once when the
+// element had a source (the HTML load algorithm fires it only when
+// networkState is not NETWORK_EMPTY), and none on the element's first source.
+// Measured 2026-12-22 in Chrome 159 and Safari 27.2 on the local stack
+// (scratch/periods/emptied-probe.mjs): hoast360.initialize fired no emptied,
+// and each of three switchSource calls fired exactly one, after the call
+// returned, with loadedmetadata 8 to 194 ms after it. So the page's attach
+// owes the emptied it causes (ownEmptied), and a later emptied before its
+// source has played is another attach: dash.js's recovery from a decode
+// error, which needs a source that had metadata, is checked from then on
+// (review of 2026-12-22, round 9: one 1 s after a join was left to the 60 s
+// reload). hoast360's own re-attach of a source that has no metadata 2 s after
+// its emptied (hoast360.js, the emptied listener) is the page's slow start
+// going on, and stays unchecked as the start is.
 var STUCK_MS = 8000;
-// ownAttach: the page attached the source itself, and it has not played yet
-var stuck = false, stuckTimer = null, ownAttach = false;
+// ownAttach: the page attached the source itself, and it has not played yet;
+// ownEmptied: emptied events that attach still owes; srcMeta: the source
+// reached loadedmetadata
+var stuck = false, stuckTimer = null, ownAttach = false, ownEmptied = 0, srcMeta = false;
+
+function ownAttachStarts() {
+    var v = document.querySelector('video');
+    ownAttach = true; srcMeta = false;
+    ownEmptied = v && v.networkState !== 0 ? 1 : 0;    // NETWORK_EMPTY
+}
 
 function checkStuck() {
     stuckTimer = null;
@@ -763,12 +785,16 @@ function onVideoEvent(e) {
     var v = e && e.target;
     if (!gateStarted || !v || v.tagName !== 'VIDEO') return;
     var now = Date.now();
+    if (e.type === 'loadedmetadata') { srcMeta = true; return; }
     if (e.type === 'emptied') {    // a new source (sourceShow, checkStuck)
         vPos = null; vPlayed = false;
         named = null; freshSource = true;
         if (stuckTimer) { clearTimeout(stuckTimer); stuckTimer = null; }
         // the page's own attach (ownAttach) is a start, however slow: only a
-        // source the page did not attach is checked
+        // source the page did not attach is checked (ownAttachStarts)
+        if (ownEmptied > 0) ownEmptied--;
+        else if (ownAttach && srcMeta) ownAttach = false;
+        srcMeta = false;
         if (!ownAttach) stuckTimer = setTimeout(checkStuck, STUCK_MS);
         return;
     }
@@ -934,7 +960,7 @@ function beginPlayback() {
         // render, so the first gain is set here, before the sound starts
         loudness.order = order;
         loudnessFromLive(live);
-        ownAttach = true;
+        ownAttachStarts();
         hoast360.initialize(liveMpd, "/irs/", order,
                             projectionOptions(live.projection, 'sender'));
     });
@@ -1093,7 +1119,7 @@ function init() {
         if (e.target && e.target.tagName === 'VIDEO') onShowEnded();
     }, true);
     // the element's position, seeks and new sources (onVideoEvent)
-    ['timeupdate', 'seeking', 'seeked', 'emptied'].forEach(function (k) {
+    ['timeupdate', 'seeking', 'seeked', 'emptied', 'loadedmetadata'].forEach(function (k) {
         document.addEventListener(k, onVideoEvent, true);
     });
 
