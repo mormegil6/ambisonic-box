@@ -18,20 +18,20 @@ show during a reconnect window under gpac, a page opened in the seconds of a
 takeover, and a guest that stops on purpose (added 2026-12-22 after two
 reviews of the first version). The element fires timeupdate, seeking, seeked
 and emptied as a browser does, and the page follows them; the scenarios of the
-fourth review (adv*) cover Safari's single read of 0, jumps back that land near
-the next show's start, a forward correction after a crossing, and an element
-that ends on the show still on air. The fifth review's (rev*) and the
-scenarios added with them cover a crossing that comes before any poll has
-reported the next show, a source hoast360 attaches again by itself, the late
-adoption that catches a missed crossing, and a read that stays at 0. The
-sixth review's (mine*) and the scenarios added with them cover a lead longer
-than any measured and failed polls after an element ended on the show on air;
-those of the seventh cover a new source from dash.js's recovery after a decode
+fourth review (adv*) cover Safari's single read of 0 and jumps back that land
+near the next show's start. The fifth review's (rev*) and the scenarios added
+with them cover a crossing that comes before any poll has reported the next
+show, a source hoast360 attaches again by itself, and the late adoption that
+catches a missed crossing. The sixth review's (mine*) cover a lead longer than
+any measured; those of the seventh cover a new source from dash.js's recovery after a decode
 error that stands without playing (as measured under PACKAGER=ffmpeg and under
 gpac), the same recovery resuming inside the next show's window (hoast360's
 dash.js patch), a paused new source, and the countdown of "Starting the
-stream" on a playing page and for a visitor. Every scenario runs at four poll
-phases.
+stream" on a playing page and for a visitor; those of the eighth cover a
+source the page attached that is slow to start (3 to 40 s), a stuck source
+that starts after all, and a guest lost within one poll of a crossing, whose
+picture ends before a poll reports it (with that poll failing too). Every
+scenario runs at four poll phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)
