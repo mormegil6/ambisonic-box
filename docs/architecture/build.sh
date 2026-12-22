@@ -8,8 +8,11 @@
 #   - python3              (postprocess.py; standard library only)
 set -euo pipefail
 
-# Chromium path: env override, else first match from common locations, so the
-# committed config carries no machine-specific path.
+cd "$(dirname "$0")"
+
+# Chromium path: env override, else first match from common locations. The
+# config is written here on every run and is gitignored, so no machine-specific
+# path is committed.
 BROWSER_PATH="${BROWSER_PATH:-}"
 if [ -z "$BROWSER_PATH" ]; then
   for c in \
@@ -21,8 +24,6 @@ if [ -z "$BROWSER_PATH" ]; then
 fi
 [ -n "$BROWSER_PATH" ] || { echo "no Chromium found; set BROWSER_PATH" >&2; exit 1; }
 printf '{\n  "executablePath": "%s"\n}\n' "$BROWSER_PATH" > puppeteer-config.json
-
-cd "$(dirname "$0")"
 
 MMD=architecture.mmd
 RAW=architecture.raw.svg
