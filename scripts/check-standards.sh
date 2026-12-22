@@ -20,7 +20,8 @@
 #   DASHIF_IMAGE  a locally built DASH-IF Conformance image
 #               (github.com/Dash-Industry-Forum/DASH-IF-Conformance); runs the
 #               Global, IOP MPD and IOP Segments modules
-# The maxSegmentDuration check needs only python3.
+# The maxSegmentDuration, @lang (DASH-IF IOP 4.3 3.2.4) and msix-needs-sidx
+# (ISO/IEC 23009-1:2019 6.3.4.4) checks need only python3.
 #
 # Other settings: SEGS=2 (media segments per Representation besides the last),
 # OUT=<folder> (default scratch/check-standards/<name>-<UTC time>).
@@ -118,6 +119,7 @@ for m in $MPDS; do
   fi
   r=$(python3 -I "$LIB" maxseg "$IN/$m")
   row maxSegmentDuration "$m" "${r%%$TAB*}" "${r#*$TAB}"
+  python3 -I "$LIB" lang "$IN/$m" | while IFS="$TAB" read -r v msg; do row lang "$m" "$v" "$msg"; done
 done
 
 if [ -n "$DASHIF_IMAGE" ] && docker image inspect "$DASHIF_IMAGE" >/dev/null 2>&1; then
@@ -164,6 +166,11 @@ while IFS="$TAB" read -r m period rid _mime codecs init segs; do
   for s in $pick; do cat "$IN/$s" >> "$joined"; done
   label="$m Representation $rid: $init + $(echo $pick | wc -w | tr -d ' ') media segments"
 
+  if [ -n "$(echo $pick)" ]; then
+    r=$(cd "$IN" && python3 -I "$LIB" brands "$label" $pick)
+    row brands "$label" "${r%%$TAB*}" "${r#*$TAB}"
+  fi
+
   if command -v MP4Box >/dev/null; then
     MP4Box -logs=all@warning -info "$joined" > "$OUT/log/$tag.mp4box.txt" 2>&1
     rc=$?
@@ -179,7 +186,7 @@ while IFS="$TAB" read -r m period rid _mime codecs init segs; do
       if [ "${codecs%%.*}" = "${rfc%%.*}" ] && [ "$lo_m" = "$lo_r" ]; then
         row codecs "$label" PASS "manifest \"$codecs\" matches the sample entry"
       elif [ "$lo_m" = "$lo_r" ] && { [ "$rfc" = Opus ] || [ "$rfc" = fLaC ]; }; then
-        row codecs "$label" KNOWN "manifest \"$codecs\", sample entry \"$rfc\"; ffmpeg writes the WebM name; FFmpeg issue 27029, fix in pull request 27032"
+        row codecs "$label" KNOWN "manifest \"$codecs\", sample entry \"$rfc\"; ffmpeg writes the WebM name; FFmpeg issue 27029, fix in pull request 27032, carried by earshot from v1.7.3"
       else
         row codecs "$label" FAIL "manifest \"$codecs\", sample entry gives \"$rfc\""
       fi

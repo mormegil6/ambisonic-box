@@ -14,6 +14,16 @@
       SegmentTimeline (ISO/IEC 23009-1 5.3.9.6.1: no @d may exceed it).
       Prints one summary.tsv verdict and message, tab separated.
 
+  dash-check.py lang <file.mpd>
+      DASH-IF IOP 4.3 3.2.4: every audio Adaptation Set carries @lang. One
+      summary.tsv verdict and message per Adaptation Set, tab separated.
+
+  dash-check.py brands <label> <segment> ...
+      ISO/IEC 23009-1:2019 6.3.4.4: a Media Segment that names 'msix' among
+      the brands of its styp (or ftyp) is an Indexed Media Segment and must
+      contain a 'sidx' box. Reads the top-level boxes of each segment and
+      prints one verdict and message for the lot.
+
   dash-check.py dashif <report.json> <exit code> <mpd> <stderr file>
       Turns a DASH-IF Conformance `app:analyze-manifest` JSON report into
       summary.tsv rows (verdict, file, message), one per check that did not
@@ -155,6 +165,70 @@ def maxseg(path):
         print('PASS\tmaxSegmentDuration %s covers the longest segment, %.6g s' % (root.get('maxSegmentDuration'), longest))
 
 
+def lang(path):
+    root = ET.parse(path).getroot()
+    n = 0
+    for pi, period in enumerate(root.findall(NS + 'Period')):
+        for ai, aset in enumerate(period.findall(NS + 'AdaptationSet')):
+            reps = aset.findall(NS + 'Representation')
+            kinds = [aset.get('contentType') or '', aset.get('mimeType') or ''] + \
+                [r.get('mimeType') or '' for r in reps]
+            if not any(k == 'audio' or k.startswith('audio/') for k in kinds):
+                continue
+            n += 1
+            where = 'Period %s, AdaptationSet %s' % (period.get('id', pi), aset.get('id', ai))
+            if (aset.get('lang') or '').strip():
+                print('PASS\t%s: lang="%s"' % (where, aset.get('lang')))
+            else:
+                print('FAIL\t%s: audio Adaptation Set without @lang (DASH-IF IOP 4.3 3.2.4; '
+                      'zxx is the ISO 639-2 code for no linguistic content)' % where)
+    if not n:
+        print('SKIP\tno audio Adaptation Set')
+
+
+def top_boxes(path):
+    """[(type, payload_start, end)] of the top-level boxes of a file."""
+    with open(path, 'rb') as fh:
+        b = fh.read()
+    out, i = [], 0
+    while i + 8 <= len(b):
+        size = int.from_bytes(b[i:i + 4], 'big')
+        typ = b[i + 4:i + 8].decode('latin-1')
+        head = 8
+        if size == 1:
+            size, head = int.from_bytes(b[i + 8:i + 16], 'big'), 16
+        elif size == 0:
+            size = len(b) - i
+        if size < head:
+            break
+        out.append((typ, b[i + head:i + size]))
+        i += size
+    return out
+
+
+def brands(label, *paths):
+    claims, bad = 0, []
+    for p in paths:
+        boxes = top_boxes(p)
+        names = set()
+        for typ, body in boxes:
+            if typ in ('styp', 'ftyp') and len(body) >= 8:
+                names.add(body[0:4].decode('latin-1'))
+                names.update(body[j:j + 4].decode('latin-1') for j in range(8, len(body) - 3, 4))
+        if 'msix' not in names:
+            continue
+        claims += 1
+        if not any(typ == 'sidx' for typ, _ in boxes):
+            bad.append(posixpath.basename(p))
+    if bad:
+        print('FAIL\t%d of %d segments claim the msix brand without a sidx box (ISO/IEC 23009-1:2019 6.3.4.4): %s'
+              % (len(bad), len(paths), ' '.join(bad[:4])))
+    elif claims:
+        print('PASS\t%d of %d segments claim msix, each with a sidx box' % (claims, len(paths)))
+    else:
+        print('PASS\tno segment claims msix (%d checked)' % len(paths))
+
+
 def dashif(path, rc, mpd, errf):
     def clean(s):
         return re.sub(r'\s+', ' ', s.replace('\t', ' ')).strip()[:600]
@@ -204,6 +278,10 @@ if __name__ == '__main__':
         segments(*args)
     elif cmd == 'maxseg':
         maxseg(*args)
+    elif cmd == 'lang':
+        lang(*args)
+    elif cmd == 'brands':
+        brands(*args)
     elif cmd == 'dashif':
         dashif(*args)
     else:
