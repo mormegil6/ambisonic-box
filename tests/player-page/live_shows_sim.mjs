@@ -87,6 +87,7 @@ class Page {
       initialize: () => { page.video = page.newVideo(); page.rate = 1; page.dashShow = sim.api.show; page.note('initialize'); page.fire('emptied'); },
       // an in-place attach: the picture moves again once the new source has started, START_S later
       switchSource: (url) => { page.switches.push(sim.t()); page.video._t = 0; page.video.ended = false; page.rate = 0;
+        page.video._rs = 4; page.video._seeking = false;
         sim.addTimer(page, () => { page.rate = 1; }, START_S * 1000, false);
         page.dashShow = sim.api.show; page.dvrStart = null; page.note('switchSource'); page.fire('emptied'); return true; },
       videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
@@ -103,9 +104,10 @@ class Page {
   note(s) { this.log.push(this.sim.t() + ' ' + s); }
   // The element. Its clock (_t) runs at page.rate; setting currentTime is a seek, and fires seeking with the element
   // already at its target and seeked after it, as a browser does; a new source (initialize, switchSource) fires emptied.
+  // _rs is its readyState and _seeking a seek that waits for data (a scenario sets them for a source that cannot play).
   newVideo() {
     const page = this;
-    const v = { _t: 0, paused: false, ended: false,
+    const v = { _t: 0, _rs: 4, _seeking: false, paused: false, ended: false,
       get currentTime() { return this._t; },
       set currentTime(x) { this._t = x; page.fire('seeking'); page.fire('seeked'); } };
     return v;
@@ -116,6 +118,7 @@ class Page {
     if (!this.video) return null;
     const page = this, v = this.video;
     return { tagName: 'VIDEO', get paused() { return v.paused; }, get ended() { return v.ended; },
+      get readyState() { return v._rs; }, get seeking() { return v._seeking; },
       get currentTime() { page.reads = (page.reads || 0) + 1; if (page.zeroReads) { page.zeroReads--; return 0; } return v._t; } };
   }
   zeroRead() { this.zeroReads = 1; }
@@ -133,14 +136,16 @@ class Page {
     const e = this.els, gate = e.gate && !e.gate.hidden;
     const panel = gate ? (['gateIdle', 'gateWait', 'gateEnded', 'gateReconnect', 'gateHeld', 'gateErr'].find((k) => e[k] && !e[k].hidden) || 'gate') : '-';
     const words = panel === 'gateEnded' ? e.gateEndedMsg.textContent + (e.gateEndedSub && !e.gateEndedSub.hidden ? ' | ' + e.gateEndedSub.textContent : '')
-      : panel === 'gateHeld' ? (e.gateHeldSub || {}).textContent || '' : '';
+      : panel === 'gateHeld' ? (e.gateHeldSub || {}).textContent || ''
+      : panel === 'gateWait' ? (e.gateWaitSub || {}).textContent || '' : '';
     return { panel, words, badge: (e.stLive || {}).textContent || '', who: this.ctx.playedWho, show: this.ctx.playedShow,
       ct: this.video ? Math.round(this.video._t * 10) / 10 : null };
   }
   fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
   // PACKAGER=ffmpeg, as measured 2026-12-22: dash.js reads the next show's manifest (its manifest info names the new
-  // show) 7.0 to 10.9 s before the picture gets there (its forward buffer at that moment); the picture plays on in the
-  // old show's buffer meanwhile, and crosses by a jump of its clock back to the new timeline's start
+  // show) 7.0 to 10.9 s before the picture gets there (its forward buffer at that moment, bufferTimeAtTopQuality 8 s
+  // plus a segment in flight); the picture plays on in the old show's buffer meanwhile, and crosses by a jump of its
+  // clock back to the new timeline's start
   dashReads(show) { this.dashShow = show; }
   // the crossing: dash.js finds the stalled picture outside the new show's DVR window and seeks it to the window's end
   // less the live delay, or to its start if that is later (PlaybackController.updateCurrentTime in dash.js 4.7.4)
@@ -164,11 +169,10 @@ class Sim {
     await this.flush();
     while (this.now < end) {
       this.now += 100;
-      // the element plays, and reports it in timeupdate every 200 ms (never on a page with noTU set: a browser that
-      // sends no timeupdate, where only the poll's own read of currentTime tells the page where the picture is)
+      // the element plays, and reports it in timeupdate every 200 ms
       for (const p of this.pages) if (p.video && !p.dead && !p.video.paused && p.rate) {
         p.video._t += 0.1 * p.rate;
-        if (this.now % 200 === 0 && !p.noTU) p.fire('timeupdate');
+        if (this.now % 200 === 0) p.fire('timeupdate');
       }
       for (const tm of [...this.timers].sort((a, b) => a.at - b.at)) {
         if (tm.at > this.now || !this.timers.includes(tm) || tm.page.dead) continue;
@@ -191,11 +195,14 @@ const fmt = (s) => s ? `${s.t} s: panel ${s.panel}${s.words ? ' "' + s.words + '
 
 // ---------- scenarios ----------
 const LOOP = (show, extra) => ({ live: true, ready: true, source_running: true, show, ...extra });
+// Each scenario's "Sequence:" line says where its steps come from: measured on the stack (the run named), from the
+// code (the function named), or composed of steps each measured or from the code but not seen together.
 const scenarios = {
   // usertiming2 (2026-12-21): the owner stops, the loop's next show is ready, the owner pushes again at once and its
   // connection is lost; the page joins the loop's show while the owner is on air (fault 1), compares the joined show's
   // clock with the old one's and ends a playing show (fault 3), then shows "The demo loop starts in a moment." and
   // the idle screen through the owner's reconnect window (fault 4); the badge says idle there (fault 7).
+  // Sequence: measured (usertiming2, 2026-12-21).
   async ownerBackAtOnce(sim, P) {
     const L0 = iso(-300), O1 = iso(40), L1 = iso(130), O2 = iso(178), L2 = iso(330);
     sim.set(LOOP(L0)); const a = sim.open('a');
@@ -257,6 +264,8 @@ const scenarios = {
   // The owner's connection is lost and it comes back under the same name, the same show going on, with a square
   // 180-2d picture. The rejoin must reload (another projection than the player was built for), as the join of a next
   // show does (fault 2); with the same projection it joins in place and keeps the show's sender.
+  // Sequence: composed: the owner lost and back under the same name is measured (periods runs); a square 180-2d
+  // picture on the rejoin is not.
   async rejoinChecksProjection(sim, P) {
     for (const back of ['180-2d', null]) {
       const O = iso(-100);
@@ -280,6 +289,7 @@ const scenarios = {
   },
 
   // The window runs out while the slate is up: the end panel at the next poll, not 15 s later (fault 6).
+  // Sequence: measured (fault 6, demo2 and full1, 2026-12-21).
   async windowRunsOut(sim, P) {
     const O = iso(-100), L = iso(60);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true });
@@ -298,6 +308,7 @@ const scenarios = {
   // come together and the element fires ended. A playing page and a visitor arriving then must read the same thing:
   // the slate (FFMPEG-GUEST-GRACE.md defect 3). The guest's show was joined by dash.js by itself; when the grace runs
   // out its end is a stream's, not the demo loop's (defect 1).
+  // Sequence: measured (FFMPEG-GUEST-GRACE.md).
   async ffmpegLostGuest(sim, P) {
     const L0 = iso(-300), G = iso(30), L1 = iso(200);
     sim.set(LOOP(L0)); const a = sim.open('a'); await sim.run(20);
@@ -325,6 +336,7 @@ const scenarios = {
   // then stands still on it (a decode error 1.5 s in, FFMPEG-GUEST-GRACE.md case e). That show is the one on air: no
   // end panel (defect 2 there), and the page rejoins it in place rather than leave a frozen picture to the player's
   // 60 s stall watchdog (review finding 2, 2026-12-22).
+  // Sequence: measured (FFMPEG-GUEST-GRACE.md case e).
   async ffmpegStallOnCurrentShow(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -344,6 +356,8 @@ const scenarios = {
   // window, as it does when the new show is older than its time-shift buffer by the time the page gets there; then it
   // stands still. The crossing is adopted (the landing is measured against the DVR window as well as the Period start),
   // so the stall is one on the show on air: no panel, a rejoin in place (review of 2026-12-22, round 3, finding 1).
+  // Sequence: from the code: PlaybackController.updateCurrentTime puts a picture before the DVR window at its
+  // start; the late landing itself was not seen on the stack.
   async ffmpegCrossLandsLate(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -360,6 +374,8 @@ const scenarios = {
   // PACKAGER=ffmpeg, Safari: dash.js has named the loop's show, and one poll reads currentTime 0 while the element is
   // still in the guest's show; then the picture stands at the guest's end. One read of 0 is not a crossing: the page
   // still plays the guest's show, which has ended (round 3, finding 4).
+  // Sequence: composed: Safari's single read of 0 is measured (three times in the harness samples), the crossing
+  // is measured; the two together were not seen.
   async ffmpegZeroReadBeforeCrossing(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -379,6 +395,8 @@ const scenarios = {
   // PACKAGER=ffmpeg: a lost guest is back 8 s later and its new show is ready before the page, about 30 s behind,
   // reaches the end of the old one. A visitor arriving plays it at once, and so does the playing page, in place, rather
   // than say "Starting the stream" over a show it could play for SHOW_END_MS (round 3, finding 3).
+  // Sequence: composed: a lost guest back 8 s later is measured (guest-back runs); its show ready before the
+  // page reaches the old one's end was not seen.
   async ffmpegGuestBackReadyBeforeEnded(sim, P) {
     const G = iso(-100), G2 = iso(40);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -398,6 +416,8 @@ const scenarios = {
   // reaches the end of the old show while the owner's first segments are not out. A visitor arriving is told "Starting
   // the stream", and so is the playing page: senderBack matches an owner after an owner's show, not only the same
   // owner after a lost connection (round 3, finding 2, the behaviour chosen).
+  // Sequence: composed: an owner stopping and pushing again is measured (periods runs, act2 and act3); a restart
+  // 5 s later was not run.
   async ownerStopsAndRestarts(sim, P) {
     const O = iso(-100), O2 = iso(30);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -417,6 +437,8 @@ const scenarios = {
   // the guest's show before it crosses. The guest's show is what the page plays, and it has ended: the end panel says
   // the stream ended (not the demo loop), and the page joins the loop. Taking the loop's show at the moment dash.js
   // named it left this picture frozen with no panel (review finding 2, 2026-12-22).
+  // Sequence: composed: dash.js naming the next show before the crossing is measured (gg-ffmpeg2), and so is a stall
+  // (FFMPEG-GUEST-GRACE.md case e); a stall at the guest show's end before the crossing was not seen.
   async ffmpegStallAtBoundary(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -435,6 +457,7 @@ const scenarios = {
   // showed the slate; once the guest is connected again a visitor arriving is told "Starting the stream", and the
   // playing page must say the same, not "The stream has ended." (review finding 4, 2026-12-22). Then both play the
   // guest's new show, the playing page in place.
+  // Sequence: measured (guest-back runs under PACKAGER=ffmpeg).
   async ffmpegLostGuestBack(sim, P) {
     const G = iso(-100), G2 = iso(80);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -457,6 +480,7 @@ const scenarios = {
   // PACKAGER=ffmpeg over SRT: a lost guest is back 8 s later, before the page (about 30 s behind) has played to the end
   // of the show that ended with the connection; the page never saw reconnect_s at its end. A visitor arriving is told
   // "Starting the stream", and so must the playing page be (review of 2026-12-22, round 2, finding 1).
+  // Sequence: measured (guest-back runs under PACKAGER=ffmpeg, 2026-12-22).
   async ffmpegGuestBackBeforeEnded(sim, P) {
     const G = iso(-100), G2 = iso(40);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -475,6 +499,7 @@ const scenarios = {
   // PACKAGER=ffmpeg: an owner's connection is lost (no reconnect window there, OWNER_RECONNECT_S=0), so its show ends
   // at once and the demo loop's return is counted; the owner is back 8 s later, before the loop came up and before the
   // page reached the end of the owner's show. Both pages say "Starting the stream" (round 2, finding 1).
+  // Sequence: composed: the guest's version is measured; an owner lost and back under PACKAGER=ffmpeg was not run.
   async ffmpegOwnerLostBack(sim, P) {
     const O = iso(-100), O2 = iso(40);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -494,6 +519,8 @@ const scenarios = {
   // guest's show (as every page did under gpac on 2026-12-22, periods-rf75 cycle 4), then stands at the guest's end.
   // A jump back that does not land at the start of a Period is not the crossing: the page still plays the guest's
   // show, which has ended (round 2, finding 4).
+  // Sequence: composed: the 30 s jump back is measured under gpac (periods-rf75 cycle 4); under ffmpeg before a
+  // crossing it was not seen.
   async ffmpegJumpBackBeforeCrossing(sim, P) {
     const G = iso(-100), L = iso(60);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -514,6 +541,7 @@ const scenarios = {
   // back and it plays those 30 s again (Safari, periods-rf75 cycle 4); the owner comes back meanwhile. The replay is no
   // news from the sender: the slate stays over it, and the owner's return is met by the rejoin, not taken for the
   // picture moving again (round 2, finding 3).
+  // Sequence: measured (Safari, periods-rf75 cycle 4).
   async gpacReplayInWindow(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -532,6 +560,7 @@ const scenarios = {
   // A page that opens in the seconds of a takeover: /api/live already names the owner while its show is still the demo
   // loop's (9 s measured 2026-12-22 under PACKAGER=ffmpeg). The page plays the loop's show and must name it the
   // loop's, from telemetry's show_by; at its end "The demo loop has ended." is true (review finding 5).
+  // Sequence: measured (the 9 s under PACKAGER=ffmpeg, 2026-12-22).
   async takeoverOpen(sim, P) {
     const L0 = iso(-300), O = iso(40);
     sim.set(LOOP(L0, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(20);
@@ -554,6 +583,7 @@ const scenarios = {
 
   // A guest that stops on purpose keeps its slot through the grace: the playing page, once its show has ended, says
   // what a visitor arriving then is told (the held panel), and joins the loop after the grace.
+  // Sequence: measured (guest-grace runs).
   async guestStops(sim, P) {
     const G = iso(-100), L = iso(160);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -570,6 +600,8 @@ const scenarios = {
 
   // gpac, an owner's reconnect window: the picture still plays its buffer, and Safari reads currentTime 0 once. One
   // read of 0 with no seek is no movement: no slate over a picture that plays (round 4, finding 1).
+  // Sequence: composed: Safari's single read of 0 is measured (harness samples), the reconnect window is
+  // measured; the two together were not seen.
   async advZeroReadInWindow(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -581,6 +613,7 @@ const scenarios = {
 
   // gpac: the owner is back, the picture still stands under the slate, and one read gives 0. The slate stays over the
   // frozen picture (round 4, finding 1).
+  // Sequence: composed: as advZeroReadInWindow, after the owner's return.
   async advZeroReadAfterReturnFrozen(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -595,6 +628,7 @@ const scenarios = {
 
   // The same, followed for 40 s: the frozen picture keeps the slate until the rejoin starts it moving again (round 4:
   // about 20 s of frozen picture with no panel).
+  // Sequence: composed: as advZeroReadInWindow, after the owner's return.
   async advZeroReadAfterReturnFrozenLong(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -610,6 +644,8 @@ const scenarios = {
 
   // ffmpeg: a late landing (dash.js's DVR window starts at 20) and a read of 0 just after it. The crossing stands, and a
   // stall on the loop's show then is a stall on the show on air (round 4, finding 2).
+  // Sequence: composed: a late landing (from the code, as ffmpegCrossLandsLate) and Safari's single read of 0
+  // (measured).
   async advZeroReadAfterLateLanding(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -628,6 +664,8 @@ const scenarios = {
   // ffmpeg: a guest's show about 35 s long on the page's clock; dash.js names the loop's show, and the picture jumps
   // 30 s back inside the guest's show, near the start of both timelines; then it stands at the guest's end. A jump back
   // is not the crossing: the end panel is due (round 4, finding 3).
+  // Sequence: composed: a 30 s jump back is measured under gpac; a guest show of 35 s under ffmpeg with one was
+  // not seen.
   async advShortShowJumpBack(sim, P) {
     const G = iso(-40), L = iso(30);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(30);
@@ -642,6 +680,8 @@ const scenarios = {
 
   // ffmpeg: the next show is older than its time-shift buffer (DVR start 40), and a jump inside the guest's show lands
   // at 45, near that start by coincidence. Not the crossing (round 4, finding 3).
+  // Sequence: composed: a jump back (measured under gpac) landing near a DVR window start (from the code); not
+  // seen together.
   async advJumpBackNearForeignDvrStart(sim, P) {
     const G = iso(-100), L = iso(60);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(70);
@@ -655,6 +695,8 @@ const scenarios = {
   },
 
   // ffmpeg, the control: a crossing to the start of the loop's show and a stall half a second later; adopted, no panel.
+  // Sequence: composed: a crossing and a stall on the show on air are each measured (guest-back runs, FFMPEG-
+  // GUEST-GRACE.md case e).
   async advCrossThenStallImmediately(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -668,6 +710,7 @@ const scenarios = {
 
   // ffmpeg: a crossing, and dash.js moves the picture 12 s forward right after it; then it stands. The crossing stands
   // (round 4, finding 2: a forward correction inside a poll threw it away).
+  // Sequence: composed: a crossing is measured; a forward seek right after it was not seen.
   async advCrossThenForwardSeek(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -683,6 +726,8 @@ const scenarios = {
 
   // gpac: the owner's window runs out after the slate (endLost), the loop's show is ready, and the owner pushes again
   // before the page joined. The playing page and a visitor arriving then play the same show, the loop's.
+  // Sequence: composed: the end of an owner's window and the loop's return are measured (periods runs act5); the
+  // owner pushing again before the page joined was not run.
   async advEndLostThenOwnerAndLoopReady(sim, P) {
     const O = iso(-100), L = iso(60);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -698,6 +743,7 @@ const scenarios = {
 
   // The element fires ended on the show still on air (the owner on air, the show ready and not ended). A visitor
   // arriving plays that show, and the page rejoins it in place (round 4, finding 4: "Starting the stream" for good).
+  // Sequence: composed: ended on a show still on air was not seen; it models what an element may fire, not dash.js.
   async advSpuriousEndedSameShowOnAir(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, show_by: 'owner' }); const a = sim.open('a'); await sim.run(30);
@@ -710,6 +756,7 @@ const scenarios = {
 
   // ffmpeg: the page records the crossing when dash.js seeks the picture in, with where it came from and where it went
   // (window.liveEvents, and a "live: crossing" console line), and records nothing else for it.
+  // Sequence: measured (guest-back runs, the crossing at dash.js's seek).
   async ffmpegCrossingRecorded(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -725,6 +772,8 @@ const scenarios = {
   // gpac, the owner's window: the picture goes 30 s back with no seeking event (an engine that moved its clock without
   // one) and plays on from there. Once it has stayed back UNANNOUNCED_MS it is taken as a jump back: the slate stays over
   // the replay, as for a seek.
+  // Sequence: composed: a jump back with no seeking event was not seen; the page keeps the check for an engine
+  // that moves its clock without one.
   async gpacUnannouncedJumpBack(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -743,6 +792,7 @@ const scenarios = {
   // crossing comes 8.4 s later (dash.js's measured leads 7.0 to 10.9 s; the page polls every 10 s while it plays). Then the picture
   // stands still on the show on air (FFMPEG-GUEST-GRACE.md case e). The crossing is the page's at the seek, though no
   // poll has reported the show (round 5, finding 1).
+  // Sequence: measured (guest-back runs, 2026-12-22: a crossing before any poll reported the show).
   async revCrossingBeforePoll(sim, P) {
     const G = iso(-100);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(25);
@@ -762,6 +812,8 @@ const scenarios = {
   // ffmpeg: dash.js has read the loop's manifest, and hoast360's in-place recovery (_recoverInPlace: attachSource of the
   // same address after a torn-down media session) restarts the element on the loop's show, no seeking event (the
   // position is written before metadata). The picture plays, then stands still on the show on air (round 5, finding 2).
+  // Sequence: from the code: hoast360's _recoverInPlace attaches the same address again; on the loop's show it
+  // was not seen.
   async revRecoverInPlaceOnNextShow(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -776,6 +828,7 @@ const scenarios = {
 
   // ffmpeg: a crossing no poll has reported (as in revCrossingBeforePoll) into a guest's new show, whose connection is
   // lost again 15 s later while the picture plays its buffer. No slate over a picture that plays (round 5, finding 1).
+  // Sequence: composed: a crossing no poll reported is measured; the guest lost again 15 s later was not run.
   async revMissedCrossingThenLost(sim, P) {
     const G = iso(-100);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(45);
@@ -792,6 +845,7 @@ const scenarios = {
   // ffmpeg, every poll phase: the next show appears in /api/live and in dash.js together 0 to 9.5 s after the page's
   // last poll, and the crossing comes 8.4 s later. The page records the crossing at the seek each time, and plays the
   // loop's show by the loop's name once a poll has reported it.
+  // Sequence: measured (the crossing and its lead, guest-back runs), at every poll phase.
   async crossingAtEveryPollPhase(sim, P) {
     for (let off = 0; off < 10; off += 0.5) {
       const G = iso(sim.t() - 100);
@@ -812,6 +866,8 @@ const scenarios = {
   // the new one's age, so the old position lies inside the new DVR window). The failsafe takes dash.js's show once the
   // picture has played 20 s since the naming, logs "late adoption", and a stall then is one on the show on air (round
   // 5, finding 3).
+  // Sequence: from the code: dash.js 4.7.4 seeks only a picture outside the new DVR window; one inside it moves
+  // on with no seek. Not seen on the stack.
   async lateAdoptionWithoutSeek(sim, P) {
     const G = iso(-100), L = iso(20);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
@@ -825,6 +881,7 @@ const scenarios = {
 
   // The element fires ended on the show still on air: the gate stays hidden from the ended event on, where it showed
   // a panel for the length of one /api/live fetch (round 5, nit 6).
+  // Sequence: composed: as advSpuriousEndedSameShowOnAir.
   async endedOnAirNoPanelFlash(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, show_by: 'owner' }); const a = sim.open('a'); await sim.run(30);
@@ -837,6 +894,7 @@ const scenarios = {
 
   // gpac, an owner's reconnect window: the picture plays its buffer and Safari reads currentTime 0 for 3 s. A position
   // that stays at 0 has not played on from there: no jump, no slate over the picture (round 5, nit 4).
+  // Sequence: composed: Safari's read of 0 is measured for one sample at a time; 3 s of it was not seen.
   async zeroReadsForSeconds(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
@@ -847,48 +905,14 @@ const scenarios = {
     expect(P, !a.ctx.liveEvents.some((e) => e.kind === 'unannounced jump'), 'no jump taken: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
   },
 
-  // ---- review of 2026-12-22, round 6 (mine*: the reviewer's scenarios) ----
+  // ---- review of 2026-12-22, round 6 (mine*: the reviewer's scenarios) and round 7 ----
 
-  // ffmpeg: dash.js's own recovery from a decode error (MEDIA_ERR_DECODE, StreamController._handleMediaErrorDecode: a
-  // new MediaSource, resumed at the OLD position, playbackController.getTime()) in the seconds between dash.js naming a
-  // guest's new show and the crossing. The load algorithm fires emptied and a timeupdate at 0; dash.js then writes the
-  // old position, which the new show's timeline lacks, and its DVR rule seeks the standing picture to the window start.
-  // Neither position is a point the picture reached in the new show: no replay, and when the guest is lost again 15 s
-  // later no slate over the picture that plays its buffer (round 6, finding 1; the resets are measured, TAKEOVER-DECODE.md).
-  async mineDecodeResetInLead(sim, P) {
-    const G = iso(-100);
-    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
-    const G2 = iso(sim.t());
-    sim.set({ endpoint: { state: 'live' }, show: G2, show_by: 'guest', live: true }); a.dashReads(G2); await sim.run(3);
-    const old = a.video._t;
-    a.rate = 0; a.video._t = 0; a.fire('emptied'); a.fire('timeupdate');
-    await sim.run(0.3);
-    a.video.currentTime = old;            // dash.js resumes at the old position
-    await sim.run(1.5);
-    a.cross(); a.rate = 1; await sim.run(15);
-    expect(P, sameShowSim(a.ctx.playedShow, G2), 'adopted the new show: ' + a.ctx.playedShow + ' ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
-    expect(P, !a.ctx.replaying, 'not replaying on a fresh show: topVt ' + a.ctx.topVt + ' ct ' + a.view().ct);
-    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G2, show_ended: true, reconnect_s: 119 }); const t = sim.t(); await sim.run(14);
-    const bad = sim.seen(a, t + 3).filter((s) => s.panel !== '-');
-    expect(P, !bad.length, 'no slate over a picture that plays its buffer: ' + fmt(bad[0]) + ' ct ' + a.view().ct);
-  },
-
-  // The same recovery with no timeupdate at 0: dash.js writes the old position before the element's first event.
-  async mineDecodeResetInLeadNoZero(sim, P) {
-    const G = iso(-100);
-    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(60);
-    const G2 = iso(sim.t());
-    sim.set({ endpoint: { state: 'live' }, show: G2, show_by: 'guest', live: true }); a.dashReads(G2); await sim.run(3);
-    const old = a.video._t;
-    a.rate = 0; a.fire('emptied'); a.video.currentTime = old; await sim.run(1.5);
-    a.cross(); a.rate = 1; await sim.run(15);
-    expect(P, sameShowSim(a.ctx.playedShow, G2), 'adopted the new show: ' + a.ctx.playedShow);
-    expect(P, !a.ctx.replaying, 'not replaying on a fresh show: topVt ' + a.ctx.topVt + ' ct ' + a.view().ct);
-  },
-
-  // ffmpeg: dash.js names the next show 14 s before the crossing, longer than any lead measured (7.0 to 10.9 s, which
-  // is its forward buffer: stableBufferTime 12 s plus a segment at most). The crossing is taken at the seek, and the
-  // failsafe does not take the show before it.
+  // ffmpeg: dash.js names the next show 14 s before the crossing, longer than any lead measured (7.0 to 10.9 s). The
+  // lead is dash.js's forward buffer, bufferTimeAtTopQuality 8 s plus a segment in flight, so it is that long with the
+  // longer video segments a master without -g gives under -c:v copy (8.3 s, CLAUDE.md). The crossing is taken at the
+  // seek, and the failsafe does not take the show before it.
+  // Sequence: from the code: the lead is the forward buffer (BufferController, bufferTimeAtTopQuality 8 s) plus
+  // a segment in flight; 14 s was not measured.
   async mineLongLead(sim, P) {
     const G = iso(-100);
     sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(30);
@@ -898,56 +922,129 @@ const scenarios = {
     expect(P, k.includes('crossing') && !k.includes('late adoption'), 'crossing at the seek, no late adoption: ' + JSON.stringify(k));
   },
 
-  // A static manifest whose show /api/live has not reported, and a seek that lands where dash.js's DVR rule would send
-  // a picture (by chance: dash.js 4.7.4 makes that seek only for a dynamic manifest, PlaybackController.updateCurrentTime,
-  // so this one is GapController's, hoast360's clamp or the viewer's). It is no crossing: the page still plays the
-  // guest's show, and when the element ends the end panel names that show, the guest's (round 6, finding 2: a crossing
-  // held for the poll that would report the show was dropped at the end, and the panel named the show it had not taken).
-  async minePendingThenEnded(sim, P) {
-    const G = iso(-100);
-    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const a = sim.open('a'); await sim.run(25);
-    const n = (a.polls || []).length; while ((a.polls || []).length === n) await sim.run(0.1);
-    await sim.run(0.5);
-    const L = iso(sim.t());
-    a.dashStatic = true; a.dashReads(L);
-    await sim.run(8.4); a.cross(); await sim.run(3);
-    const k = a.ctx.liveEvents.map((e) => e.kind);
-    expect(P, !k.some((x) => /crossing/.test(x)) && k.includes('jump back'), 'a seek on a static manifest is a jump, not a crossing: ' + JSON.stringify(k));
-    sim.set({ owner: true, endpoint: { state: 'owner' }, show: L, show_by: 'demo', show_ended: true, live: true });
-    a.fireEnded(); await sim.run(1);
-    const v = a.view();
-    expect(P, v.who === 'guest' && v.panel === 'gateEnded' && /^The stream has ended/.test(v.words) && /live stream starts/.test(v.words),
-      'the end panel names the guest\'s show, the owner next: ' + fmt({ t: sim.t(), ...v }));
-  },
-
-  // A browser that sends no timeupdate (the poll's own read is the page's only position): within one 10 s poll the
-  // picture stands 6 s and then plays 3.5 s, and the owner's connection is lost just before the next poll. The picture
-  // plays: no slate over it; once it stands still, the slate (round 6, finding 4: the move was dated by its length from
-  // a read 10 s old, as moving until 6 s before the poll).
-  async noTimeupdateStallThenPlay(sim, P) {
-    const O = iso(-100);
-    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true }); const a = sim.open('a');
-    a.noTU = true; await sim.run(40);
-    const n = (a.polls || []).length; while ((a.polls || []).length === n) await sim.run(0.1);
-    a.rate = 0; await sim.run(6); a.rate = 1; await sim.run(3.5);
-    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 119, live: true }); const t = sim.t(); await sim.run(14);
-    const bad = sim.seen(a, t).filter((s) => s.panel !== '-');
-    expect(P, !bad.length, 'no slate over a picture that plays: ' + fmt(bad[0]));
-    a.rate = 0; const ts = sim.t(); await sim.run(8);
-    const open = sim.seen(a, ts + 5).filter((s) => s.panel !== 'gateReconnect');
-    expect(P, !open.length, 'the slate once the picture stands still: ' + fmt(open[0]));
-  },
-
-  // The element fires ended on the show still on air, and /api/live does not answer the poll that would rejoin it
-  // (telemetry down). The end panel shows, as before the ended-on-air check; the rejoin follows once a poll succeeds
-  // (round 6, finding 5: no panel at all over the ended element).
+  // The element fires ended on the show still on air, and /api/live does not answer (telemetry down). One failed poll
+  // shows no panel; after the second, the panel the last answer decides: for an owner's show still on air, "Starting
+  // the stream". The rejoin follows once a poll succeeds (round 6, finding 5; round 7, finding 4).
+  // Sequence: composed: as advSpuriousEndedSameShowOnAir, with /api/live down.
   async endedOnAirPollFails(sim, P) {
     const O = iso(-100);
     sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, show_by: 'owner' }); const a = sim.open('a'); await sim.run(30);
     sim.down = true; a.rate = 0; a.fireEnded(); await sim.run(2);
-    expect(P, a.view().panel !== '-', 'a panel over the ended element: ' + fmt({ t: sim.t(), ...a.view() }));
+    expect(P, a.view().panel === '-', 'no panel after one failed poll: ' + fmt({ t: sim.t(), ...a.view() }));
+    await sim.run(2);
+    expect(P, a.view().panel === 'gateWait', '"Starting the stream" after two failed polls: ' + fmt({ t: sim.t(), ...a.view() }));
     sim.down = false; await sim.run(8);
     expect(P, a.switches.length === 1 && a.view().panel === '-' && !a.reloads, 'rejoined in place once /api/live answers: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // The same with one poll dropped: no panel at all, and the rejoin at the next poll.
+  // Sequence: composed: as advSpuriousEndedSameShowOnAir, with one poll dropped.
+  async endedOnAirOnePollFails(sim, P) {
+    const O = iso(-100);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true, show_by: 'owner' }); const a = sim.open('a'); await sim.run(30);
+    sim.down = true; a.rate = 0; a.fireEnded(); const t = sim.t(); await sim.run(1);
+    sim.down = false; await sim.run(8);
+    const panels = sim.seen(a, t).filter((s) => s.panel !== '-');
+    expect(P, !panels.length, 'no panel for one dropped poll: ' + fmt(panels[0]));
+    expect(P, a.switches.length === 1 && !a.reloads, 'rejoined in place: ' + JSON.stringify(a.switches));
+  },
+
+  // ffmpeg, measured 2026-12-22 (guest-back-ffmpeg-r8a-decode): a lost guest is back 8 s later; /api/live counts the
+  // ended show down from 2 s, and once the guest's new show is on air from 25 s. A page whose picture ended on the old
+  // show, and a visitor who opens once the new show is on air, read the same countdown, the new show's (the playing
+  // pages said "Almost there." for 35 s while the visitor counted down from 25 s).
+  // Sequence: measured (guest-back-ffmpeg-r8a-decode).
+  async ffmpegGuestBackCountdown(sim, P) {
+    const G = iso(-100), G2 = iso(40);
+    sim.set({ endpoint: { state: 'live' }, show: G, live: true, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_ended: true, reconnect_s: 119 }); await sim.run(8);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_ended: true, live: true, ready_in_s: 2 }); await sim.run(2);
+    a.rate = 0; a.fireEnded(); await sim.run(8);
+    expect(P, a.view().panel === 'gateWait', '"Starting the stream" on the playing page: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.set({ endpoint: { state: 'live' }, show: G2, live: true, ready_in_s: 25 }); await sim.run(1);
+    const b = sim.open('b');
+    for (let r = 20; r > 0; r -= 5) { await sim.run(5); sim.set({ endpoint: { state: 'live' }, show: G2, live: true, ready_in_s: r }); }
+    await sim.run(1);
+    const va = a.view(), vb = b.view();
+    const left = (w) => { const m = /About (\d+)/.exec(w); return m ? +m[1] : /Almost/.test(w) ? 0 : NaN; };
+    expect(P, va.panel === 'gateWait' && vb.panel === 'gateWait' && Math.abs(left(va.words) - left(vb.words)) <= 1 && left(va.words) > 0,
+      `the same countdown: a "${va.words}", b "${vb.words}"`);
+  },
+
+  // ---- a new source that cannot play (round 7, finding 2) ----
+
+  // ffmpeg, measured 2026-12-22 (guest-back-ffmpeg-r7c-decode, chrome-default, dash.js 4.7.4 without hoast360's resume
+  // patch): the demo loop plays, a guest's show appears (not ready) and dash.js reads its manifest; 3 s later dash.js
+  // recovers from a decode error, and the new source stands at the end of the guest's DVR window (3.54 s into it, the
+  // element's own clamp of the old position 42.06), readyState 1, seeking, until the page acts; the guest's show is
+  // ready 26 s after it appeared. A visitor arriving meanwhile reads "Starting the stream": so does the page, within
+  // STUCK_MS, and it joins the guest's show in place at the first poll that finds it ready (before: 22 s of
+  // frozen picture with no panel).
+  // Sequence: measured (guest-back-ffmpeg-r7c-decode).
+  async ffmpegDecodeResetStandsAtWindowEnd(sim, P) {
+    const L = iso(-100);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(40);
+    const tg = sim.t(), G = iso(tg);
+    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true }); a.dashReads(G); await sim.run(3);
+    a.rate = 0; a.video._rs = 1; a.video._seeking = true; a.fire('emptied');
+    a.video._t = a.dvr().range.end; a.fire('timeupdate'); const tr = sim.t();
+    const b = sim.open('b'); await sim.run(14);
+    expect(P, a.view().panel === 'gateWait' && b.view().panel === 'gateWait', `both "Starting the stream": a ${fmt({ t: sim.t(), ...a.view() })}; b ${fmt({ t: sim.t(), ...b.view() })}`);
+    expect(P, a.ctx.liveEvents.some((e) => /^stuck source/.test(e.kind)), 'recorded as a stuck source: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
+    expect(P, a.held, 'the stall watchdog held while the page waits');
+    await sim.run(tg + 26 - sim.t()); sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true, ready: true }); const ty = sim.t();
+    await sim.run(8);
+    expect(P, a.switches.length === 1 && a.switches[0] - ty <= 3.5 && !a.reloads && a.view().panel === '-' && a.view().who === 'guest',
+      `joins the guest's show in place once ready: joins ${JSON.stringify(a.switches)}, ready at ${ty}, ` + fmt({ t: sim.t(), ...a.view() }));
+    const frozen = sim.seen(a, tr, ty).filter((s) => s.panel === '-');
+    expect(P, frozen.length <= 9, `a frozen picture with no panel for at most STUCK_MS: ${frozen.length} s from ${frozen[0] && frozen[0].t}`);
+  },
+
+  // ffmpeg, the same decode error with hoast360's dash.js patch (patches/dashjs+4.7.4.patch, code-proven: the resume
+  // time moved into the DVR window by updateCurrentTime's rule, here the guest show's start). The new source plays the
+  // guest's show from its start: the page takes that show (new source), shows no panel, and when the guest is lost again
+  // 15 s later puts no slate over the picture while it plays its buffer.
+  // Sequence: from the code (hoast360's dash.js patch), and seen in guest-back-ffmpeg-r8a-decode.
+  async ffmpegDecodeResetResumesInWindow(sim, P) {
+    const L = iso(-100);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(40);
+    const G = iso(sim.t());
+    sim.set({ endpoint: { state: 'live' }, show: G, show_by: 'guest', live: true }); a.dashReads(G); await sim.run(3);
+    a.fire('emptied'); a.video._t = a.dvr().range.start; a.fire('timeupdate'); const tr = sim.t();
+    await sim.run(15);
+    expect(P, sameShowSim(a.ctx.playedShow, G) && a.ctx.liveEvents.some((e) => e.kind === 'new source'), 'took the guest\'s show at the new source: ' + a.ctx.playedShow + ' ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
+    const panels = sim.seen(a, tr).filter((s) => s.panel !== '-');
+    expect(P, !panels.length && !a.switches.length, 'no panel and no join over a picture that plays: ' + fmt(panels[0]));
+    sim.set({ endpoint: { state: 'grace', remaining_s: 119 }, show: G, show_by: 'guest', show_ended: true, reconnect_s: 119 }); const t = sim.t(); await sim.run(14);
+    const bad = sim.seen(a, t + 3).filter((s) => s.panel !== '-');
+    expect(P, !bad.length, 'no slate over a picture that plays its buffer: ' + fmt(bad[0]) + ' ct ' + a.view().ct);
+  },
+
+  // gpac, measured 2026-12-21 (auto-smoke1, TAKEOVER-DECODE.md): the page plays the demo loop's tail while the owner's
+  // show is on air; dash.js recovers from a decode error and the new source stands at the loop show's old position,
+  // readyState 1, with dash.js still naming the loop's show (cause not established). The owner's show is ready: the page
+  // joins it in place STUCK_MS after the reset (before: 32 s frozen with no panel, until the 15 s stand-still end).
+  // Sequence: measured (auto-smoke1, TAKEOVER-DECODE.md).
+  async gpacDecodeResetStandsAtOldPosition(sim, P) {
+    const L = iso(-300), O = iso(-40);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(30);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, show_by: 'owner', live: true, ready: true }); await sim.run(10);
+    const old = a.video._t;
+    a.rate = 0; a.video._rs = 1; a.video._seeking = true; a.fire('emptied'); a.video._t = old; a.fire('timeupdate'); const tr = sim.t();
+    await sim.run(14);
+    expect(P, a.switches.length === 1 && a.switches[0] - tr <= 9 && !a.reloads, `joined the owner's show in place: joins ${JSON.stringify(a.switches)}, reset at ${tr}`);
+    await sim.run(5);
+    expect(P, a.view().panel === '-' && a.view().who === 'owner' && a.view().ct > 1, 'plays the owner\'s show: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // A paused new source is the viewer's (or a browser that wants a tap): never taken for a stuck one.
+  // Sequence: control: a viewer's pause on a new source.
+  async pausedNewSourceLeftAlone(sim, P) {
+    const L = iso(-100);
+    sim.set(LOOP(L, { show_by: 'demo' })); const a = sim.open('a'); await sim.run(30);
+    a.video.paused = true; a.video._rs = 1; a.fire('emptied'); a.video._t = 20; a.fire('timeupdate');
+    await sim.run(20);
+    expect(P, !a.ctx.liveEvents.some((e) => /^stuck source/.test(e.kind)) && !a.switches.length, 'left alone: ' + JSON.stringify(a.ctx.liveEvents.map((e) => e.kind)));
   },
 };
 

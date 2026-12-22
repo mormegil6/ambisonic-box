@@ -140,35 +140,50 @@ function showIdle(p) {
 // one audio segment at a time. Shown raw it looks frozen, so the value is
 // interpolated locally between polls and only resynced when the server's
 // estimate is lower than where we have ticked to.
-var waitLeft = null, waitTicker = null, waitStartedAt = 0;
+// waitShow: the show on air whose countdown waitLeft is
+var waitLeft = null, waitTicker = null, waitStartedAt = 0, waitShow = null;
 
-function tickWait() {
+function renderWait() {
     var sub = document.getElementById('gateWaitSub');
     if (!sub) return;
-    if (waitLeft == null) { sub.textContent = 'This usually takes about 45 seconds.'; return; }
-    waitLeft = Math.max(0, waitLeft - 1);
-    sub.textContent = waitLeft > 0
-        ? 'About ' + waitLeft + ' second' + (waitLeft === 1 ? '' : 's') + ' to go.'
+    sub.textContent = waitLeft == null ? 'This usually takes about 45 seconds.'
+        : waitLeft > 0 ? 'About ' + waitLeft + ' second' + (waitLeft === 1 ? '' : 's') + ' to go.'
         : 'Almost there.';
 }
 
+function tickWait() {
+    if (waitLeft != null) waitLeft = Math.max(0, waitLeft - 1);
+    renderWait();
+}
+
+// A new wait writes its text at once: the panel kept the last wait's words
+// ("Almost there.") for the first second of the next one (r7c, 2026-12-22)
 function startWaiting() {
     if (waitTicker) return;
     waitStartedAt = Date.now();
+    renderWait();
     waitTicker = setInterval(tickWait, 1000);
 }
 
-// "Starting the stream", with the server's countdown
+// "Starting the stream", with the server's countdown. The countdown is the
+// show's: a new show on air starts it afresh. Kept as the lowest value heard,
+// a page whose show ended as a lost guest came back took the ended show's 2 s,
+// and said "Almost there." for 35 s while a page that reached its end once the
+// guest's new show was on air counted down from 25 s (measured 2026-12-22).
 function showStarting(p) {
     show('gateWait');
+    var fresh = !waitTicker;
     startWaiting();
+    var news = !sameShow(p.show || null, waitShow);
+    if (news) { waitShow = p.show || null; waitLeft = null; }
     if (p.ready_in_s != null && (waitLeft == null || p.ready_in_s < waitLeft))
         waitLeft = p.ready_in_s;
+    if (fresh || news) renderWait();
 }
 
 function stopWaiting() {
     if (waitTicker) { clearInterval(waitTicker); waitTicker = null; }
-    waitLeft = null;
+    waitLeft = null; waitShow = null;
 }
 
 // THE END OF A SHOW. A show ends when its sender stops on purpose: earshot
@@ -239,13 +254,16 @@ function whoOf(show) {
 // so a show the page did not join itself is still known (the panel said "The
 // demo loop has ended." for a guest's stream before, FFMPEG-GUEST-GRACE.md).
 // It is the manifest's show, not yet the picture's: dash.js reads the next
-// manifest 7 to 11 s before the picture gets there (onSeeking). In a dynamic
-// manifest availabilityStartTime is required, so dash.js's value is the show.
-// In a static one it may be missing, and dash.js 4.7.4 then puts the
-// manifest's load time in its place (DashManifestModel.getMpd; it kept the
-// dynamic manifest's value after the switch to static in every run measured),
-// so a static manifest's value counts only once /api/live has reported that
-// show. null when dash.js names no show the page can take.
+// manifest 7.0 to 10.9 s before the picture gets there (onSeeking). In a
+// dynamic manifest availabilityStartTime is required, so dash.js's value is
+// the show. In a static one it may be missing, and dash.js 4.7.4 then puts the
+// manifest's load time in its place (DashManifestModel.getMpd), so a static
+// manifest's value counts only once /api/live has reported that show. dash.js
+// never takes a static manifest that follows a dynamic one (ManifestUpdater
+// triggers DYNAMIC_TO_STATIC and stops before manifestModel.setValue), so the
+// manifest info stays the dynamic one's when a show ends, and a static one is
+// met only by a source attached while its manifest was already static. null
+// when dash.js names no show the page can take.
 function elementShow() {
     try {
         var mp = window.hoast360.videoPlayer.dash.mediaPlayer;
@@ -270,7 +288,7 @@ function playing(p) {
     // must not count against it, and its currentTime is not comparable
     vPos = null; vPlayed = false; backAt0 = null; playedSincePoll = 0; lastMoveAt = Date.now();
     topVt = null; replaying = false; endLost = false;
-    named = null;
+    named = null; stuck = false;
 }
 
 // The page now plays `show`, which it found by itself (kind: how, for the
@@ -380,9 +398,11 @@ function onShowEnded() {
     // an element that ended on the show still on air is rejoined by the poll
     // below (endedOnAir): no panel first, which flashed "The stream has ended."
     // or "Starting the stream" for the length of that poll. The panel is owed
-    // until that poll answers, and shows if it fails (pollGate's catch)
+    // until a poll answers, and shows once two in a row have failed (pollGate's
+    // catch), as the gate before the start tolerates one dropped poll
     var p = window.__LAST_P__ || {};
-    if (endedOnAir(p)) endedPanelOwed = true;
+    stuck = false;
+    if (endedOnAir(p)) { endedPanelOwed = true; endedPollFails = 0; }
     else showEndPanel(p);
     schedule(3000);
     // and a poll at once, for who comes next
@@ -444,8 +464,9 @@ var reconnecting = false, backAt = null, lastPollAt = 0, lastMoveAt = 0, movedNo
 // (showEndPanel); stillRejoinAt: the last rejoin in place of a picture that
 // stood still or ended on the show on air; endedPanelOwed: the element ended
 // on what the last answer called the show on air, and the panel waits for
-// the poll that decides (onShowEnded)
-var endLost = false, stillRejoinAt = 0, endedPanelOwed = false;
+// the poll that decides (onShowEnded), and endedPollFails counts the polls
+// that failed since
+var endLost = false, stillRejoinAt = 0, endedPanelOwed = false, endedPollFails = 0;
 
 // WHERE THE PICTURE IS, FROM THE ELEMENT'S OWN EVENTS. The page used to read
 // currentTime once a poll (every 10 s while playing) and infer from two reads
@@ -462,7 +483,7 @@ var endLost = false, stillRejoinAt = 0, endedPanelOwed = false;
 // harness's samples, faults-ut1, rel172-grace, rel172-grace2); only one that
 // stays back for UNANNOUNCED_MS, playing on from there, is taken, as a jump
 // whose event was missed. The poll reads currentTime too, through the same
-// check, as a failsafe for a browser that sends no timeupdate.
+// check, so its decisions use where the picture is at that moment.
 var UNANNOUNCED_MS = 1500;
 // vPos: the position the element's events last gave, vPosAt: when, null for a
 // source that has not reported one yet; vPlayed: the source has played from
@@ -526,23 +547,14 @@ function takePosition(t, now) {
     if (d > 0 && d <= (now - vPosAt) / 1000 + 1) {
         playedSincePoll += d;
         if (named) named.played += d;
-        // it moved d seconds somewhere since vPosAt. A playing element sends
-        // timeupdate every 250 ms at most, so a step from a position under a
-        // second old, or a step too short for a timeupdate to have reported
-        // it, was made at the picture's own rate right after vPosAt: it was
-        // moving until vPosAt + d. That is the poll's read after a stall (the
-        // last fraction of a second before it, from the last timeupdate,
-        // however old), which counted as a move at the poll and put off the
-        // stall's rejoin by a whole poll. A longer step from an older position
-        // means no timeupdate came while it played (a browser that sends
-        // none, the poll's read the only one): when it played inside the poll
-        // cannot be told, and dated by its length a picture that stood and
-        // then played was taken as moving until long before the poll, and the
-        // slate went over it (review of 2026-12-22, round 6). It counts as
-        // moving now
+        // it moved d seconds somewhere since vPosAt, at the picture's own
+        // rate right after vPosAt (a playing element sends timeupdate every
+        // 15 to 250 ms, by the HTML spec): it was moving until vPosAt + d.
+        // That is the poll's read after a stall (the last fraction of a second
+        // before it, from the last timeupdate, however old), which counted as a
+        // move at the poll and put off the stall's rejoin by a whole poll
         if (d >= 0.05) {
-            lastMoveAt = now - vPosAt <= 1000 || d <= 0.5
-                ? Math.max(lastMoveAt, Math.min(now, vPosAt + d * 1000)) : now;
+            lastMoveAt = Math.max(lastMoveAt, Math.min(now, vPosAt + d * 1000));
             vPlayed = true;
         }
     }
@@ -550,19 +562,11 @@ function takePosition(t, now) {
     noteTop();
 }
 
-// The furthest point the picture reached. Until the source has played
-// (vPlayed), a position or a seek is where dash.js puts the source, not a
-// point the picture reached, so it sets the furthest point rather than
-// extending it: dash.js's own recovery from a decode error (MEDIA_ERR_DECODE,
-// StreamController._handleMediaErrorDecode in 4.7.4) opens a new MediaSource
-// and resumes at the old position, and when dash.js has read the next show's
-// manifest by then its DVR rule seeks that position into the new show's window
-// (onSeeking). Kept as the furthest point, the old show's position made the
-// new show's picture a replay for minutes, and the slate went over it when its
-// sender was lost (review of 2026-12-22, round 6; the decoder resets that put
-// every page into that recovery at once are measured, TAKEOVER-DECODE.md).
+// The furthest point the picture reached in the show it plays. A new source
+// starts it afresh at its first position (sourceShow), and so does a show the
+// page joins or takes (playing, adoptShow).
 function noteTop() {
-    if (vPos !== null && (topVt === null || vPos > topVt || !vPlayed)) topVt = vPos;
+    if (vPos !== null && (topVt === null || vPos > topVt)) topVt = vPos;
     replaying = vPos !== null && topVt !== null && vPos < topVt - 1;
 }
 
@@ -575,7 +579,7 @@ function noteTop() {
 // show on air, neither the end it was nor recovered (review of 2026-12-22).
 // The crossing does not wait for /api/live: a page polls every 10 s while it
 // plays, and dash.js names the next show only 7.0 to 10.9 s before the
-// crossing (15 crossings in six runs, 2026-12-22), so a page whose last poll
+// crossing (lateAdoption says why), so a page whose last poll
 // came just before the next show appeared reached the seek with the show
 // unreported and kept the old one for good (review of 2026-12-22, round 5).
 // The seek comes only from a dynamic manifest (dash.js makes it only for one),
@@ -615,6 +619,72 @@ function sourceShow(t) {
     if (es && showEndedAt === null && !sameShow(es, playedShow)) adoptShow(es, 'new source', null, t);
 }
 
+// A NEW SOURCE THAT CANNOT PLAY. dash.js's recovery from a decode error
+// (StreamController._handleMediaErrorDecode) opens a new MediaSource and
+// resumes at the old position with an internal seek. After a manifest update
+// that replaced the timeline (PACKAGER=ffmpeg, the next show at the same
+// address) that position lies past the new show's DVR window: the element
+// moved itself to the end of its seekable range, PlaybackController ignored
+// the element's seeking event as it does for its own internal seeks, and
+// dash.js went on buffering for the old position, which the new show did not
+// have yet. Measured 2026-12-22 with a forced decode error 3 s after dash.js
+// named a guest's new show: the picture stood 3.54 s into it at readyState 1,
+// and the page asked for no media segment, for 22 s, until it rejoined the
+// show on air (the player's access log). hoast360 carries a dash.js patch that
+// resumes inside the window (patches/dashjs+4.7.4.patch), and this is the
+// failsafe for any other such source: under gpac one stood 32 s at the old
+// show's position (TAKEOVER-DECODE.md, auto-smoke1, cause not established).
+// The element clamps any seek to its seekable range (the HTML seek algorithm),
+// which dash.js sets to its DVR window when the source opens, so the sign is
+// not where the source stands but that it stands: one that has not played
+// STUCK_MS after it was attached and stands seeking or without data
+// (readyState under 2) plays nothing the page can show. The page then shows
+// what a visitor arriving is shown, and joins the show on air in place as soon
+// as it is ready (followStuck). A paused element is left alone (the viewer's
+// pause, or a browser that wants a tap).
+var STUCK_MS = 8000;
+var stuck = false, stuckTimer = null;
+
+function checkStuck() {
+    stuckTimer = null;
+    var v = document.querySelector('video');
+    if (!v || v.paused || vPlayed) return;
+    if (v.readyState >= 2 && !v.seeking) return;
+    sourceStuck('stands', v.currentTime);
+}
+
+function sourceStuck(why, t) {
+    if (stuck || !gateStarted || showEndedAt !== null || reconnecting || joining) return;
+    stuck = true;
+    noteLive('stuck source, ' + why, null, t, null);
+    holdStall(true);
+    followStuck(window.__LAST_P__ || {});
+    schedule(3000);
+    pollGateFirst = false;
+    pollGate();
+}
+
+// What a visitor arriving now is shown (pollGate before the start), and the
+// show on air joined in place once it is ready (at most every 30 s, as the
+// other rejoins). With nothing on air or on its way it is the end of the show,
+// as for any show (onShowEnded).
+function followStuck(p) {
+    if (p.ready && p.show && !p.show_ended && p.reconnect_s == null
+            && Date.now() - stillRejoinAt > 30000) {
+        console.warn('live: a new source cannot play; joining the show on air');
+        stillRejoinAt = Date.now();
+        joinNextShow(p);
+        return;
+    }
+    if (p.reconnect_s != null && !p.ready) { showReconnect(); return; }
+    if (p.ready || p.live || p.source_running || p.starting || heldFor(p) === 'starting') {
+        showStarting(p);
+        return;
+    }
+    if (heldFor(p) === 'grace') { showGrace(p); return; }
+    onShowEnded();
+}
+
 // THE FAILSAFE (review of 2026-12-22, round 5). The seek and the new source are
 // the page's ways into the next show; a crossing either one misses (a seek from
 // a position one timeupdate stale, see dashSeeksTo, or a show shorter than the
@@ -628,12 +698,16 @@ function sourceShow(t) {
 // names the next one is bounded by dash.js's buffer, not by how far the page
 // is behind live: under PACKAGER=ffmpeg the old show's manifest is replaced by
 // the next show's while still dynamic, dash.js fetches nothing more of the old
-// show, and the picture plays out its forward buffer (7.0 to 10.9 s measured
-// over 15 crossings, 2026-12-22; dash.js's stableBufferTime is 12 s, hoast360's
-// bufferTimeAtTopQuality 8 s). A jump back inside the old show after the
-// naming (seen once, under gpac, cause not known) gives the old show more to
-// play than this allows; the page would then take the old show's end for a
-// stall on the show on air and rejoin that in place.
+// show, and the picture plays out its forward buffer. The live stream has one
+// rendition, so dash.js always plays its top quality and keeps hoast360's
+// bufferTimeAtTopQuality of 8 s ahead (BufferController._getGenericBufferTarget
+// in 4.7.4; stableBufferTime applies only below the top quality), plus up to a
+// segment it had in flight. Measured, the lead lies within 7.0 to 10.9 s (15
+// crossings, 2026-12-22, read from 1 s samples: 7.0 to 9.9 s from the first
+// sample naming the next show, 1 s more at most). A jump back inside the old
+// show after the naming (seen once, under gpac, cause not known) gives the old
+// show more to play than this allows; the page would then take the old show's
+// end for a stall on the show on air and rejoin that in place.
 var LATE_S = 20;
 function lateAdoption(moving) {
     var es = showEndedAt === null && !joining ? elementShow() : null;
@@ -646,8 +720,8 @@ function lateAdoption(moving) {
 }
 
 // THE CROSSING INTO THE NEXT SHOW (PACKAGER=ffmpeg, where every encoder run is
-// a new show at the same address). dash.js reads the next show's manifest 7 to
-// 11 s before the picture gets there, the picture plays out the old show's
+// a new show at the same address). dash.js reads the next show's manifest 7.0
+// to 10.9 s before the picture gets there, the picture plays out the old show's
 // buffer, and when it stalls at its end dash.js finds its position outside the
 // new show's DVR window and seeks it in (PlaybackController.updateCurrentTime,
 // dash.js 4.7.4, which returns at once for a static manifest): from past the
@@ -690,9 +764,11 @@ function onVideoEvent(e) {
     var v = e && e.target;
     if (!gateStarted || !v || v.tagName !== 'VIDEO') return;
     var now = Date.now();
-    if (e.type === 'emptied') {    // a new source (sourceShow)
+    if (e.type === 'emptied') {    // a new source (sourceShow, sourceStuck)
         vPos = null; vPlayed = false; backAt0 = null;
         named = null; freshSource = true;
+        if (stuckTimer) clearTimeout(stuckTimer);
+        stuckTimer = setTimeout(checkStuck, STUCK_MS);
         return;
     }
     var t = v.currentTime;
@@ -724,6 +800,19 @@ function holdStall(on) {
 // nothing to follow).
 function followShow(p) {
     var moving = elementMoved();
+    if (stuck) {
+        // it started after all: the panel goes
+        if (movedNow) {
+            stuck = false;
+            stopWaiting();
+            holdStall(false);
+            var g1 = document.getElementById('gate'); if (g1) g1.hidden = true;
+            schedule(10000);
+        } else {
+            followStuck(p);
+            return true;
+        }
+    }
     lateAdoption(movedNow);
     if (p.reconnect_s != null) {
         if (!reconnecting) { reconnecting = true; holdStall(true); schedule(2000); }
@@ -951,9 +1040,11 @@ function pollGate() {
         })
         .catch(function () {
             if (gateStarted) {
-                // the poll after an element ended on the show on air failed:
-                // the panel it was to decide shows now, over the ended element
-                if (endedPanelOwed && showEndedAt !== null) {
+                // the polls after an element ended on the show on air failed
+                // twice in a row: the panel the last answer decides shows now,
+                // over the ended element ("Starting the stream" for an owner's
+                // or a guest's show still on air, by senderBack)
+                if (endedPanelOwed && showEndedAt !== null && ++endedPollFails >= 2) {
                     endedPanelOwed = false;
                     showEndPanel(window.__LAST_P__ || {});
                 }

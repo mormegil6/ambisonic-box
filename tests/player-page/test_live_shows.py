@@ -24,11 +24,14 @@ that ends on the show still on air. The fifth review's (rev*) and the
 scenarios added with them cover a crossing that comes before any poll has
 reported the next show, a source hoast360 attaches again by itself, the late
 adoption that catches a missed crossing, and a read that stays at 0. The
-sixth review's (mine*) and the scenarios added with them cover dash.js's own
-recovery from a decode error between its naming of the next show and the
-crossing, a lead longer than any measured, a seek on a static manifest, a
-browser that sends no timeupdate, and a failed poll after an element ended on
-the show on air. Every scenario runs at four poll phases.
+sixth review's (mine*) and the scenarios added with them cover a lead longer
+than any measured and failed polls after an element ended on the show on air;
+those of the seventh cover a new source from dash.js's recovery after a decode
+error that stands without playing (as measured under PACKAGER=ffmpeg and under
+gpac), the same recovery resuming inside the next show's window (hoast360's
+dash.js patch), a paused new source, and the countdown of "Starting the
+stream" on a playing page and for a visitor. Every scenario runs at four poll
+phases.
 
 Run:  python3 tests/player-page/test_live_shows.py
       node tests/player-page/live_shows_sim.mjs --log    (what each page showed)
