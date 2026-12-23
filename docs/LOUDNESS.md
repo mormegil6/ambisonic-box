@@ -83,6 +83,8 @@ The private dashboard shows the live programme's loudness on headphones against 
 - The live figure is an estimate from W: about ±1 LU on the recordings measured, and more for a single source in one direction (4 to 8 LU across directions for a pink-noise point source), because the headphone render is direction-dependent.
 - Where the player's audio feed is not used, the browser's own element plays the sound through the graph without the 6 ms correction (Firefox by default). The sound is then 6 ms later than before.
 - Not yet tried on an iPhone.
+- True peak is neither measured nor limited. AES77-2023 asks for at most −1 dBTP at the codec input and a true-peak limiter (Annex C.2). The meter reads loudness only, the player caps its gain by the sample peak at −1 dBFS, and the limiter works on samples at −2 dBFS, so a peak between samples can pass −1 dBTP.
+- No standard measures ambisonics directly. BS.1770-5 has no method for scene-based audio and will add one when it exists (further recommends 2); for object-based audio it renders to a BS.2051 layout first and names the layout and renderer (Annex 4), and measuring a named binaural render applies that rule here. Its direction weights also treat every loudspeaker at 30° elevation or higher alike (Table 4), and a listening test found other weights fit elevated loudspeakers better ([Pires et al., ITU Journal: ICT Discoveries 3(1), 2020](https://www.itu.int/dms_pub/itu-s/opb/journal/S-JOURNAL-ICTS.V3I1-2020-11-PDF-E.pdf)). Neither AES77 nor [EBU R 128](https://tech.ebu.ch/docs/r/r128.pdf) (−23 LUFS, ±1 LU live, −1 dBTP, the broadcast figure, which AES77 expects to come down 6 LU to meet) mentions immersive audio.
 
 ## Tests
 
