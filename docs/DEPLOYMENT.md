@@ -81,12 +81,25 @@ A hand-made `.env` also skips the owner SRT route on UDP 8891; to get that too, 
 | `RTMP_OWNER_KEY` | none; **`scripts/setup.sh` generates one** | The security-relevant publish secret at rtmp-ingest. The stack refuses to start on the placeholder unless `ALLOW_DEFAULT_OWNER_KEY=1`. |
 | `FFMPEG_FLAGS` | the `docker-compose.yml` fallback | Video policy of the `earshot` transcode. Its `-dash_segment_type` also picks the codec of the silent stereo keep-alive track: AAC when it is `mp4`, which is the default, and Opus when it is `webm`, which is the commented-out VP9 line in [`.env.example`](../.env.example). Check the effective value with `docker compose config \| grep FFMPEG_FLAGS`. |
 | `DASH_NAME` | `hoast_demo` | Public manifest filename, served at `/dash/<DASH_NAME>.mpd`. |
+| `DASH_UTC_URL` | `/time` | The address the live manifest gives players for the time (its `UTCTiming` element). Set it to the public address viewers use followed by `/time`, for example `https://stream.example.org/time`: ISO/IEC 23009-1 asks for an absolute URL there. The relative default suits a stack without a public name. |
+| `PACKAGER` | `ffmpeg` | `ffmpeg`, or `gpac` (on trial): see [the next section](#the-live-manifest-ffmpeg-or-gpac). |
 | `SRT_ENABLED` | `1` | Binds the guest SRT listener on UDP 8890, which still admits nobody until `GUEST_ENABLED=1`; `0` leaves the port unbound. The owner route on 8891 does not depend on it. |
 | `GUEST_ENABLED` | `0` | The keyless guest test endpoint. Off means the `guest` application does not exist. |
 | `VOD_ENABLED` | `0` | On-demand clips. Off by default: the stack's purpose is live. |
 | `LOG_RETENTION_DAYS` | empty | How many days the host keeps the container logs, which hold viewers' addresses. A sender's address appears there only cut to its network part, except in the two kinds of line [GUEST-ENDPOINT.md](GUEST-ENDPOINT.md) lists under Container logs. Only declares it: the bound itself is the host's (journald with `MaxRetentionSec`, see [`.env.example`](../.env.example)). The Privacy section at the bottom of every player page states the number when it is set, and otherwise says the log is kept until newer entries replace it. |
 
 One thing is deliberately not env-tunable: the programme audio is Opus at 96 kb/s per channel, carrying the channel count that arrives; the rate is set in the Earshot fork's transcode scripts ([services/earshot/README.md](../services/earshot/README.md)). The live-edge distance is a setting: the bundled player plays 30 s behind the live edge by design (`LIVE_DELAY_S` in `hoast360/hoast360.js`), the price of gap-free playback of a 16-channel live stream, and the manifest asks other DASH players for the same through `suggestedPresentationDelay`, which `DASH_SPD` sets (default 30 s, see [`.env.example`](../.env.example)).
+
+## The live manifest: ffmpeg or GPAC
+
+`earshot` encodes with ffmpeg either way; `PACKAGER` decides who writes the live manifest and its segments. Choose `gpac` to keep viewers on the stream across a dropped connection; it is on trial in v1.7.3.
+
+- `ffmpeg` (the default) writes a new manifest for every encoder run. Whenever the source changes (the demo loop gives way to an owner, an owner stops, a guest takes the slot), the player loads the new manifest and starts over.
+- `gpac` (on trial) keeps one manifest for a whole show, with a Period (a section of the manifest) for each encoder run. The player stays on that manifest when the source changes. An owner whose connection drops has `OWNER_RECONNECT_S` (default 300 s) to come back under the same stream name and continue the same show; meanwhile the player says it is reconnecting, the demo loop stays off and guests wait. A sender that stops on purpose ends the show, and the player says so and moves on to whatever comes next.
+
+`gpac` needs `-dash_segment_type mp4` in `FFMPEG_FLAGS`, which the default has; with the VP9/WebM line in [`.env.example`](../.env.example) earshot refuses to start and says why. Under `gpac` the manifest also carries a title and an address for more information (`DASH_TITLE`, `DASH_INFO`), which other players and tools may show and the bundled player does not.
+
+To switch, set `PACKAGER=gpac` in `.env` and run `docker compose up -d`. `telemetry` reads the same variable, so both containers are recreated. earshot empties its DASH directory when it starts, so the switch ends whatever is on air and players start over once.
 
 ## Per-host overrides
 
@@ -108,6 +121,8 @@ Typical contents:
 The player sends a Content Security Policy with its pages (`/`, `/vod/`, `/check/`): they run only their own script files, with no inline script, no event-handler attribute and no `eval`, and fetch only from the player's own address plus two places that `brand.json` can name, `vodBase` (where the on-demand clips come from) and, when `webAnalyticsToken` is set, Cloudflare's analytics. The policy is written when the `hoast-player` container starts ([16-page-headers.sh](../services/hoast-player/16-page-headers.sh)), so after setting or changing either key, restart it (`docker compose restart hoast-player`); until then the browser refuses the new address and its console names the directive. A `vodBase` that is not a plain `http://` or `https://` URL is left out of the policy, with a warning in the container's log. HTML in `brand.json` (`lead`, `reference`, `copyright`, `vodDownloads`) is held to the same policy: a script or an `on...` attribute in it does not run, and an image from another site is not shown.
 
 Every response also carries `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin` ([security-headers.conf](../services/hoast-player/security-headers.conf)). The pages add `Permissions-Policy` (motion sensors, WebXR and fullscreen for the player's own address; camera, microphone, location, payment and USB for nobody) and `X-Frame-Options: SAMEORIGIN`, so another site cannot put the player in a frame. `Strict-Transport-Security` is not sent: the container serves plain HTTP behind whatever terminates TLS, so set HSTS there (Cloudflare: SSL/TLS, Edge Certificates, HTTP Strict Transport Security).
+
+The policy stops short of the strictest form of [CSP Level 3](https://www.w3.org/TR/CSP3/) in two places. Inline styles are allowed (`style-src 'unsafe-inline'`), because video.js and the player add style elements and attributes as they run; a style cannot run code, so script injection stays covered. The policy lists sources instead of using nonces with `'strict-dynamic'`: every script is a file from the page's own address, and nothing there returns script shaped by a request. No violation reports are collected, so a refused load shows only in the viewer's browser console.
 
 ## SRT receive buffer
 
