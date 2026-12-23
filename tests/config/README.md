@@ -1,4 +1,4 @@
-# Config: guards that live in nginx, in FFMPEG_FLAGS and in the nginx-rtmp build
+# Config: guards that live in nginx, in FFMPEG_FLAGS, in the nginx-rtmp build and in the documents that name the pinned programs
 
 Four settings protect the stack only as long as nobody edits them away, and none of them shows up in a run that goes well. These tests read the files and fail when a guard is gone. They need no containers.
 
@@ -7,6 +7,7 @@ python3 tests/config/test_rtmp_callback_guards.py
 python3 tests/config/test_keepalive_codec.py
 python3 tests/config/test_nginx_rtmp_patch.py
 python3 tests/config/test_idle_publisher.py
+python3 tests/config/test_pinned_sources.py
 ```
 
 `test_rtmp_callback_guards.py` holds the two fixes for a publisher's own text reaching nginx-rtmp (measured 2026-12-07, fixed in v1.4.0). It checks that:
@@ -22,4 +23,6 @@ python3 tests/config/test_idle_publisher.py
 
 `test_idle_publisher.py` checks that both publishing applications on rtmp-ingest, owner and guest, carry `drop_idle_publisher` (10 s). nginx-rtmp v1.2.2's keepalive ping counts its own successful send as a sign of life, so a sender whose network vanished without closing the connection was never dropped: measured 2026-12-20, the owner stayed on air for over 17 minutes, holding the owner slot and keeping the demo loop down. With the line the session ends 10 s after the last data, and a sender that stalls for 8 s and resumes carries on.
 
-The earshot parts read the `services/earshot/src` submodule and are skipped when it is not checked out. The lint job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) checks the submodule out and runs all four.
+`test_pinned_sources.py` covers the prose copies of the source pins. FFmpeg, nginx, nginx-rtmp-module, GPAC and Shaka Packager are built from source pinned in a Dockerfile, and each pin is repeated in documents: the licence table in README.md, [.github/SECURITY.md](../../.github/SECURITY.md), the comment in [security.yml](../../.github/workflows/security.yml) that names what Trivy cannot see, and [services/earshot/README.md](../../services/earshot/README.md). GPAC entered the earshot image without reaching any of them. The test checks that every pinned program is in the licence table; that every program pinned in a published image (all but Shaka) is in the security policy and the security.yml comment; that a version the licence table or the earshot README gives is the pinned one; and that every patch directory under `services/earshot/src/patches/` is named in the earshot README, which must not say the build carries no patch to that program. A gap that is known and scheduled is listed in the test's `KNOWN` table with where it is recorded and reported as an expected failure; when it is closed the test fails until the entry is removed.
+
+The earshot parts read the `services/earshot/src` submodule and are skipped when it is not checked out. The lint job in [.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml) checks the submodule out and runs all five.
