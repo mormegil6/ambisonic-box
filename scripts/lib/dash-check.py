@@ -4,6 +4,7 @@
   dash-check.py segments <file.mpd>
       One line per Representation, tab separated:
         REP  period_id  rep_id  mimeType  codecs  init_path  seg1 seg2 ...
+      A missing period_id or rep_id is written as -.
       Paths are relative to the manifest's folder. Handles SegmentTemplate on
       the AdaptationSet or the Representation, $RepresentationID$, $Number$
       (with %0Nd), $Time$, $Bandwidth$, a SegmentTimeline or a fixed
@@ -137,7 +138,10 @@ def segments(path):
             segs = [fill(media, rid, bw, start + i) for i in range(count)]
         ip = posixpath.join(rb, fill(init, rid, bw)) if init else ''
         sp = [posixpath.join(rb, s) for s in segs]
-        print('\t'.join(['REP', period.get('id', ''), rid or '', mime, codecs, ip, ' '.join(sp)]))
+        # '-' for a missing Period or Representation id: the shell reads these
+        # lines with IFS=tab, and tab is whitespace to read, so an empty field
+        # would vanish and shift every later one (GPAC writes a Period without @id)
+        print('\t'.join(['REP', period.get('id') or '-', rid or '-', mime, codecs, ip, ' '.join(sp)]))
 
 
 def maxseg(path):
