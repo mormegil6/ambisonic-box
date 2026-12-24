@@ -2125,12 +2125,16 @@ def _show_end(mark=False, why=""):
     ends the old show before it begins, so a takeover cannot slip into the
     old show however the two race. Without mark this waits for the end
     (up to about 25 s), so callers run it off their callback's thread.
-    Under earshot's default PACKAGER=ffmpeg the script does nothing."""
+    Under earshot's default PACKAGER=ffmpeg the script does nothing, so it
+    is not run at all: a mark is asked from the publish callback, inside
+    nginx's 3 s budget, and the two docker calls cost that budget for nothing."""
+    if PACKAGER != "gpac":
+        return
     c = container_named(docker_ps(), "earshot")
     if not c:
         return
     ok, out = run(f"docker exec -u nginx {c} /usr/local/bin/dash-end.sh"
-                  f"{' --mark' if mark else ''} 2>&1", t=4 if mark else 45)
+                  f"{' --mark' if mark else ''} 2>&1", t=2 if mark else 45)
     msg = " / ".join(l.strip() for l in out.splitlines()
                      if l.strip().startswith("[packager]"))
     print(f"show end {'requested' if mark else 'asked'} ({why})"
@@ -2149,13 +2153,17 @@ def _show_end_async(why):
 # grace (GUEST_GRACE_S) is the same thing for guests. When the window runs
 # out, the show ends (_show_end) and the slot goes back to the loop's usual
 # rule. 0 turns the window off: the loop then follows at once, as before.
+# Who writes the live manifest, read from the same variable earshot reads
+# (docker-compose.yml passes it to both).
+PACKAGER = os.environ.get("PACKAGER", "ffmpeg").strip() or "ffmpeg"
+
 # The default is 300 s under earshot's GPAC packager (PACKAGER=gpac, which
 # compose passes here too), where a show survives its sender's reconnect as
 # one manifest, and 0 under ffmpeg's, where every encoder run starts the
 # manifest afresh anyway. In memory only: a telemetry restart forgets an open
 # window.
 OWNER_RECONNECT_S = int(os.environ.get("OWNER_RECONNECT_S")
-                        or ("300" if os.environ.get("PACKAGER") == "gpac" else "0"))
+                        or ("300" if PACKAGER == "gpac" else "0"))
 _owner_wait = {"name": None, "until": None, "timer": None}   # under _owner_lock
 # Whether the guest grace now running followed a lost connection (True) or a
 # stop on purpose (False); read only while the guest slot is in grace.
@@ -3314,8 +3322,11 @@ def owner_notify(name_arg, addr=None, projection=_KEEP, field=None):
     print(f"owner publishing: {_owner_label(name_arg)}; guests locked out", flush=True)
     # A new owner session is a new show, except the same owner back inside
     # its reconnect window, which continues the show it lost. Requested here,
-    # synchronously, because this callback is what admits the publish: the
-    # owner's run cannot reach earshot before the request is there.
+    # synchronously, because this callback is what admits the publish: while
+    # it answers within nginx's 3 s budget, the owner's run cannot reach
+    # earshot before the request is there. A host too slow for the docker
+    # calls (the mark's exec is cut at 2 s) gets the fail-open answer first,
+    # and the owner's run then joins the old show as one more Period.
     with _owner_lock:
         back = _owner_waiting_locked() \
             and _owner_wait["name"] == (_split_pub_name(name_arg)[0] or name_arg)
