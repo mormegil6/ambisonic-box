@@ -117,9 +117,17 @@ for m in $MPDS; do
   else
     row schema "$m" FAIL "$(grep -v 'fails to validate' "$OUT/log/xmllint-$m.txt" | sed "s#$IN/##" > "$OUT/log/xmllint-$m.short"; first_lines "$OUT/log/xmllint-$m.short")"
   fi
-  r=$(python3 -I "$LIB" maxseg "$IN/$m")
-  row maxSegmentDuration "$m" "${r%%$TAB*}" "${r#*$TAB}"
-  python3 -I "$LIB" lang "$IN/$m" | while IFS="$TAB" read -r v msg; do row lang "$m" "$v" "$msg"; done
+  # A helper that dies writes no verdict of its own, so its failure is one.
+  if r=$(python3 -I "$LIB" maxseg "$IN/$m" 2>"$OUT/log/maxseg-$m.err") && [ -n "$r" ]; then
+    row maxSegmentDuration "$m" "${r%%$TAB*}" "${r#*$TAB}"
+  else
+    row maxSegmentDuration "$m" FAIL "dash-check.py maxseg failed: $(first_lines "$OUT/log/maxseg-$m.err")"
+  fi
+  if r=$(python3 -I "$LIB" lang "$IN/$m" 2>"$OUT/log/lang-$m.err") && [ -n "$r" ]; then
+    printf '%s\n' "$r" | while IFS="$TAB" read -r v msg; do row lang "$m" "$v" "$msg"; done
+  else
+    row lang "$m" FAIL "dash-check.py lang failed: $(first_lines "$OUT/log/lang-$m.err")"
+  fi
 done
 
 if [ -n "$DASHIF_IMAGE" ] && docker image inspect "$DASHIF_IMAGE" >/dev/null 2>&1; then
@@ -167,8 +175,11 @@ while IFS="$TAB" read -r m period rid _mime codecs init segs; do
   label="$m Representation $rid: $init + $(echo $pick | wc -w | tr -d ' ') media segments"
 
   if [ -n "$(echo $pick)" ]; then
-    r=$(cd "$IN" && python3 -I "$LIB" brands "$label" $pick)
-    row brands "$label" "${r%%$TAB*}" "${r#*$TAB}"
+    if r=$(cd "$IN" && python3 -I "$LIB" brands "$label" $pick 2>"$OUT/log/$tag.brands.err") && [ -n "$r" ]; then
+      row brands "$label" "${r%%$TAB*}" "${r#*$TAB}"
+    else
+      row brands "$label" FAIL "dash-check.py brands failed: $(first_lines "$OUT/log/$tag.brands.err")"
+    fi
   fi
 
   if command -v MP4Box >/dev/null; then

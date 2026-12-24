@@ -73,8 +73,8 @@ for var in RTMP_OWNER_KEY LOOP_SOURCE_KEY; do
     eval "val=\${$var}"
     case "$val" in
         *[\'\\\$\;{}\ ]*|*[![:print:]]*)
-            echo "[rtmp-ingest] REFUSING TO START: $var contains a quote, backslash, \$, ;, { }, a space" >&2
-            echo "[rtmp-ingest] or a control character, which would break the nginx configuration it is" >&2
+            echo "[rtmp-ingest] REFUSING TO START: $var contains a quote, backslash, \$, ;, { }, a space," >&2
+            echo "[rtmp-ingest] a control character or a non-ASCII letter, which would break the nginx configuration it is" >&2
             echo "[rtmp-ingest] written into. Use letters, digits and . _ ~ - (./scripts/setup.sh generates one)." >&2
             exit 1 ;;
     esac

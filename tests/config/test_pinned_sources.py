@@ -77,6 +77,12 @@ def read(rel):
         return f.read()
 
 
+# Pins found in a Dockerfile with no entry in PROGRAMS. A new pinned program
+# must be added there (name and pattern), or it would pass every check below
+# without being named in any document.
+UNKNOWN = set()
+
+
 def pins():
     """-> {prefix: (version or commit, published?)} over the Dockerfiles present."""
     out = {}
@@ -84,8 +90,10 @@ def pins():
         path = os.path.join(REPO, rel)
         if not os.path.exists(path):
             continue
-        for name, value in re.findall(r"^ARG ([A-Z_]+?)_(?:VERSION|COMMIT)=(\S+)", read(rel), re.M):
-            if name in PROGRAMS:
+        for name, value in re.findall(r"^ARG ([A-Z0-9_]+?)_(?:VERSION|COMMIT)=(\S+)", read(rel), re.M):
+            if name not in PROGRAMS:
+                UNKNOWN.add(f"{name} in {rel}")
+            else:
                 prev = out.get(name)
                 if prev and prev[0] != value:
                     raise AssertionError(f"{name} is pinned to {prev[0]} and to {value} in different Dockerfiles")
@@ -134,6 +142,10 @@ def build():
             self.fail(str(e))
         add("pins agree", "all Dockerfiles", disagree)
         return
+    def every_pin_known(self):
+        self.assertFalse(UNKNOWN, "pinned in a Dockerfile but not listed in PROGRAMS: " + ", ".join(sorted(UNKNOWN)))
+    add("every pin", "listed in PROGRAMS", every_pin_known)
+
     for prefix, (pinned, published) in sorted(found.items()):
         label, pattern = PROGRAMS[prefix]
 
@@ -147,7 +159,7 @@ def build():
             def versions(self, pattern=pattern, label=label, pinned=pinned):
                 for rel, text in (("README.md licence table", licence_table()),
                                   ("services/earshot/README.md", read("services/earshot/README.md"))):
-                    for v in re.findall(pattern + r"[ -](\d+\.\d+(?:\.\d+)?)\b", text, re.I):
+                    for v in re.findall(pattern + r"(?:[ -]|[ -]v| version )(\d+\.\d+(?:\.\d+)?)\b", text, re.I):
                         self.assertEqual(v, pinned, f"{rel} gives {label} {v}, the pin is {pinned}")
             add("stated version", label, versions)
 
