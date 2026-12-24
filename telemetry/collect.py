@@ -2152,10 +2152,18 @@ def _show_end(mark=False, why=""):
     c = container_named(docker_ps(), "earshot")
     if not c:
         return
-    ok, out = run(f"docker exec -u nginx {c} /usr/local/bin/dash-end.sh"
-                  f"{' --mark' if mark else ''} 2>&1", t=2 if mark else 45)
-    msg = " / ".join(l.strip() for l in out.splitlines()
-                     if l.strip().startswith("[packager]"))
+    # Without mark, dash-end.sh prints a line for every outcome. An exec that
+    # comes back clean and silent did not run: seen once in 18 ends (2026-12-24,
+    # back after 0.1 s, the show left open, so the demo loop became its next
+    # Period and one of two pages stood still for 18 s). It is asked once more.
+    for again in (False, True):
+        ok, out = run(f"docker exec -u nginx {c} /usr/local/bin/dash-end.sh"
+                      f"{' --mark' if mark else ''} 2>&1", t=2 if mark else 45)
+        msg = " / ".join(l.strip() for l in out.splitlines()
+                         if l.strip().startswith("[packager]"))
+        if mark or not ok or msg or again:
+            break
+        print(f"show end asked ({why}): no answer from earshot, asking again", flush=True)
     print(f"show end {'requested' if mark else 'asked'} ({why})"
           + ("" if ok else ", dash-end.sh failed") + (f": {msg}" if msg else ""), flush=True)
 
