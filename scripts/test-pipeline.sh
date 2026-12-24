@@ -151,9 +151,13 @@ cleanup() {
         sleep 1
     done
     if [ -n "$marker" ] && [ -f "$marker" ]; then
-        # remove only what this run produced
+        # Remove only what this run produced, and only under PACKAGER=ffmpeg.
+        # Under gpac (run0003-... names) this push is a Period of a show that
+        # the next publisher continues: the manifest goes on listing it, and
+        # with its files gone a page that joined then waited 30 s for them and
+        # the show could not be ended. The packager removes its own files.
         find "$OUTPUT_DIR" -maxdepth 1 \( -name '*chunk-stream*' -o -name '*init-stream*' \) \
-            -newer "$marker" -delete 2>/dev/null || true
+            ! -name 'run[0-9]*' -newer "$marker" -delete 2>/dev/null || true
         rm -f "$TEST_MPD" "$marker"
     fi
     if [ "$restart_loop_source" = 1 ]; then
