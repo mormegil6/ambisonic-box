@@ -236,7 +236,8 @@ services:
     # loads its config. If earshot is recreated (new container IP) and this
     # service is not restarted, the relay fails with "Connection refused"
     # while DNS looks fine. `restart: true` under depends_on, below, restarts
-    # it when a Compose command recreates or restarts earshot.
+    # it when Compose restarts earshot or updates it in an operation that also
+    # covers this service; see there for the cases it misses.
     build:
       context: ./services/rtmp-ingest
     environment:
@@ -290,13 +291,15 @@ services:
     depends_on:
       earshot:
         condition: service_started   # push relay retries until earshot is up
-        # Compose restarts rtmp-ingest after a Compose operation updates or
-        # restarts earshot (`docker compose up -d earshot` recreating it,
-        # `docker compose restart earshot`), so the relay resolves the new
-        # address. Per the Compose Specification (depends_on, long syntax) it
-        # does NOT cover earshot being restarted by the container runtime
-        # after it dies (restart: unless-stopped); restart rtmp-ingest by
-        # hand if the relay fails after that. Needs Compose v2.17.0 or later.
+        # Compose restarts rtmp-ingest with earshot on `docker compose
+        # restart earshot` and on a `docker compose up -d` that recreates
+        # earshot, so the relay resolves the new address. It does NOT on
+        # `docker compose up -d earshot` or `up -d --force-recreate earshot`:
+        # naming earshot alone recreates it and leaves rtmp-ingest pushing to
+        # the old address (measured 2026-12-24, Compose 5.8.1). Nor does it
+        # cover earshot being restarted by the container runtime after it dies
+        # (restart: unless-stopped). After either, `docker compose restart
+        # rtmp-ingest`. Needs Compose v2.17.0 or later.
         restart: true
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
