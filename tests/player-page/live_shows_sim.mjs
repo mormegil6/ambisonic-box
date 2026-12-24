@@ -1410,6 +1410,67 @@ const scenarios = {
     const bad = sim.seen(a, tb + 3).filter((x) => x.badge !== 'LIVE \u00b7 owner' || x.panel !== '-');
     expect(P, !bad.length && !a.held, `no reconnect state from the late answer: held ${a.held}, ` + fmt(bad[0]));
   },
+
+  // D6: the server under an open page is older than v1.7.3 and names no show in /api/live. The page shows the end,
+  // does not reload into the stream that just ended while that still counts as ready, and reloads once the next one is.
+  // Sequence: measured 2026-12-24, the v1.7.3 page against a v1.7.2 stack: the demo loop was on its way before the
+  // page's picture ended, and the page stayed on the end panel for good.
+  async serverNamesNoShow(sim, P) {
+    const none = { show: undefined, show_by: undefined, show_ended: undefined, source_running: true, live: true };
+    sim.set({ ...none, ready: true }); const a = sim.open('a'); await sim.run(15);
+    a.rate = 0; a.fireEnded(); await sim.run(12);
+    expect(P, !a.reloads && a.view().panel !== '-', `the end panel, no reload yet: ${a.reloads} reloads, ` + fmt({ t: sim.t(), ...a.view() }));
+    sim.set({ ...none, ready: false }); await sim.run(30);
+    expect(P, !a.reloads, `no reload while the next stream is not ready: ${a.reloads}`);
+    sim.set({ ...none, ready: true }); await sim.run(12);
+    expect(P, a.reloads === 1, `one reload into the next stream: ${a.reloads}`);
+  },
+
+  // D6b: the same server, and the next stream was ready before the page's picture ended (it plays about 30 s behind).
+  // Sequence: composed from the code.
+  async serverNamesNoShowReadyFirst(sim, P) {
+    const none = { show: undefined, show_by: undefined, show_ended: undefined, source_running: true, live: true };
+    sim.set({ ...none, ready: true }); const a = sim.open('a'); await sim.run(15);
+    a.rate = 0; a.fireEnded(); const te = sim.t(); await sim.run(60);
+    const r = a.log.find((l) => /RELOAD/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
+    expect(P, a.reloads === 1 && tr - te >= 45 && tr - te <= 56, `one reload 45 to 56 s after the end: ${a.reloads}, ended at ${te}, reloaded at ${tr}`);
+  },
+
+  // D6c: the same server, in the order measured most often: ready went away and came back while the page's picture
+  // still played the old stream's last 30 s. The page reloads into the next stream as soon as its picture ends.
+  // Sequence: measured 2026-12-25 against v1.7.2 (the page then waited the full 45 s).
+  async serverNamesNoShowGapFirst(sim, P) {
+    const none = { show: undefined, show_by: undefined, show_ended: undefined, source_running: true, live: true };
+    sim.set({ ...none, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ ...none, ready: false }); await sim.run(12);   // longer than the 10 s between polls; measured: about 40 s
+    sim.set({ ...none, ready: true }); await sim.run(12);
+    expect(P, !a.reloads, `no reload while the old picture still plays: ${a.reloads}`);
+    a.rate = 0; a.fireEnded(); const te = sim.t(); await sim.run(20);
+    const r = a.log.find((l) => /RELOAD/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
+    expect(P, a.reloads === 1 && tr - te <= 12, `one reload within 12 s of the end: ${a.reloads}, ended at ${te}, reloaded at ${tr}`);
+  },
+
+  // D6d: the same server, and the element stops just short of the end without an ended event. The page reloads into
+  // the next stream once its picture has stood still for 15 s.
+  // Sequence: measured 2026-12-25 against v1.7.2, where the page stood on its last frame for good.
+  async serverNamesNoShowNoEndedEvent(sim, P) {
+    const none = { show: undefined, show_by: undefined, show_ended: undefined, source_running: true, live: true };
+    sim.set({ ...none, ready: true }); const a = sim.open('a'); await sim.run(15);
+    sim.set({ ...none, ready: false }); await sim.run(12);   // longer than the 10 s between polls; measured: about 40 s
+    sim.set({ ...none, ready: true }); await sim.run(6);
+    a.rate = 0; const te = sim.t(); await sim.run(45);
+    const r = a.log.find((l) => /RELOAD/.test(l)), tr = r ? +r.split(' ')[0] : NaN;
+    expect(P, a.reloads === 1 && tr - te >= 15 && tr - te <= 40, `one reload 15 to 40 s after the picture stopped: ${a.reloads}, stopped at ${te}, reloaded at ${tr}`);
+  },
+
+  // D6e: the same server with one stream that goes on: nothing reloads, whatever the picture does for a moment.
+  // Sequence: composed from the code.
+  async serverNamesNoShowSteady(sim, P) {
+    const none = { show: undefined, show_by: undefined, show_ended: undefined, source_running: true, live: true };
+    sim.set({ ...none, ready: true }); const a = sim.open('a'); await sim.run(15);
+    a.rate = 0; await sim.run(40); a.rate = 1; await sim.run(20);
+    expect(P, !a.reloads && a.view().panel === '-', `no reload and no panel: ${a.reloads}, ` + fmt({ t: sim.t(), ...a.view() }));
+  },
 };
 
 const only = process.argv.slice(2).filter((a) => !a.startsWith('--'));

@@ -217,7 +217,7 @@ var SHOW_END_MS = 10000;
 // the show the element plays (its availabilityStartTime, as p.show gives it),
 // its projection and who sent it; showEndedAt: when it ended, null while it
 // plays
-var playedShow = null, playedProj = null, playedWho = '', showEndedAt = null, joining = false;
+var playedShow = null, playedProj = null, playedWho = '', showEndedAt = null, joining = false, unnamedGapAt = 0;
 
 // The same show? p.show is the manifest's availabilityStartTime, which GPAC
 // writes again for every run of a show and now and then a millisecond off
@@ -890,6 +890,9 @@ function followShow(p) {
             return true;
         }
     }
+    // a server older than v1.7.3 names no show: its stream is known to have
+    // changed by ready going away (see the end of this function)
+    if (p.show === undefined && !p.ready) unnamedGapAt = Date.now();
     lateAdoption(movedNow);
     if (p.reconnect_s != null) {
         if (!reconnecting || backReleased) holdStall(true);
@@ -944,6 +947,15 @@ function followShow(p) {
             onShowEnded(p);
             return true;
         }
+        // The same on a server that names no show: there the end is known by
+        // ready having gone away in the last two minutes (measured 2026-12-25
+        // against v1.7.2: the element stopped 0.07 s short of the end, no
+        // ended event, and the page stood on its last frame for good).
+        if (p.show === undefined && Date.now() - lastMoveAt > 15000
+                && Date.now() - unnamedGapAt < 120000) {
+            onShowEnded(p);
+            return true;
+        }
         // A picture that stands still on the show on air has not ended: it is
         // stuck (a decode error the player's own recovery did not get past,
         // measured under PACKAGER=ffmpeg after dash.js moved to the loop's
@@ -979,6 +991,17 @@ function followShow(p) {
     // "Starting the stream" over a show it could play, for SHOW_END_MS (review
     // of 2026-12-22, round 3, a lost guest back before the page reached its end)
     if (nextReady && senderBack(p)) { joinNextShow(p); return true; }
+    // A server older than v1.7.3 (rolled back under an open page) names no show
+    // at all, so nextReady never comes and the end panel stayed for good
+    // (measured 2026-12-24 against v1.7.2). There the next stream is known by
+    // ready having gone away with the old one (in the two minutes before now,
+    // since the page plays 30 s behind) and being back, or by ready 45 s after
+    // the end, when the old one no longer counts, and the page reloads into it.
+    if (p.show === undefined && p.ready
+            && (Date.now() - unnamedGapAt < 120000 || Date.now() - showEndedAt > 45000)) {
+        location.reload();
+        return true;
+    }
     if (Date.now() - showEndedAt < SHOW_END_MS) return true;
     if (nextReady) {
         joinNextShow(p);
