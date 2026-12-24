@@ -298,8 +298,11 @@ services:
         # naming earshot alone recreates it and leaves rtmp-ingest pushing to
         # the old address (measured 2026-12-24, Compose 5.8.1). Nor does it
         # cover earshot being restarted by the container runtime after it dies
-        # (restart: unless-stopped). After either, `docker compose restart
-        # rtmp-ingest`. Needs Compose v2.17.0 or later.
+        # (restart: unless-stopped). The stream stops only if the new earshot
+        # got a different address: Docker usually hands the old one back (it
+        # did on all five plain recreates scripts/test-upgrade.sh made), so
+        # this fails now and then rather than every time. When it does,
+        # `docker compose restart rtmp-ingest`. Needs Compose v2.17.0 or later.
         restart: true
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
