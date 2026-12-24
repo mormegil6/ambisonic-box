@@ -1,0 +1,48 @@
+run	stage	sender	route	packager	b_frames	image	mode	path
+src-bf0	sender	ffmpeg (make-sources.sh)	RTMP FLV as sent	-	0	-	file	out-src/src-bf0.flv
+src-bf2	sender	ffmpeg (make-sources.sh)	RTMP FLV as sent	-	2	-	file	out-src/src-bf2.flv
+fb-bf0	sender	ffmpeg (make-sources.sh)	SRT MPEG-TS as sent	-	0	-	file	srt/fb-bf0.ts
+fb-bf2	sender	ffmpeg (make-sources.sh)	SRT MPEG-TS as sent	-	2	-	file	srt/fb-bf2.ts
+v171-bf2	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	ffmpeg	2	earshot v1.7.1 (ghcr)	dash	out-v171-bf2
+ff-bf0	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	ffmpeg	0	earshot v1.7.3 build	dash	out-ff-bf0
+ff-bf2	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	ffmpeg	2	earshot v1.7.3 build	dash	out-ff-bf2
+gpac-emptymoov-bf0	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	gpac	0	earshot v1.7.3 build before the movflags fix (empty_moov)	dash	out-gpac-bf0
+gpac-emptymoov-bf2	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	gpac	2	earshot v1.7.3 build before the movflags fix (empty_moov)	dash	out-gpac-bf2
+gpac-bf0	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	gpac	0	earshot v1.7.3 build (delay_moov)	dash	out-fix-bf0
+gpac-bf2	output	ffmpeg	earshot's RTMP input, pushed directly (a standalone earshot, push-earshot-rtmp.sh)	gpac	2	earshot v1.7.3 build (delay_moov)	dash	out-fix-bf2
+ingest-ff-bf0	output	ffmpeg	rtmp-ingest as the owner, then earshot (a full local stack, push-ingest-rtmp.sh)	ffmpeg	0	v1.7.3 build	dash	ingest/ff-bf0
+ingest-ff-bf2	output	ffmpeg	rtmp-ingest as the owner, then earshot (a full local stack, push-ingest-rtmp.sh)	ffmpeg	2	v1.7.3 build	dash	ingest/ff-bf2
+ingest-gpac-bf0	output	ffmpeg	rtmp-ingest as the owner, then earshot (a full local stack, push-ingest-rtmp.sh)	gpac	0	v1.7.3 build	dash	ingest/gpac-bf0
+ingest-gpac-bf2	output	ffmpeg	rtmp-ingest as the owner, then earshot (a full local stack, push-ingest-rtmp.sh)	gpac	2	v1.7.3 build	dash	ingest/gpac-bf2
+srt-ff-bf0	output	ffmpeg	srt-gateway guest, direct to earshot	ffmpeg	0	earshot v1.7.3 build	dash	srt/out-ff-bf0
+srt-ff-bf2	output	ffmpeg	srt-gateway guest, direct to earshot	ffmpeg	2	earshot v1.7.3 build	dash	srt/out-ff-bf2
+srt-gpac-bf0	output	ffmpeg	srt-gateway guest, direct to earshot	gpac	0	earshot v1.7.3 build	dash	srt/out-bf0
+srt-gpac-bf2	output	ffmpeg	srt-gateway guest, direct to earshot	gpac	2	earshot v1.7.3 build	dash	srt/out-bf2
+enc-emptymoov-bf0	encode	ffmpeg	earshot's encode line offline, movflags as shipped before the fix	-	0	earshot v1.7.3 build	mp4	out-off/bf0-frag_keyframeempty_moovd.mp4
+enc-emptymoov-bf2	encode	ffmpeg	earshot's encode line offline, movflags as shipped before the fix	-	2	earshot v1.7.3 build	mp4	out-off/bf2-frag_keyframeempty_moovd.mp4
+enc-delaymoov-bf0	encode	ffmpeg	earshot's encode line offline, delay_moov	-	0	earshot v1.7.3 build	mp4	out-off/bf0-frag_keyframedelay_moovd.mp4
+enc-delaymoov-bf2	encode	ffmpeg	earshot's encode line offline, delay_moov	-	2	earshot v1.7.3 build	mp4	out-off/bf2-frag_keyframedelay_moovd.mp4
+enc-plain-bf0	encode	ffmpeg	earshot's encode line offline, not fragmented	-	0	earshot v1.7.3 build	mp4	out-off/bf0-faststart.mp4
+enc-plain-bf2	encode	ffmpeg	earshot's encode line offline, not fragmented	-	2	earshot v1.7.3 build	mp4	out-off/bf2-faststart.mp4
+obs-source	sender	-	the file OBS's Media Source plays	-	0	-	file	obs/flashbeep.mov
+obs-1	output	OBS 33.0.3 macOS, x264, 30 fps	srt-gateway guest, direct to earshot	gpac	0	earshot v1.7.3 build	dash	obs/out-x264
+obs-2	sender	OBS 33.0.3 macOS, x264, 30 fps	OBS's SRT output, captured	-	-	-	file	obs/obs-raw-x264.ts
+obs-2-replayed	output	run obs-2's capture	srt-gateway guest, direct to earshot (1x4)	gpac	-	earshot v1.7.3 build	dash	obs/out-replay
+obs-3	sender	OBS 33.0.3 macOS, x264, 30 fps	OBS's SRT output, captured	-	-	-	file	obs/obs-raw-x264-b.ts
+obs-4	sender	OBS 33.0.3 macOS, VideoToolbox H.264, 30 fps	OBS's SRT output, captured	-	-	-	file	obs/obs-raw-vt.ts
+obs-60-1	sender	OBS 33.0.3 macOS, x264, 60 fps	OBS's SRT output, captured	-	-	-	file	obs/obs-raw-60-1.ts
+obs-60-2	sender	OBS 33.0.3 macOS, x264, 60 fps	OBS's SRT output, captured	-	-	-	file	obs/obs-raw-60-2.ts
+obs-linux-unfixed	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with trace logging, unchanged	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-1.ts
+obs-linux-trial-1	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with trace logging and the first version of the fix	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-fix1.ts
+obs-linux-trial-2	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with trace logging and the first version of the fix	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-fix2.ts
+obs-linux-trial-3	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with trace logging and the first version of the fix	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-fix3.ts
+obs-linux-fix-1	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, no trace logging	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-clean1.ts
+obs-linux-fix-2	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, no trace logging	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-clean2.ts
+obs-linux-fix-3	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, no trace logging	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-clean3.ts
+obs-linux-loop-unfixed	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 unchanged, a 10 s clip with 5.3 ms more sound than picture, looping	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-loopbase1.ts
+obs-linux-loop-fix-1	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, the same 10 s clip looping	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-loop1.ts
+obs-linux-loop-fix-2	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, the clip re-cut to exactly 10.000 s, looping	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-loop2.ts
+obs-linux-toggle-unfixed	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 unchanged, the Media Source hidden and shown twice	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-togglebase1.ts
+obs-linux-toggle-fix	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), 33.0.3 with the fix, the Media Source hidden and shown twice	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-toggle1.ts
+obs-linux-master-fix-1	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), master 8057a2e with the fix (the public av-sync-preload-fix branch)	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-master1.ts
+obs-linux-master-fix-2	sender	OBS built from source on Linux (Ubuntu 26.04 container, Xvfb, software rendering), master 8057a2e with the fix (the public av-sync-preload-fix branch)	OBS's SRT output, captured	-	-	-	file	obs/obs-linux-master2.ts

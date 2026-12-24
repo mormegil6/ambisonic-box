@@ -10,13 +10,13 @@ This page holds each stage of the chain against two lip-sync recommendations, wi
 
 ## Measurements
 
-Measured on 2026-12-23 on a local stack built as v1.7.3, except the screen rows. The test clips are H.264, once without B-frames and once with two, with a flash and a beep every few seconds that read 0.0 ms in the file. The segments are read the way the Opus-in-ISOBMFF specification says: decoder output without any trimming, then each track placed by its own edit list. Both packagers' segments were read this way.
+Measured on 2026-12-23 and 24 on a local stack built as v1.7.3, except the screen rows; the scripts, every pair and how to repeat it are in [studies/av-sync](../studies/av-sync/). The test clips are H.264, once without B-frames and once with two, with a flash and a beep every few seconds that read 0.0 ms in the file. The segments are read the way the Opus-in-ISOBMFF specification says: decoder output without any trimming, then each track placed by its own edit list. Both packagers' segments were read this way.
 
 | Stage | What was measured | Result | R37 per stage (-5 to +15) |
 |---|---|---|---|
 | Sender: ffmpeg, a file pushed as RTMP (FLV) | the FLV it sends | +0.4 | within |
 | Sender: ffmpeg, a file pushed as SRT (MPEG-TS) | the TS it sends | 0.0 | within |
-| Sender: OBS 33.0.3, a Media Source playing the test file, x264 or VideoToolbox H.264, 30 or 60 fps | OBS's SRT output, captured on the same machine | -24.7 to -47.0, different on each launch | outside: sound early |
+| Sender: OBS 33.0.3, a Media Source playing the test file, x264 or VideoToolbox H.264, 30 or 60 fps | OBS's SRT output, captured on the same machine, and in one run the segments it produced | -24.7 to -47.0, different on each launch | outside: sound early |
 | SRT gateway, earshot and the ffmpeg packager (guest, direct to earshot) | segments | 0.0 with and without B-frames | within |
 | SRT gateway, earshot and the GPAC packager | segments | 0.0 with and without B-frames | within |
 | The same, fed OBS's captured stream (one 4.0 track) | segments against OBS's own -26.7 | -26.7: nothing added | within |
@@ -38,12 +38,11 @@ At the screen, against BT.1359 (from [studies/av-offset](../studies/av-offset/RE
 
 ## Where the chain is outside
 
-- **OBS puts the sound 25 to 47 ms early.** This is OBS's own offset: the stack passes it through unchanged, it is the same with either encoder, and it does not shrink at 60 fps (-40.0 and -44.5). Tracing an OBS 33.0.3 build shows where it comes from. When a Media Source starts playing, OBS resets the source's sound to start "now" and empties its buffer, but sound that is already 64 ms further on arrives next. OBS treats any jump under 70 ms as jitter and appends the sound to the buffer instead of placing it by its time, so the sound starts early by the gap. When the first frame is drawn, the picture's timing moves too, and the sound again absorbs the change. Both amounts depend on thread timing at start, which is why each launch differs ([OBS issue 7874](https://github.com/obsproject/obs-studio/issues/7874) reports the same symptom). For the same reason the per-source Sync Offset cannot correct it. A change that places the sound by its time after either reset gives 0.0 ms on every pair in three runs. A camera and an audio interface go through other parts of OBS and have not been measured. Reading the code, the camera's picture is timed when OBS draws it and the sound when it is captured, so the sound should come early by the camera's own delay.
+- **OBS puts the sound 25 to 47 ms early.** This is OBS's own offset: the stack passes it through unchanged, it is the same with either encoder, and it does not shrink at 60 fps (-40.0 and -44.5). Tracing an OBS 33.0.3 build shows where it comes from. When a Media Source starts playing, OBS resets the source's sound to start "now" and empties its buffer, but sound that is already 64 ms further on arrives next. OBS treats any jump under 70 ms as jitter and appends the sound to the buffer instead of placing it by its time, so the sound starts early by the gap. When the first frame is drawn, the picture's timing moves too, and the sound again absorbs the change. Both amounts depend on thread timing at start, which is why each launch differs ([OBS issue 7874](https://github.com/obsproject/obs-studio/issues/7874) reports the same symptom). For the same reason the per-source Sync Offset cannot correct it. A change that places the sound by its time after either reset ([av-sync-preload-fix](https://github.com/mormegil6/obs-studio/tree/av-sync-preload-fix)) gives 0.0 ms on every pair in every run, after the Media Source is hidden and shown again too. A camera and an audio interface go through other parts of OBS and have not been measured. Reading the code, the camera's picture is timed when OBS draws it and the sound when it is captured, so the sound should come early by the camera's own delay.
 - **The 360° view on the iPhone and Chrome on the Mac put the sound up to 52 ms early,** past the 45 ms at which viewers start to notice. The player cannot correct this from the page yet, because both browsers report frame times wrongly ([Chromium 597427358](https://issues.chromium.org/issues/597427358), [WebKit 336220](https://bugs.webkit.org/show_bug.cgi?id=336220)).
 - **The two add up.** An OBS sender at -25 to -47 watched in the 360° view on an iPhone comes to about -71 to -99, past detectability and, at the far end, past acceptability.
 
 ## Not measured
 
 - OBS over RTMP, and OBS with a camera and an audio interface.
-- rtmp-ingest on its own. It is inside both RTMP rows, which shift the sound by at most 1.4 ms in all.
 - The player and screen fed by the live stack rather than by test clips.
