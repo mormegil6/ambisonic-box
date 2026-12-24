@@ -74,7 +74,7 @@ while [ $# -gt 0 ]; do
         --pull) PULL=1 ;;
         --no-rollback) ROLLBACK=0 ;;
         --keep) KEEP=1 ;;
-        -h|--help) sed -n 2,57p "$0"; exit 0 ;;
+        -h|--help) sed -n '2,/^set -euo pipefail/p' "$0" | sed '$d'; exit 0 ;;
         *) echo "unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
     shift
@@ -124,6 +124,7 @@ if [ -z "$FROM" ]; then
     [ -n "$FROM" ] || pre "cannot read PIN_TAG from scripts/setup.sh; pass --from"
 fi
 git rev-parse --verify -q "refs/tags/$FROM" >/dev/null || pre "--from $FROM is not a tag here"
+git worktree prune
 [ ! -e "$WT" ] || pre "$WT exists (a kept or interrupted run). Remove it: git worktree remove --force scratch/upgrade-test/wt, then docker compose -p $PROJECT down -v"
 busy=$(docker ps --format '{{.Names}} {{.Ports}}' | grep -E ':(1935|8080|8081|8090|8890|8891)->' | awk '{print $1}' | tr '\n' ' ' || true)
 [ -z "$busy" ] || pre "another stack holds the stack's ports: $busy- stop it first"
@@ -204,6 +205,7 @@ if [ "$TO_TAG" != "$TO" ] && ! have_images "$TO_TAG"; then
     if ! (cd "$BUILD" && env -i HOME="$HOME" PATH="$PATH" PWD="$BUILD" \
             RTMP_OWNER_KEY=build LOOP_SOURCE_KEY=build SRT_OWNER_PASSPHRASE=buildbuildbuild \
             ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} ${DOCKER_CONTEXT:+DOCKER_CONTEXT="$DOCKER_CONTEXT"} \
+            ${DOCKER_CONFIG:+DOCKER_CONFIG="$DOCKER_CONFIG"} \
             docker compose -f docker-compose.yml -f "$ovl" build $SERVICES_IMG) >>"$RUNLOG" 2>&1; then
         git worktree remove --force "$BUILD" >/dev/null 2>&1 || true
         pre "building the $TO images failed; see $RUNLOG"
@@ -326,14 +328,33 @@ PY
 }
 
 # wait_resume <stage> <since epoch> <deadline s>: a programme chunk written
-# after <since>. Prints the seconds from <since> to that chunk; returns 1 on
-# timeout.
+# after <since> AND after the running earshot container started. The second
+# condition matters: the old earshot can still write a segment after <since>,
+# while Compose stops it, and that segment says nothing about the new one.
+# Prints the seconds from <since> to the chunk; returns 1 on timeout.
+earshot_started() {   # epoch seconds, or 0 when there is no earshot container
+    local id at
+    id=$(dc ps -q earshot 2>/dev/null || true)
+    at=$( [ -n "$id" ] && docker inspect -f '{{.State.StartedAt}}' "$id" 2>/dev/null || true)
+    python3 - "$at" <<'PY2'
+import sys, datetime
+s = sys.argv[1].strip()
+try:
+    # Docker prints nanoseconds; Python reads at most microseconds
+    head, _, frac = s.rstrip("Z").partition(".")
+    t = datetime.datetime.strptime(head, "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc)
+    print("%.3f" % (t.timestamp() + float("0." + (frac or "0"))))
+except Exception:
+    print("0")
+PY2
+}
 wait_resume() {
-    local t0 m
+    local t0 m e
     t0=$(date +%s)
     while :; do
         m=$(newest_chunk_mtime)
-        if python3 -c "import sys; sys.exit(0 if float('$m') > float('$2') else 1)"; then
+        e=$(earshot_started)
+        if python3 -c "import sys; sys.exit(0 if float('$m') > max(float('$2'), float('$e')) else 1)"; then
             python3 -c "print('%.1f' % (float('$m') - float('$2')))"
             return 0
         fi
