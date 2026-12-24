@@ -3,10 +3,11 @@
 # the owner, the way OBS Music Edition does, and copy the DASH output of that run to <out dir>.
 #
 # Runs from the repository root of a stack that is up (docker compose). The owner key is read from .env and
-# never printed. Nothing else may be publishing as the owner. The sender is earshot's ffmpeg encoding the
+# handed to the container in its environment, so it is not on any command line, and ffmpeg's messages are
+# printed with the key masked. Nothing else may be publishing as the owner. The sender is earshot's ffmpeg encoding the
 # same lavfi flash and beep as make-sources.sh: H.264 at 30 fps, -g 60, and the 1 kHz beep on four AAC
 # channels (4.0). Pass -bf 0 for a stream without B-frames; libx264 veryfast otherwise writes two.
-set -eu
+set -eu -o pipefail
 out=$1; shift
 cd "$(git rev-parse --show-toplevel)"
 key=$(sed -n 's/^RTMP_OWNER_KEY=//p' .env | tail -1)
@@ -14,12 +15,13 @@ key=$(sed -n 's/^RTMP_OWNER_KEY=//p' .env | tail -1)
 img=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q earshot)")
 net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(docker compose ps -q rtmp-ingest)" | cut -d' ' -f1)
 before=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
-docker run --rm --network "$net" --entrypoint ffmpeg "$img" -hide_banner -loglevel error -re \
+AVSYNC_KEY=$key docker run --rm -e AVSYNC_KEY --network "$net" --entrypoint sh "$img" -c \
+  'exec ffmpeg "$@" "rtmp://rtmp-ingest:1935/owner/avsync?token=$AVSYNC_KEY"' sh -hide_banner -loglevel error -re \
   -f lavfi -i "color=black:size=640x320:rate=30,drawbox=enable='between(mod(t,2),1,1.1)':color=white:t=fill" \
   -f lavfi -i "aevalsrc='if(between(mod(t,2),1,1.1),0.5*sin(2*PI*1000*t),0)':s=48000" \
   -filter_complex "[1:a]asplit=4[a][b][c][d];[a][b][c][d]join=inputs=4:channel_layout=4.0[o]" \
   -map 0:v -map "[o]" -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 2M -g 60 -keyint_min 60 "$@" \
-  -c:a aac -b:a 256k -ar 48000 -t 25 -f flv "rtmp://rtmp-ingest:1935/owner/avsync?token=$key"
+  -c:a aac -b:a 256k -ar 48000 -t 25 -f flv 2>&1 | sed -E 's/(token=)[^ &"]*/\1***/g' >&2
 sleep 8
 after=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
 mkdir -p "$out"
