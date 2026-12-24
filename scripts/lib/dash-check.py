@@ -34,6 +34,7 @@ Verdicts: PASS, FAIL, KNOWN (a departure this project already knows about,
 with the upstream report that tracks it), WARN, SKIP, INFO.
 """
 import json
+import math
 import posixpath
 import re
 import sys
@@ -124,11 +125,23 @@ def segments(path):
         segs = []
         if tl is not None:
             n, t = start, 0
-            for s in tl.findall(NS + 'S'):
+            ts = int(tpl.get('timescale', '1'))
+            entries = tl.findall(NS + 'S')
+            for i, s in enumerate(entries):
                 if s.get('t') is not None:
                     t = int(s.get('t'))
                 d = int(s.get('d'))
-                for _ in range(int(s.get('r', '0')) + 1):
+                count = int(s.get('r', '0')) + 1
+                if count <= 0:
+                    # a negative @r repeats until the next S@t or the end of
+                    # the Period (ISO/IEC 23009-1 5.3.9.6); in an open Period
+                    # the manifest alone does not say how many segments exist,
+                    # so one is listed
+                    nxt = entries[i + 1].get('t') if i + 1 < len(entries) else None
+                    end = int(nxt) if nxt is not None else (
+                        pdur * ts + int(tpl.get('presentationTimeOffset', '0')) if pdur else None)
+                    count = max(1, math.ceil((end - t) / d - 1e-6)) if end is not None else 1
+                for _ in range(count):
                     segs.append(fill(media, rid, bw, n, t))
                     n += 1
                     t += d

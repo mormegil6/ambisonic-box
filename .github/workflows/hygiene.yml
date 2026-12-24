@@ -110,6 +110,9 @@ jobs:
       - name: telemetry asks earshot to end a show only under PACKAGER=gpac, inside the publish callback's budget
         run: python3 tests/telemetry/test_show_end_packager.py
 
+      - name: the live timeline's depth counts an S element with a negative @r to where it ends
+        run: python3 tests/telemetry/test_timeline_span.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

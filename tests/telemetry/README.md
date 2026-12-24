@@ -17,6 +17,7 @@ python3 tests/telemetry/test_viewers_waiting.py
 python3 tests/telemetry/test_start_in_flight.py
 python3 tests/telemetry/test_show_sender.py
 python3 tests/telemetry/test_show_end_packager.py
+python3 tests/telemetry/test_timeline_span.py
 ```
 
 | File | What it checks |
@@ -35,5 +36,6 @@ python3 tests/telemetry/test_show_end_packager.py
 | `test_start_in_flight.py` | `/api/live` reports the demo loop as starting from a start until the loop is on air or stopped; a guest or an owner taking over ends it at once, so a takeover never shows "starting · demo". It is also true from the moment a guest's grace or an owner's reconnect window runs out, or an owner stops (under PACKAGER=ffmpeg also when its connection is lost), until the loop's return is decided, so `/api/live` never says for one poll that nothing is coming. The loop's return is counted, and a lost owner's reconnect window opened, under the lock that clears the owner's latch. |
 | `test_show_sender.py` | `/api/live`'s `show_by` names who sent the show it reports: whoever held the slot when that show began. During a takeover the new sender is on air while the show is still the old sender's, and `show_by` keeps naming the old sender. |
 | `test_show_end_packager.py` | Telemetry asks earshot to end a show (`dash-end.sh`) only under PACKAGER=gpac. Under the default ffmpeg packager the script does nothing, and the takeover mark is asked inside the publish callback, which nginx gives 3 s, so telemetry makes no docker call for it. Under gpac the mark's `docker exec` is cut at 2 s. |
+| `test_timeline_span.py` | The depth of the live timeline, which a player pinned to a live delay waits for, over one Period and several. A last `S` element with a negative `@r` counts to the next `S@t`, the end of the Period, or now in an open one, where it used to count as nothing. |
 
 What reaches the container logs is tested in [tests/privacy](../privacy/README.md). CI runs all of these on every push to main and on every release tag ([.github/workflows/hygiene.yml](../../.github/workflows/hygiene.yml)).

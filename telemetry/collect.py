@@ -701,9 +701,18 @@ def _timeline_span(root):
     runs included, which is the timeline a player pinned to a live delay reads.
     Taken on one Period only, every new run made a show that had been on air
     for an hour look 2 s deep. Within a Period the track that starts last and
-    the one that ends first count, since the player needs audio and video."""
+    the one that ends first count, since the player needs audio and video.
+
+    An S element with a negative @r repeats until the next S@t or, for the last
+    one, until the end of the Period or the next update (ISO/IEC 23009-1
+    5.3.9.6), which in an open live Period is now."""
     periods = [p for p in root if p.tag.endswith("Period")] or [root]
     first = end = prev_end = None
+    try:
+        ast = datetime.fromisoformat((root.get("availabilityStartTime") or "").replace("Z", "+00:00")).timestamp()
+        now = time.time() - ast
+    except ValueError:
+        now = None
     for p in periods:
         start = _iso_s(p.get("start")) if p is not root else None
         if start is None:
@@ -720,16 +729,26 @@ def _timeline_span(root):
             for tl in st:
                 if not tl.tag.endswith("SegmentTimeline"):
                     continue
-                for seg in tl:
-                    if not seg.tag.endswith("S"):
-                        continue
+                segs = [seg for seg in tl if seg.tag.endswith("S")]
+                for i, seg in enumerate(segs):
                     if seg.get("t") is not None:
                         t = float(seg.get("t"))
                     if t is None:
                         t = 0.0
                     if lo is None:
                         lo = t
-                    t += float(seg.get("d") or 0) * (int(seg.get("r") or 0) + 1)
+                    d, r = float(seg.get("d") or 0), int(seg.get("r") or 0)
+                    if r < 0:
+                        nxt = segs[i + 1].get("t") if i + 1 < len(segs) else None
+                        until = prev_end if prev_end is not None else now
+                        if nxt is not None:
+                            t = float(nxt)
+                        elif until is not None:
+                            t = max(t, (until - start + pto) * ts)
+                        else:
+                            t += d
+                    else:
+                        t += d * (r + 1)
                     hi = t
             if lo is None:
                 continue
