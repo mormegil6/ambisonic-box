@@ -10,5 +10,6 @@ Automated checks that pass or fail. Each folder has a README saying what it chec
 | [privacy](privacy/README.md) | that the container logs hold only shortened addresses and stream names | `python3 tests/privacy/test_log_masking.py` |
 | [docs](docs/README.md) | that every player URL option, compose variable and file in `scripts/` is documented | `python3 tests/docs/test_documented.py` |
 | [loudness](loudness/README.md) | the player's loudness rule, telemetry's target and meter reading, and earshot's live loudness meter | `python3 tests/loudness/test_loudness.py` |
+| [srt-loss](srt-loss/README.md) | that the 16 channels of an SRT session stay on one sample when the network loses part of it | `python3 tests/srt-loss/test_join_alignment.py` |
 | [projection](projection/README.md) | the picture shape a sender declares, through the SRT gateway and telemetry | `python3 tests/projection/test_projection.py` |
 | [telemetry](telemetry/README.md) | the dashboard, the alerts and what the guest logs keep | one command per file, listed in its README |

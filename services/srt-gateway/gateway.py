@@ -531,7 +531,14 @@ def child_command(name, ip, tracks, vcodec="h264", projection=None):
     if tracks == 1:
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
     else:
-        fc = (f"[0:a:0][0:a:1][0:a:2][0:a:3]"
+        # Each track is first filled to its own timestamps (silence for a hole
+        # of more than 16 ms, a frame being 21.3 ms): join counts samples, so a
+        # frame the network lost from one track would move its four channels
+        # against the other twelve for the rest of the session. The listener
+        # does the same on the direct route (earshot's direct-dash-gate.sh).
+        fill = "aresample=async=1:min_hard_comp=0.016:first_pts=0"
+        fc = ("".join(f"[0:a:{t}]{fill}[t{t}];" for t in range(4))
+              + "[t0][t1][t2][t3]"
               f"join=inputs=4:channel_layout=hexadecagonal:map={JOIN_MAP}[a]")
         cmd += ["-filter_complex", fc, "-map", "0:v:0", "-map", "[a]"]
     # 96 kbit/s per channel, so a 4-channel 1st-order push gets 384k rather

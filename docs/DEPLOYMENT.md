@@ -136,3 +136,18 @@ sudo sysctl --system
 The file keeps the value across reboots. Any value of at least 12288000 removes the trim; 64 MiB leaves headroom. libsrt sets the buffer size when a gateway opens its socket, so restart the gateways afterwards: `docker compose restart srt-gateway`, plus `srt-gateway-owner` if you run the owner route. Each gateway checks the value at start and logs a warning with these two lines when it is too low; it starts either way, because low bitrates work on a stock host. To see whether a running gateway has dropped datagrams, read the `RcvbufErrors` column of the `Udp:` lines in `docker compose exec srt-gateway cat /proc/net/snmp`; the counter is the container's own.
 
 libsrt's own receive buffer, inside the gateway, is a separate limit. Its default of 8192 packets holds at most about 37 Mbit/s at the 2 s latency and 1128-byte packets the documented sender links use, so the gateway sizes it by libsrt's formula ([configuration guidelines](https://github.com/Haivision/srt/blob/master/docs/API/configuration-guidelines.md)) for `SRT_RCVBUF_MBPS` in `.env`, 60 Mbit/s unless set. Raise it if you send faster than that; the gateway's start-up line reports the buffer it chose.
+
+SRT sends lost packets again, as long as they can still arrive within its latency, 2 s in the documented links. Measured on 2026-12-24 with a 13 Mbit/s 3rd-order session of 60 s through a relay that drops and delays packets:
+
+| Network between sender and gateway | What reached the DASH output |
+|---|---|
+| 1, 5, 10 or 20 % of packets lost at random, 100 ms round trip | everything |
+| 5 % lost, 300 ms round trip | everything |
+| 5 % lost in bursts of about 50 packets, 100 ms round trip | everything, or one frame missing |
+| no packets at all for 1 or 1.8 s | everything |
+| no packets at all for 3 s | the picture stands still and the sound is silent for about 1 s |
+| no packets at all for 8 s | the gateway ends the session after 5 s; the sender has to reconnect |
+| an uplink of 16 Mbit/s | everything |
+| an uplink of 12 Mbit/s, less than the stream | broken picture and sound, and the session ends |
+
+So leave the uplink some room above the stream's bitrate, and raise `latency` in the sender's link for a network with longer outages. Up to v1.7.2 data lost for good could also move four of a 3rd-order session's 16 channels against the other twelve until the sender reconnected.
