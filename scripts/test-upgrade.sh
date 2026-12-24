@@ -445,6 +445,10 @@ env_set VOD_ENABLED 0
 [ -f "$REPO/content/demo.mp4" ] && cp "$REPO/content/demo.mp4" "$WT/content/demo.mp4"
 mkdir -p "$WT/output"
 grep -q '^COMPOSE_FILE=' "$WT/.env" || pre "setup.sh in $FROM did not write a pull-mode .env"
+if [ "$PULL" -eq 1 ] && ! have_images "$FROM_TAG"; then
+    log "[install] docker compose pull ($FROM_TAG)"
+    dc pull >>"$RUNLOG" 2>&1 || pre "docker compose pull of the $FROM_TAG images failed; see $RUNLOG"
+fi
 
 if dc up -d --pull never 2>&1 | mask >>"$RUNLOG"; then
     result PASS install up "fresh $FROM install started"
