@@ -6,6 +6,8 @@ Thanks for looking. This is a research project from a university department rath
 
 **GitHub is the canonical repository.** You may find a copy at `git.pg.edu.pl`; that is a mirror, it is pushed to automatically, and issues or merge requests opened there will not be seen. Everything happens here.
 
+Report a bug or suggest a change as an issue. To propose code or documentation, fork the repository and open a pull request against `main`; for anything large, open an issue first.
+
 For security problems, do not open an issue. See [SECURITY.md](SECURITY.md).
 
 ## Getting it running
@@ -37,6 +39,8 @@ GUEST_ENABLED=1 ./scripts/test-guest-endpoint.sh      # ~14 min, ten full cycles
 
 `test-pipeline.sh` is the one to run for almost any change. The guest suite is long and drives a live stack, so CI runs it nightly rather than per push; run it yourself if you touch the arbiter, the gateway, or anything in the guest path.
 
+A change that adds a feature or fixes a bug comes with an automated test: for a bug, one that fails on the old code. [tests/README.md](../tests/README.md) lists what is covered and how each test runs. If a change can only be checked by ear, by eye or on a device, say in the pull request how you checked it.
+
 These scripts run on the maintainer's macOS machine as well as in CI, and macOS ships **bash 3.2**. Avoid `mapfile`/`readarray`, associative arrays and `${var,,}`: they are bash 4+, and `bash -n` will not catch them because a missing builtin fails at runtime.
 
 ## Working directories: `output/` and `scratch/`
@@ -49,7 +53,7 @@ Two gitignored directories at the repo root, with opposite guarantees.
 
 ## What CI will check
 
-Five workflows, described in [docs/CI.md](../docs/CI.md). The ones most likely to surprise a first contribution:
+Four workflows check a change (`hygiene`, `build`, `integration` and `security`), all described in [docs/CI.md](../docs/CI.md). The checks most likely to surprise a first contribution:
 
 - **shell, python and yaml must parse**, and `shellcheck` must be clean at error level.
 - **Retired identifiers must not come back.** A rename in 2026 left stragglers behind three manual sweeps, so a gate now refuses them. It matches uses rather than mentions, so writing about an old name in a comment is fine.
