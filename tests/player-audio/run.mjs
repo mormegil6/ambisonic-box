@@ -9,6 +9,7 @@
 //   node tests/player-audio/run.mjs --wav DIR         also write what was heard
 //   node tests/player-audio/run.mjs NAME --log        print everything the feed logged, with context time
 //   node tests/player-audio/run.mjs --strict          an expected failure that passes fails the run
+//   PA_COUNTERS=1 node tests/player-audio/run.mjs     also how many segments each scenario placed by their containers
 //
 // Exit status: 0 every scenario passed, 1 one or more failed, 2 a setup fault.
 import fs from 'node:fs';
@@ -143,7 +144,7 @@ async function fixture(spec, lib) {
         manifest: manifestPlacement(files, segNames, segs, lead, total),
         container: containerPlacement(files, segNames, pto, lead, total),
     };
-    const fx = { dir, name, spec, files, segs, ref, place, lead, dops, mpd };
+    const fx = { dir, name, spec, files, segs, ref, place, lead, dops, mpd, pto };
     // segment n with every packet damaged so that libopus refuses it after
     // the backend has counted it: see refusedCopy
     fx.refused = (n) => refusedCopy(files.get('chunk-stream1-' + String(n).padStart(5, '0') + '.m4s'));
@@ -496,6 +497,9 @@ function loadDecoderLib() {
 
 // dash.js as the feed sees it on Chromium: it loads the audio set itself, in
 // order, one segment at a time, and announces each with fragmentLoadingCompleted.
+// Each request carries the segment's presentation time (startTime) and its
+// media time (mediaStartTime: startTime plus the presentationTimeOffset), as
+// dash.js 4.7.4's FragmentRequest does.
 // Its requests count in attempts with the feed's own (a download of a damaged
 // segment again is the feed's), and are logged with them.
 function dashAudioLoader(clock, el, fx, plan, mp, attempts, log) {
@@ -518,7 +522,8 @@ function dashAudioLoader(clock, el, fx, plan, mp, attempts, log) {
             if (g !== gen) { load(); return; }
             const body = p.bytes || fx.files.get(name);
             mp.emit('fragmentLoadingCompleted', {
-                request: { mediaType: 'audio', type: 'MediaSegment', startTime: s.t, duration: s.d, representationId: '1', url: 'http://fixture/' + name },
+                request: { mediaType: 'audio', type: 'MediaSegment', startTime: s.t, duration: s.d, representationId: '1', url: 'http://fixture/' + name,
+                           mediaStartTime: s.t + fx.pto },
                 response: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
             });
             next++;
@@ -552,7 +557,9 @@ function dashAudioLoader(clock, el, fx, plan, mp, attempts, log) {
 // the new run has not written over its name. Each request carries
 // availabilityStartTime as dash.js 4.7.4 sets it on a FragmentRequest (a
 // Date: the run's availabilityStartTime plus the segment's end, for an
-// availabilityTimeOffset of 0, _calcAvailabilityTimeFromPresentationTime).
+// availabilityTimeOffset of 0, _calcAvailabilityTimeFromPresentationTime),
+// and its media time (mediaStartTime: the same as startTime here, as the
+// runs carry no presentationTimeOffset and one Period that starts at 0).
 // A new run brings that run's init; its segments start at zero, so nothing
 // more is loaded until the picture seeks there. initFor(k, bytes): the init
 // run k delivers (another one stands for a restart whose init differs), or
@@ -592,7 +599,7 @@ function liveDashAudioLoader(clock, el, live, plan, mp, attempts, log, initFor, 
             if (body) {
                 mp.emit('fragmentLoadingCompleted', {
                     request: { mediaType: 'audio', type: 'MediaSegment', startTime: s.t, duration: s.d, representationId: '1',
-                               url: 'http://fixture/' + name, availabilityStartTime: ast },
+                               url: 'http://fixture/' + name, availabilityStartTime: ast, mediaStartTime: s.t },
                     response: body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength),
                 });
                 upTo = s.t + s.d;
@@ -611,8 +618,9 @@ function liveDashAudioLoader(clock, el, live, plan, mp, attempts, log, initFor, 
 // as dash.js loads each Period's init when it starts its stream. A request
 // carries the segment's presentation time (startTime: the Period's start
 // plus the segment's time in its run, as dash.js 4.7.4's
-// FragmentRequest.startTime is) and the Period it belongs to
-// (mediaInfo.streamInfo: id and start).
+// FragmentRequest.startTime is), its media time (mediaStartTime: the
+// segment's time in its run, the runs carrying no presentationTimeOffset)
+// and the Period it belongs to (mediaInfo.streamInfo: id and start).
 function periodDashAudioLoader(clock, el, live, plan, mp, attempts, log) {
     const AHEAD_S = 20;
     let upTo = null, busy = false, gen = 0, initRun = -1;
@@ -645,7 +653,7 @@ function periodDashAudioLoader(clock, el, live, plan, mp, attempts, log) {
             if (g !== gen) { load(); return; }
             if (body) {
                 emit('MediaSegment', { startTime: s.t, duration: s.d, url: 'http://fixture/' + s.name, availabilityStartTime: ast,
-                                       mediaInfo: { streamInfo } }, body);
+                                       mediaStartTime: s.t - streamInfo.start, mediaInfo: { streamInfo } }, body);
                 upTo = s.t + s.d;
             }
             load();
@@ -730,7 +738,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
     const live = !L ? null : L.periods
         ? makePeriodServer(clock, fxs.map((f, i) => ({ fromMs: runStarts[i],
             untilMs: i + 1 < fxs.length ? runStarts[i + 1] - gapOf(i) * 1000 : (L.endAtS != null ? L.endAtS * 1000 : null),
-            files: i > 0 ? periodFiles(f.files, i) : f.files, mpd: f.mpd })), { ended: L.endedAtS != null ? L.endedAtS * 1000 : null })
+            files: i > 0 ? periodFiles(f.files, i) : f.files, mpd: f.mpd })), { ended: L.endedAtS != null ? L.endedAtS * 1000 : null, openEnd: !!L.openEnd })
         : makeLiveServer(clock, fxs.map((f, i) => ({ fromMs: runStarts[i], files: f.files, mpd: f.mpd })),
             { windowSegs: L.windowSegs || 100, stale: L.stale || {}, ast: L.ast || (() => null), fixedAst: !!L.fixedAst, noPub: !!L.noPub });
     globalThis.fetch = makeFetch(clock, live || fx.files, (p, n, u) => plan(p, n, u) || { ms: sc.fetchMs || 40 }, fetchLog, attempts);
@@ -1106,6 +1114,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         const endMs = sc.runS * 1000;
         await clock.runUntil(endMs);
         const counters = feed.stats().counters;
+        if (process.env.PA_COUNTERS) process.stderr.write('  counters ' + sc.name + ' container ' + counters.placedByContainer + ' far ' + counters.containerFar + '\n');
         const out = ctx.render(sc.runS, CHS);
         let verdict;
         if (sc.degradeWithinS != null) {

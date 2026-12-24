@@ -79,7 +79,9 @@
 // makePeriodServer in sim.mjs: restartAtS starts the next Period, the
 // picture plays on into it, and gapS, one number or one per run, ends each
 // run that long before the next, which the picture waits out at the end of
-// the Period) }. check({ counters, fetchLog, mpdLog })
+// the Period), and with periods also openEnd (in the open Period the last S
+// element of every timeline has r="-1"), endAtS (when the last run stops) and endedAtS (when
+// the manifest turns static) }. check({ counters, fetchLog, mpdLog })
 // returns problems beyond the sound, also given decodeLog (every decode
 // asked for, with doneAtMs once it has landed, run.mjs), epochLog (each
 // change of the feed's epoch, { at, epoch }), dashMpdLog (each
@@ -111,9 +113,24 @@ const span = (fx, n) => { const s = fx.segs[n - 1]; return [s.t, s.t + s.d]; };
 const only = (map) => () => (p, attempt, url) => { const n = segOf(p); return n != null && map[n] ? map[n](attempt, url) : null; };
 // the requests for audio segment n, in order (fetchLog: run.mjs and sim.mjs)
 const fetchesOf = (fetchLog, n) => fetchLog.filter(f => segOf(f.path) === n);
+// Every segment asked for was there: an open-ended timeline must not make the
+// feed ask for one the origin has not written yet. The exception is the
+// segment a run was writing when it stopped (stopsAt, context seconds): the
+// manifest in hand goes on promising it until the next read says otherwise,
+// one minimumUpdatePeriod and a pump later at most.
+const openEndCheck = (...stopsAt) => ({ fetchLog }) => fetchLog
+    .filter((f) => f.status === 404 && !stopsAt.some((s) => f.atMs >= s * 1000 && f.atMs < s * 1000 + 3000))
+    .map((f) => 'asked for ' + f.path + ' at ' + (f.atMs / 1000).toFixed(2) + ' s, which the origin did not have');
 // what a download of a damaged segment again must have looked like: how many
 // requests for segment n in all, and which of them went past a shared cache
 // (a query of its own, see SegmentAudioFeed.js _refetch)
+// The feed placed segments where their containers put them
+// (counters.placedByContainer), and never found one further from the
+// manifest than half a segment (counters.containerFar).
+const placedByContainer = ({ counters }) => [
+    ...(counters && counters.placedByContainer > 0 ? [] : ['no segment was placed by its container']),
+    ...(counters && counters.containerFar ? [counters.containerFar + ' segment(s) lay more than half a segment from the manifest'] : []),
+];
 const refetchCheck = (n, count, bustAt) => ({ fetchLog }) => {
     const f = fetchesOf(fetchLog, n);
     const p = [];
@@ -514,22 +531,41 @@ export const SCENARIOS = [
         plan: () => { const r = lcg(7); const cache = new Map(); return (p) => { if (!cache.has(p)) cache.set(p, { ms: 50 + r() * 2450 }); return cache.get(p); }; },
     },
     {
-        // judged by the manifest's placement, which the feed follows: the
-        // container places this path 312 samples earlier (see
-        // duration-container-time), and this keeps every other fault visible
+        // The @duration grid starts segment k at exactly (k - 1) x 2 s, while
+        // the container (tfdt and the edit list) starts it 312 samples
+        // (6.5 ms) earlier. ISO/IEC 23009-1 7.2.1 lets an @duration manifest
+        // be that far off; the feed places each segment where its container
+        // does (_containerPlace). Placed by the grid, the sound came 6.5 ms
+        // late; a scenario of its own, duration-container-time, carried that
+        // as an expected failure until the feed placed by the container.
         name: 'duration-addressing',
         what: 'the same stream addressed by @duration instead of a SegmentTimeline',
         runS: 20,
         addressing: 'duration',
-        placement: 'manifest',
+        check: placedByContainer,
     },
     {
         name: 'duration-loop-wrap',
         what: 'a looping @duration clip',
         runS: 23,
         addressing: 'duration',
-        placement: 'manifest',
         loop: true, duration: 16,
+    },
+    {
+        name: 'chromium-duration-addressing',
+        what: 'the @duration clip on the Chromium route, dash.js giving each segment its media time',
+        runS: 20,
+        native: true,
+        addressing: 'duration',
+        check: placedByContainer,
+    },
+    {
+        name: 'chromium-duration-seek',
+        what: 'the @duration clip on the Chromium route, seeking from 5 s to 15 s and from 19 s back to 3 s',
+        runS: 18,
+        native: true,
+        addressing: 'duration',
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
     },
     {
         name: 'chromium-baseline',
@@ -1163,19 +1199,6 @@ export const SCENARIOS = [
         check: ({ fetchLog }) => [...refetchCheck(3, 2, [])({ fetchLog }), ...refetchCheck(4, 2, [])({ fetchLog })],
         xfail: { wp: 3, why: 'a successor decoded cold at once behind a predecessor whose bytes failed is not decoded warm again before a start that plays its front' },
         bound: { kinds: { silent: { n: 1, ms: 60 }, quiet: { n: 1, ms: 10 }, wrong: { n: 1, ms: 10 } } },
-    },
-    {
-        // The feed places each segment by the manifest (tail-anchoring); the
-        // @duration grid starts segment k at exactly (k - 1) x 2 s, while the
-        // container (tfdt and the edit list) starts it 312 samples (6.5 ms)
-        // earlier. The test's reference used to share the feed's rule and
-        // could not see this.
-        name: 'duration-container-time',
-        what: 'the @duration clip judged by where its own container puts each sample',
-        runS: 20,
-        addressing: 'duration',
-        xfail: { wp: 6, why: 'the feed places audio by the manifest grid, 6.5 ms later than the container does' },
-        bound: { kinds: { silent: { n: 13, ms: 10 }, shifted: { n: 87, ms: 490 } } },
     },
     // The three contention scenarios catch a start rule cut far too short:
     // with MIN_START_AHEAD_S at 0.3 s each of them runs dry at the end of
@@ -2051,5 +2074,30 @@ export const SCENARIOS = [
         runS: 44,
         native: true,
         live: { onAirS: 40, delayS: 10, restartAtS: 15, gapS: 4, periods: true },
+    },
+    // The last S element of a live timeline with a negative @r, which
+    // DASH-IF IOP 4.3 4.4.3.4 asks for: it runs to the Period's end or, in an
+    // open Period, to the next update. The feed read it as no segments at
+    // all, so nothing sounded, until hoast360's fix (rf77).
+    {
+        name: 'open-timeline',
+        what: 'a live stream whose timeline ends in an S element with r="-1"',
+        runS: 40,
+        live: { onAirS: 40, delayS: 10, periods: true, openEnd: true },
+        check: openEndCheck(),
+    },
+    {
+        name: 'open-timeline-next-run',
+        what: 'the same with a second Period starting at 15 s, which closes the first one',
+        runS: 40,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, periods: true, openEnd: true },
+        check: openEndCheck(15),
+    },
+    {
+        name: 'open-timeline-gap',
+        what: 'the same with 4 s between the first run\'s end and the second\'s start',
+        runS: 44,
+        live: { onAirS: 40, delayS: 10, restartAtS: 15, gapS: 4, periods: true, openEnd: true },
+        check: openEndCheck(11),
     },
 ];

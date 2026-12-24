@@ -275,14 +275,14 @@ function whoOf(show) {
 // It is the manifest's show, not yet the picture's: dash.js reads the next
 // manifest 7.0 to 10.9 s before the picture gets there (onSeeking). In a
 // dynamic manifest availabilityStartTime is required, so dash.js's value is
-// the show. In a static one it may be missing, and dash.js 4.7.4 then puts the
-// manifest's load time in its place (DashManifestModel.getMpd), so a static
-// manifest's value counts only once /api/live has reported that show. dash.js
-// never takes a static manifest that follows a dynamic one (ManifestUpdater
-// triggers DYNAMIC_TO_STATIC and stops before manifestModel.setValue), so the
-// manifest info stays the dynamic one's when a show ends, and a static one is
-// met only by a source attached while its manifest was already static. null
-// when dash.js names no show the page can take.
+// the show. A static one may leave it out, and then dash.js puts the
+// manifest's load time in its place (DashManifestModel.getMpd), which names no
+// show, though it can fall within 2 s of the next one's start. dash.js takes
+// such a manifest when it attaches to a show that has ended, and, from
+// hoast360 rf77 on, at the end of a show it is playing. null then, and
+// whenever dash.js names no show the page can take: the page keeps the show it
+// has. A static manifest that does give the time counts once /api/live has
+// reported that show.
 function elementShow() {
     try {
         var mp = window.hoast360.videoPlayer.dash.mediaPlayer;
@@ -291,6 +291,8 @@ function elementShow() {
         var af = mi && mi.availableFrom;
         var t = af ? new Date(af).getTime() : NaN;
         if (!isFinite(t) || t <= 0) return null;
+        var loaded = mi.loadedTime ? new Date(mi.loadedTime).getTime() : NaN;
+        if (mi.isDynamic !== true && t === loaded) return null;
         var iso = new Date(t).toISOString();
         return mi.isDynamic === true || entryOf(iso) ? iso : null;
     } catch (e) {

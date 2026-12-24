@@ -129,7 +129,7 @@ class Page {
       switchSource: (url) => { page.switches.push(sim.t()); page.dashShow = sim.api.show; page.dvrStart = null; page.note('switchSource');
         w.lastAt = sim.now; w.tried = false; page.attach(); return true; },
       videoPlayer: { dash: { mediaPlayer: { getActiveStream: () => page.dashShow
-        ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow), isDynamic: page.dashStatic !== true } }) } : null,
+        ? { getStreamInfo: () => ({ start: page.periodStart || 0, manifestInfo: { availableFrom: new D(page.dashShow), loadedTime: new D(page.dashLoaded || T0), isDynamic: page.dashStatic !== true } }) } : null,
         getDashMetrics: () => ({ getCurrentDVRInfo: () => page.dvr() }),
         getTargetLiveDelay: () => 30 } } },
     };
@@ -206,6 +206,9 @@ class Page {
   // plus a segment in flight); the picture plays on in the old show's buffer meanwhile, and crosses by a jump of its
   // clock back to the new timeline's start
   dashReads(show) { this.dashShow = show; }
+  // the show's last manifest, static and without availabilityStartTime: the player's dash.js takes it from hoast360 rf77
+  // on, and puts its load time where the show's start was (DashManifestModel.getMpd)
+  dashReadsStatic(at) { this.dashStatic = true; this.dashShow = this.dashLoaded = at; }
   // the crossing: dash.js finds the stalled picture outside the new show's DVR window and seeks it to the window's end
   // less the live delay, or to its start if that is later (PlaybackController.updateCurrentTime in dash.js 4.7.4)
   cross() { const w = this.dvr().range; this.video.currentTime = Math.max(w.end - 30, w.start); }
@@ -345,6 +348,24 @@ const scenarios = {
       }
       a.dead = true; sim.pages = [];
     }
+  },
+
+  // An owner stops; the player's dash.js reads the static manifest about when the loop's next show starts, so the load
+  // time it gives for the show's start is within 2 s of a show /api/live reports. The page is still on the owner's last
+  // 30 s and must not take itself for the loop's viewer.
+  // Sequence: composed: the static manifest read by the player is measured (sweep-page-bp, 2026-12-24), its load time
+  // so near the next show's start is not.
+  async staticEndNearNextShow(sim, P) {
+    const O = iso(-100), L = iso(26);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true });
+    const a = sim.open('a'); await sim.run(20);
+    sim.set({ show: O, show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    a.dashReadsStatic(iso(25)); await sim.run(2);
+    sim.set(LOOP(L, { ready: false })); const t = sim.t(); await sim.run(26);
+    const wrong = sim.seen(a, t).filter((s) => s.who !== 'owner');
+    expect(P, !wrong.length, 'the owner\'s last seconds stay the owner\'s: ' + fmt(wrong[0]));
+    a.rate = 0; a.fireEnded(); await sim.run(2);
+    expect(P, a.view().panel === 'gateEnded' && /^The stream has ended/.test(a.view().words), 'the owner\'s end: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
   // The window runs out while the slate is up: the end panel at the next poll, not 15 s later (fault 6).

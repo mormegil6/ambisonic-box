@@ -521,12 +521,14 @@ export function makeFetch(clock, files, plan, log, attempts = new Map()) {
         const n = (attempts.get(path) || 0) + 1;
         attempts.set(path, n);
         const p = plan(path, n, u.href) || { ms: 30 };
-        if (log) log.push({ atMs: clock.now, path, query: u.search, attempt: n, plan: p });
+        const entry = { atMs: clock.now, path, query: u.search, attempt: n, plan: p, status: /** @type {number|null} */ (null) };
+        if (log) log.push(entry);
         return new Promise((resolve) => {
             if (p.hang) return;
             clock.setTimeout(() => {
                 const body = p.bytes || files.get(path);
                 const status = p.status || (body ? 200 : 404);
+                entry.status = status;   // null in the log until answered
                 const ok = status >= 200 && status < 300;
                 const headers = p.headers || {};
                 resolve({
@@ -688,8 +690,12 @@ export function makeLiveServer(clock, runs, { windowSegs = 100, keepSegs = 5, st
 // than any scenario). ended: the clock ms after which the manifest is
 // static with mediaPresentationDuration, as GPAC's dmode=dynlast writes it
 // at the end of a show. runs: [{ fromMs, untilMs, files, mpd }], fixtures
-// built with SegmentTimeline addressing, as for makeLiveServer.
-export function makePeriodServer(clock, runs, { ended = null } = {}) {
+// built with SegmentTimeline addressing, as for makeLiveServer. openEnd: in
+// the open Period the last S element of every timeline has r="-1", as
+// DASH-IF IOP 4.3 4.4.3.4 asks of a live manifest: the segments of equal
+// duration at the end of the list are one element, which runs to the next
+// update.
+export function makePeriodServer(clock, runs, { ended = null, openEnd = false } = {}) {
     const re = /(<Representation\s+id="([^"]+)"[\s\S]*?<SegmentTemplate\s)([^>]*?)(>\s*<SegmentTimeline>)([\s\S]*?)(<\/SegmentTimeline>)/g;
     const t0 = runs[0].fromMs;
     const parsed = runs.map((run, k) => {
@@ -727,16 +733,21 @@ export function makePeriodServer(clock, runs, { ended = null } = {}) {
     const mpdLog = [];
     let reads = 0;
     function periodXml(run, now) {
+        const done = now >= run.endMs || isEnded(now);
         let span = 0;
         const body = run.body.replace(re, (all, h, id, attrs, open, tl, close) => {
             const rep = run.reps.get(id);
             const w = written(run, rep, now);
             if (w.length) span = Math.max(span, (rep.segs[w[w.length - 1]].t + rep.segs[w[w.length - 1]].d) / rep.ts);
             const lines = w.map((i, j) => '<S ' + (j === 0 ? 't="' + rep.segs[i].t + '" ' : '') + 'd="' + rep.segs[i].d + '" />');
+            if (openEnd && !done && w.length) {
+                let j = w.length - 1;
+                while (j > 0 && rep.segs[w[j - 1]].d === rep.segs[w[j]].d) j--;
+                lines.splice(j, lines.length, '<S ' + (j === 0 ? 't="' + rep.segs[w[j]].t + '" ' : '') + 'd="' + rep.segs[w[j]].d + '" r="-1" />');
+            }
             return h + attrs.replace(/initialization="/, 'initialization="p' + run.k + '-').replace(/media="/, 'media="p' + run.k + '-')
                 + open + lines.join('') + close;
         });
-        const done = now >= run.endMs || isEnded(now);
         return '<Period id="p' + run.k + '" start="PT' + run.startS.toFixed(3) + 'S"'
             + (done ? ' duration="PT' + span.toFixed(3) + 'S"' : '') + '>' + body + '</Period>';
     }
