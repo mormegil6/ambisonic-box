@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Every program built from pinned source is named where a reader looks for it.
 
-The images build five programs from source pinned in a Dockerfile rather than
+The images build six programs from source pinned in a Dockerfile rather than
 installing them as distribution packages: FFmpeg, nginx and nginx-rtmp-module
-(earshot, and rtmp-ingest for the last two), GPAC (earshot) and Shaka Packager
-(the tools-only shaka image). Each pin is stated again in prose: the licence
+(earshot, and rtmp-ingest for the last two), GPAC (earshot), libsrt (srt-gateway)
+and Shaka Packager (the tools-only shaka image). Each pin is stated again in prose: the licence
 table in README.md, the security policy (.github/SECURITY.md), the comment in
 .github/workflows/security.yml that tells a maintainer which versions Trivy
 cannot see, and services/earshot/README.md, which describes the fork's build.
-Those copies are where the pins drift: GPAC entered the earshot image without
+Those copies are where the pins drift: GPAC first entered the earshot image without
 reaching any of them, and the earshot README still says the build carries no
 patch to FFmpeg after two were added.
 
@@ -50,6 +50,7 @@ PROGRAMS = {
     "NGINX": ("nginx", r"\bnginx\b(?!-rtmp)"),
     "NGINX_RTMP": ("nginx-rtmp-module", r"\bnginx-rtmp(?:-module)?\b"),
     "GPAC": ("GPAC", r"\bgpac\b"),
+    "SRT": ("libsrt", r"\blibsrt\b"),
     "SHAKA": ("Shaka Packager", r"\bshaka packager\b"),
 }
 
@@ -57,16 +58,13 @@ PROGRAMS = {
 DOCKERFILES = {
     "services/rtmp-ingest/Dockerfile": True,
     "services/earshot/src/Dockerfile": True,
+    "services/srt-gateway/Dockerfile": True,
     "services/shaka/Dockerfile": False,
 }
 
 # (check, program) -> where the gap is recorded. Remove an entry when the gap
 # is closed; the test then passes.
 KNOWN = {
-    ("licence table", "GPAC"): "doc audit for v1.7.3, finding 1",
-    ("security policy", "GPAC"): "doc audit for v1.7.3, finding 2",
-    ("security workflow", "GPAC"): "doc audit for v1.7.3, finding 2",
-    ("security workflow", "nginx-rtmp-module"): "doc audit for v1.7.3, finding 2",
     ("earshot README patches", "ffmpeg"): "doc audit for v1.7.3, finding 3",
     ("earshot README patches", "gpac"): "doc audit for v1.7.3, finding 3",
 }
@@ -153,7 +151,7 @@ def build():
             self.assertRegex(licence_table(), re.compile(pattern, re.I), f"README.md licence table does not name {label}")
         add("licence table", label, in_table)
 
-        if prefix in ("FFMPEG", "NGINX", "NGINX_RTMP"):
+        if prefix in ("FFMPEG", "NGINX", "NGINX_RTMP", "SRT"):
             # The two documents that describe the earshot build give a version;
             # it must be the pinned one. Only release-style pins (not commits).
             def versions(self, pattern=pattern, label=label, pinned=pinned):

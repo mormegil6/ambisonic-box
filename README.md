@@ -214,7 +214,9 @@ Compose files, service configs and scripts in this repository: **Apache 2.0**. T
 | [Envelop Earshot](https://github.com/EnvelopSound/Earshot) (submodule at `services/earshot/src`, tracking [a fork](https://github.com/mormegil6/Earshot)) | GPL-2.0 |
 | FFmpeg 9.1 (the release source with two fixes submitted upstream, `services/earshot/src/patches/ffmpeg/`, built inside the `earshot` image; every release attaches the tarball and the patches) | GPL v3 (built with `--enable-gpl --enable-version3`). The default build (`ENABLE_NONFREE=0`) is redistributable; only an explicit `ENABLE_NONFREE=1` build carries the non-redistributable `--enable-nonfree` stamp (the switch is in [`.env.example`](.env.example)) |
 | [nginx-rtmp-module](https://github.com/arut/nginx-rtmp-module) | BSD-2-Clause |
-| GStreamer, libsrt and FFmpeg from Debian packages, in the `srt-gateway` image | LGPL-2.0-or-later, MPL-2.0 and GPL-2.0-or-later |
+| [GPAC](https://github.com/gpac/gpac) (a pinned commit with patches, `services/earshot/src/patches/gpac/`, built inside the `earshot` image and used with `PACKAGER=gpac`; every release attaches the source and the patches) | LGPL-2.1-or-later |
+| [libsrt](https://github.com/Haivision/srt) 1.5.7 (the unmodified release source, built inside the `srt-gateway` image; every release attaches the tarball) | MPL-2.0 |
+| GStreamer and FFmpeg from Debian packages, in the `srt-gateway` image | LGPL-2.0-or-later and GPL-2.0-or-later |
 | [Shaka Packager](https://github.com/shaka-project/shaka-packager) (built with one patch for VOD packaging, `tools` profile only, in no published image) | BSD-3-Clause |
 | nginx, Alpine and Debian packages | BSD-2-Clause / various |
 

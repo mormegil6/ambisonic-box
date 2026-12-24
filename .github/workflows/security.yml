@@ -101,9 +101,12 @@ jobs:
       # was alpine:3.11 (end of life since November 2021, so its CVEs could
       # not be fixed by any rebuild); since v1.6.0 it is alpine:3.25 like
       # rtmp-ingest, and a fixable HIGH or CRITICAL there is fixed by a
-      # rebuild. Trivy sees only Alpine's packages: FFmpeg and nginx are built
-      # from pinned source tarballs, so their versions are watched by hand
-      # (the pins in services/earshot/src/Dockerfile).
+      # rebuild. Trivy sees only distribution packages. FFmpeg, nginx,
+      # nginx-rtmp-module and GPAC (services/earshot/src/Dockerfile,
+      # services/rtmp-ingest/Dockerfile) and libsrt
+      # (services/srt-gateway/Dockerfile) are built from pinned source, so
+      # their versions are watched by hand. Read each project's own GitHub
+      # advisories too: libsrt's GHSA-m96h-3rc9-xx6h never got a CVE number.
       - name: scan the images we control
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:

@@ -105,7 +105,7 @@ try:
                                        str(SRT_RCVBUF_MBPS_DEFAULT)))
 except ValueError:
     RCVBUF_MBPS = None          # reported in main(); the default is used
-# What libsrt 1.5.4 (Debian trixie) asks the kernel for on its UDP socket:
+# What libsrt (1.5.4 and 1.5.7) asks the kernel for on its UDP socket:
 # SO_RCVBUF = 8192 packets x 1500 bytes, computed from the defaults when the
 # socket's config is built (srtcore/socketconfig.h, CSrtConfig) and not
 # changed by SRTO_RCVBUF. srtsrc has no key for SRTO_UDP_RCVBUF, so this is

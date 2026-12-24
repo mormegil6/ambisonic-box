@@ -132,6 +132,9 @@ done
 [ "$HITS" = 0 ] && echo "    (none: every finding is in a package this process never loads)"
 
 echo
-echo "  libsrt specifically - the ONE pre-auth parser, so watch this line:"
+# The scanner reads Debian's package list, and Debian's libsrt is installed but
+# not loaded: the image builds its own (SRT_VERSION in the Dockerfile). Compare
+# that version with github.com/Haivision/srt/security/advisories by hand.
+echo "  libsrt from Debian (installed, not loaded; the image runs its own build):"
 printf '%s\n' "$REPORT" | grep -iF 'libsrt' | sed 's/^/    /' || true
 printf '%s\n' "$REPORT" | grep -qiF 'libsrt' || echo "    clean"

@@ -1,7 +1,8 @@
 name: release sources
 
-# Attaches the corresponding source of the FFmpeg and GPAC binaries in the
-# published earshot image to each GitHub release. FFmpeg is built from
+# Attaches to each GitHub release the corresponding source of the FFmpeg and
+# GPAC binaries in the published earshot image and of libsrt in the
+# srt-gateway image. FFmpeg is built from
 # ffmpeg.org's release tarball under GPL v3 (--enable-gpl --enable-version3),
 # and GPL v3 section 6 makes whoever distributes the binary answerable for the
 # source staying available as long as the binary is offered. GPAC (since
@@ -31,6 +32,9 @@ name: release sources
 #                             pinned commit, verified against its pinned
 #                             SHA-256, and the files in patches/gpac/, each
 #                             checked to apply in order
+#   srt-<version>.tar.gz      since v1.7.3: the libsrt release source built into
+#                             the srt-gateway image (MPL 2.0), unmodified,
+#                             verified against its pinned SHA-256
 #   SOURCE.txt                which commit and pins the files come from, and
 #                             whether each program was built modified (GPL v3
 #                             5a, LGPL v2.1 2a)
@@ -171,6 +175,27 @@ jobs:
             else
               echo "GPAC is built unmodified."
             fi
+          } >> out/SOURCE.txt
+
+      - name: fetch and verify the libsrt source
+        run: |
+          set -euo pipefail
+          df=services/srt-gateway/Dockerfile
+          ver=$(sed -n 's/^ARG SRT_VERSION=//p' "$df")
+          if [ -z "$ver" ]; then
+            echo "libsrt is Debian's package in $df (releases before v1.7.3), nothing to attach"
+            exit 0
+          fi
+          sum=$(sed -n 's/^ARG SRT_SHA256=//p' "$df")
+          [ -n "$sum" ] || { echo "::error::SRT_VERSION is set but SRT_SHA256 is not found in $df"; exit 1; }
+          curl -fsSL --retry 5 --retry-all-errors -o "out/srt-$ver.tar.gz" "https://github.com/Haivision/srt/archive/refs/tags/v$ver.tar.gz"
+          echo "$sum  out/srt-$ver.tar.gz" | sha256sum -c -
+          {
+            echo
+            echo "Source of the libsrt library (MPL 2.0) in the srt-gateway image, built unmodified."
+            echo
+            echo "srt-$ver.tar.gz: https://github.com/Haivision/srt/releases/tag/v$ver,"
+            echo "  SHA-256 $sum, the value pinned in services/srt-gateway/Dockerfile and checked at build time."
           } >> out/SOURCE.txt
 
       - name: close SOURCE.txt
