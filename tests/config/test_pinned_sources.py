@@ -64,10 +64,7 @@ DOCKERFILES = {
 
 # (check, program) -> where the gap is recorded. Remove an entry when the gap
 # is closed; the test then passes.
-KNOWN = {
-    ("earshot README patches", "ffmpeg"): "doc audit for v1.7.3, finding 3",
-    ("earshot README patches", "gpac"): "doc audit for v1.7.3, finding 3",
-}
+KNOWN = {}
 
 
 def read(rel):
