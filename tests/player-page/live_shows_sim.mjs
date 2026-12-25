@@ -200,6 +200,8 @@ class Page {
       ct: this.video ? Math.round(this.video._t * 10) / 10 : null };
   }
   // the element pauses as it ends (the HTML spec fires pause before ended), which the player takes for the viewer's
+  // dash.js stops the element itself in its last milliseconds: paused, no ended event, only the player's hoast360ended
+  dashStops() { this.video.paused = true; this.rate = 0; this.w.userPaused = true; for (const fn of this.listeners.hoast360ended || []) fn({}); }
   fireEnded() { if (!this.video) return; this.video.ended = true; this.rate = 0; this.w.userPaused = true; for (const fn of this.listeners.ended || []) fn({ target: { tagName: 'VIDEO' } }); }
   // PACKAGER=ffmpeg, as measured 2026-12-22: dash.js reads the next show's manifest (its manifest info names the new
   // show) 7.0 to 10.9 s before the picture gets there (its forward buffer at that moment, bufferTimeAtTopQuality 8 s
@@ -382,6 +384,19 @@ const scenarios = {
     expect(P, s && s.t - t <= 3 && /^The stream has ended/.test(s.words) && /demo loop starts/.test(s.words), 'end panel within one poll of the window\'s end: ' + fmt(s || { t: sim.t(), ...a.view() }));
     sim.set(LOOP(L)); await sim.run(12);
     expect(P, a.switches.length === 1 && a.view().panel === '-', 'joins the loop: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
+  // dash.js reaches the end before the browser does and pauses the element there: no ended event, only its own
+  // playbackEnded, which hoast360.js passes on. The end panel shows at once, not after the 15 s stand-still, and the
+  // next show is joined (seen in Safari and Chrome, 2026-12-25).
+  async dashStopsAtTheEnd(sim, P) {
+    const O1 = iso(-100), L1 = iso(40);
+    sim.set({ owner: true, endpoint: { state: 'owner' }, show: O1, live: true, ready: true }); const a = sim.open('a'); await sim.run(20);
+    sim.set({ show: O1, show_ended: true, source_running: true, starting: true }); await sim.run(5);
+    a.dashStops(); await sim.run(2);
+    expect(P, a.view().panel === 'gateEnded', 'the end panel within 2 s: ' + fmt({ t: sim.t(), ...a.view() }));
+    sim.set(LOOP(L1)); await sim.run(20);
+    expect(P, a.switches.length === 1 && a.view().panel === '-' && !a.reloads, 'joins the next show once: ' + a.switches.length + ', ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
   // PACKAGER=ffmpeg over SRT: the manifest turns static when the connection is lost, so show_ended and reconnect_s

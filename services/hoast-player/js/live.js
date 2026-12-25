@@ -670,12 +670,10 @@ function sourceShow(t) {
 // that time follows from the HTML seek algorithm and dash.js's code; the run
 // did not record video.seeking. hoast360 carries a dash.js patch that resumes
 // inside the window (patches/dashjs+4.7.4.patch), and this is the failsafe
-// for any other such source. Under gpac one stood 32 s at the old show's
-// position (TAKEOVER-DECODE.md, auto-smoke1), likely because dash.js resumed
-// 0.02 s before the end of the demo loop's show, whose manifest it still held
-// as dynamic: the new source had nothing after that point to play and no end
-// to reach. The position was inside the window there, so the patch cannot
-// help, and this failsafe is what covers it.
+// for any other such source. A source that stood 32 s under gpac (2026-12-21)
+// was not one of these: that show had a gap between two Periods, dash.js took
+// the gap off the show's length, and the show never reached its end. The same
+// patch file fixes that in ManifestLoader.
 // The element clamps any seek to its seekable range (the HTML seek algorithm),
 // which dash.js sets to its DVR window when the source opens, so the sign is
 // not where the source stands but that it stands: one that has not played
@@ -938,10 +936,12 @@ function followShow(p) {
             return true;
         }
         // An ended show whose element stands still without firing ended
-        // is over all the same. dash.js 4.7.4 leaves the element short of
-        // the end now and then after a Period change (measured
-        // 2026-12-21); by then the static manifest may already have made
-        // way for the next show, so a new show counts as the end too.
+        // is over all the same. A failsafe: up to rf77 every show whose
+        // sender had been away ended like this, because dash.js took the
+        // time away off the show's length and never told the browser that
+        // the media had ended (fixed in our dash.js patch, ManifestLoader).
+        // By then the static manifest may already have made way for the
+        // next show, so a new show counts as the end too.
         if (Date.now() - lastMoveAt > 15000
                 && (p.show_ended || (p.show && playedShow && !sameShow(p.show, playedShow)))) {
             onShowEnded(p);
@@ -949,8 +949,8 @@ function followShow(p) {
         }
         // The same on a server that names no show: there the end is known by
         // ready having gone away in the last two minutes (measured 2026-12-25
-        // against v1.7.2: the element stopped 0.07 s short of the end, no
-        // ended event, and the page stood on its last frame for good).
+        // against v1.7.2, whose shows may end without an ended event: the
+        // page stood on its last frame for good).
         if (p.show === undefined && Date.now() - lastMoveAt > 15000
                 && Date.now() - unnamedGapAt < 120000) {
             onShowEnded(p);
@@ -1199,6 +1199,9 @@ function init() {
     document.addEventListener('ended', function (e) {
         if (e.target && e.target.tagName === 'VIDEO') onShowEnded();
     }, true);
+    // the end as dash.js announces it (announceEnd in hoast360.js, from rf78 on):
+    // when it stops the element itself, the browser fires no ended event
+    document.addEventListener('hoast360ended', function () { onShowEnded(); });
     // the element's position, seeks and new sources (onVideoEvent)
     ['timeupdate', 'seeking', 'seeked', 'emptied', 'loadedmetadata'].forEach(function (k) {
         document.addEventListener(k, onVideoEvent, true);
