@@ -197,7 +197,7 @@ while IFS="$TAB" read -r m period rid _mime codecs init segs; do
       if [ "${codecs%%.*}" = "${rfc%%.*}" ] && [ "$lo_m" = "$lo_r" ]; then
         row codecs "$label" PASS "manifest \"$codecs\" matches the sample entry"
       elif [ "$lo_m" = "$lo_r" ] && { [ "$rfc" = Opus ] || [ "$rfc" = fLaC ]; }; then
-        row codecs "$label" KNOWN "manifest \"$codecs\", sample entry \"$rfc\"; ffmpeg writes the WebM name; FFmpeg issue 27029, fix in pull request 27032, carried by earshot from v1.7.3"
+        row codecs "$label" KNOWN "manifest \"$codecs\", sample entry \"$rfc\"; ffmpeg writes the WebM name; FFmpeg issue 27029, fixed in FFmpeg master by pull request 27030, carried by earshot from v1.7.3"
       else
         row codecs "$label" FAIL "manifest \"$codecs\", sample entry gives \"$rfc\""
       fi
