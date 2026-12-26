@@ -774,9 +774,13 @@ function followStuck(p) {
 // segment it had in flight. Measured, the lead lies within 7.0 to 10.9 s (15
 // crossings, 2026-12-22, read from 1 s samples: 7.0 to 9.9 s from the first
 // sample naming the next show, 1 s more at most). A jump back inside the old
-// show after the naming (seen once, under gpac, cause not known) gives the old
-// show more to play than this allows; the page would then take the old show's
-// end for a stall on the show on air and rejoin that in place.
+// show after the naming gives the old show more to play than this allows; the
+// page would then take the old show's end for a stall on the show on air and
+// rejoin that in place. One was seen, 30 s back under gpac on 2026-12-22: GPAC
+// wrote a SegmentTimeline with no entry for a Period leaving the window,
+// dash.js stopped updating its DVR window on that manifest without a word, and
+// moved the page back when it stalled past the stale window's end. Earshot's
+// GPAC patch 12 keeps that manifest valid.
 var LATE_S = 20;
 function lateAdoption(moving) {
     var es = showEndedAt === null && !joining ? elementShow() : null;
