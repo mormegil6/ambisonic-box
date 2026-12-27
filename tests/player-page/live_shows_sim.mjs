@@ -652,6 +652,43 @@ const scenarios = {
     expect(P, a.view().panel === '-' && a.view().who === 'owner', 'playing the owner\'s show again: ' + fmt({ t: sim.t(), ...a.view() }));
   },
 
+  // PACKAGER=gpac: the owner is lost for 10 s while the page plays 2.6 s behind the live edge, where dash.js leaves it
+  // after it crossed an earlier gap at once. The picture stands at the end of the old Period 15 s after the loss, the
+  // new Period is listed 10 s later, and dash.js jumps the 10.6 s gap after a wait as long as the gap, 22 s after the
+  // picture stopped. A rejoin in that time would start at the live delay behind the live edge, which is behind the
+  // picture: the page played 7 s again and then stood at the gap once more, 38 s without the sender's new picture
+  // (Zenfone, 12 h soak of 2026-12-26, losses 5 and 25). No rejoin, no reload, no panel.
+  // Sequence: measured (scratch/periods/soak-causes/run1, loss 7, phone, 2026-12-27).
+  async gpacShortGapNearLive(sim, P) {
+    const O = iso(-600), ON = { owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true };
+    sim.set(ON); const a = sim.open('a'); await sim.run(20);
+    a.video.currentTime = a.dvr().range.end - 2.6; await sim.run(20);
+    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 300, live: true, ready: true }); await sim.run(10);
+    sim.set(ON); await sim.run(4.8);
+    a.rate = 0; const ts = sim.t(); await sim.run(21.8);
+    expect(P, !a.switches.length && !a.reloads, `no rejoin while a rejoin would start behind the picture: joins at ${JSON.stringify(a.switches)}, the picture stopped at ${ts}, ${a.reloads} reloads`);
+    // dash.js's jump over the gap
+    a.video.currentTime += 10.6; a.rate = 1; await sim.run(15);
+    const bad = sim.seen(a, ts).filter((x) => x.panel !== '-');
+    expect(P, !bad.length, 'no panel while the picture waits at the gap: ' + fmt(bad[0]));
+    expect(P, !a.switches.length && !a.reloads && a.view().who === 'owner', `plays on after dash.js's jump: joins at ${JSON.stringify(a.switches)}, ${a.reloads} reloads, playedWho ${a.view().who}`);
+  },
+
+  // The same, and dash.js's jump never comes: the page rejoins once a rejoin would start past the picture, which is
+  // before the player's 60 s reload.
+  // Sequence: composed: the stand at the gap is measured (as above), the missing jump is not.
+  async gpacShortGapNoJump(sim, P) {
+    const O = iso(-600), ON = { owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true };
+    sim.set(ON); const a = sim.open('a'); await sim.run(20);
+    a.video.currentTime = a.dvr().range.end - 2.6; await sim.run(20);
+    sim.set({ endpoint: { state: 'owner' }, show: O, reconnect_s: 300, live: true, ready: true }); await sim.run(10);
+    sim.set(ON); await sim.run(4.8);
+    a.rate = 0; const ts = sim.t(); await sim.run(60);
+    expect(P, a.switches.length === 1 && a.switches[0] - ts > 25 && a.switches[0] - ts <= 45 && !a.reloads,
+      `rejoined once, 25 to 45 s after the picture stopped: joins at ${JSON.stringify(a.switches)}, stopped at ${ts}, ${a.reloads} reloads`);
+    expect(P, a.view().panel === '-', 'playing after the rejoin: ' + fmt({ t: sim.t(), ...a.view() }));
+  },
+
   // A page that opens in the seconds of a takeover: /api/live already names the owner while its show is still the demo
   // loop's (9 s measured 2026-12-22 under PACKAGER=ffmpeg). The page plays the loop's show and must name it the
   // loop's, from telemetry's show_by; at its end "The demo loop has ended." is true (review finding 5).

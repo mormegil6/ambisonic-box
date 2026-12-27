@@ -81,6 +81,7 @@ What the scenarios check, by topic:
 - A sender back in the same show with another projection reloads the page. With the same projection the page rejoins in place and keeps the slate until the picture moves.
 - A rejoin under the slate is treated as a start: with a start of 12, 25 or 40 s the page rejoins once and plays when the picture moves. The player's stall watchdog is released at that rejoin, and a picture that plays and then stops again is rejoined.
 - In Safari under PACKAGER=gpac the picture can jump back during a reconnect window and replay what it showed. The slate stays over it, and the sender's return is met by the rejoin.
+- Under PACKAGER=gpac a page that plays close to the live edge stands at the gap a 10 s loss leaves until dash.js jumps it, 22 s as measured. The page does not rejoin while a rejoin would start behind the picture, which would replay what it showed. If dash.js's jump never comes, the page rejoins once the rejoin would start past the picture, before the player's 60 s reload.
 - Under PACKAGER=ffmpeg a lost SRT connection ends the show at once. The playing page and a visitor arriving then both see the slate, and a guest's show that dash.js joined by itself ends as a stream's, not as the demo loop's. A guest or owner who comes back gets "Starting the stream", before or after the picture reached the end.
 
 **Slow and failed starts.**

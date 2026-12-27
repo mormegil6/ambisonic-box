@@ -813,7 +813,9 @@ function lateAdoption(moving) {
 // getTargetLiveDelay() (the delay set at start); they differ only after a seek
 // through dash.js's API with adjustLiveDelay, which this page never makes. A
 // crossing missed at either edge is left to lateAdoption.
-function dashSeeksTo(from, to) {
+// dash.js's DVR window and live delay, as dashSeeksTo and rejoinBehind read
+// them: { start, end, delay }, or null when dash.js gives no window.
+function dashWindow() {
     var mp, w, delay = 30;
     try {
         mp = window.hoast360.videoPlayer.dash.mediaPlayer;
@@ -821,16 +823,66 @@ function dashSeeksTo(from, to) {
         w = m.getCurrentDVRInfo('video') || m.getCurrentDVRInfo('audio');
         w = w && w.range;
     } catch (e) {
-        return false;
+        return null;
     }
-    if (!w || !isFinite(w.start) || !isFinite(w.end)) return false;
+    if (!w || !isFinite(w.start) || !isFinite(w.end)) return null;
     try {
         var d = mp.getTargetLiveDelay();
         if (isFinite(d) && d > 0) delay = d;
     } catch (e) { /* LIVE_DELAY_S in hoast360.js */ }
-    if (from > w.end) return Math.abs(to - Math.max(w.end - delay, w.start)) < 1;
+    return { start: w.start, end: w.end, delay: delay };
+}
+
+function dashSeeksTo(from, to) {
+    var w = dashWindow();
+    if (!w) return false;
+    if (from > w.end) return Math.abs(to - Math.max(w.end - w.delay, w.start)) < 1;
     if (from < w.start) return Math.abs(to - w.start) < 1;
     return false;
+}
+
+// WHERE A REJOIN WOULD START. A page that joins the show afresh (joinShow)
+// starts where dash.js starts any live stream: the live delay behind the end
+// of its DVR window, or at the window's start if that is later. A rejoin
+// that would start behind the place where the picture stands is no use: the
+// page plays again what it has just shown and then stands at the same place.
+// That happened at the gap a returning sender leaves in the show's timeline
+// (12 h soak of 2026-12-26 on the Zenfone, losses 5 and 25, both of 10 s;
+// reproduced 2026-12-27, scratch/periods/SOAK-1226B-CAUSES.md). The page
+// played close to the live edge and so stood at the end of the old Period
+// before the new one was listed. dash.js then had the new Period buffered
+// behind the gap and its jump over the gap scheduled, which on a live stream
+// comes only after a wait as long as the gap (GapController, timeToWait).
+// The stand-still rule's 15 s ran out 2 s before that jump, the rejoin
+// started 7 s before the gap, the page played those 7 s again, and dash.js
+// waited the length of the gap once more: 38 s without the sender's new
+// picture after a loss of 10 s. Both rejoin rules therefore wait until the
+// rejoin would start at or past the picture. Nothing is lost by the wait:
+// the place a rejoin starts at moves on with the clock, so the viewer gets
+// new picture at the same moment either way, without the replay, and the
+// wait is at most the live delay, which is under the player's 60 s reload.
+// A show younger than the live delay is the exception: there a rejoin starts
+// at the window's start however long the page waits, so the rules do not
+// wait. true when a rejoin would start more than 1 s behind the picture and
+// that start moves with the clock; false otherwise, and when dash.js gives
+// no window.
+function rejoinBehind(v) {
+    var w = dashWindow();
+    if (!w || !v || !isFinite(v.currentTime)) return false;
+    var start = w.end - w.delay;
+    return start > w.start && start < v.currentTime - 1;
+}
+
+// What the two rejoin rules ask: rejoinBehind, said in the console once for
+// each time the picture stands.
+var rejoinHeldAt = 0;
+function rejoinHeld(v) {
+    if (!rejoinBehind(v)) return false;
+    if (rejoinHeldAt !== lastMoveAt) {
+        rejoinHeldAt = lastMoveAt;
+        console.warn('live: no rejoin yet, it would start behind the picture');
+    }
+    return true;
 }
 
 function onVideoEvent(e) {
@@ -928,7 +980,10 @@ function followShow(p) {
             }
             // the sender is back, and the same show goes on
             if (backAt === null) backAt = Date.now();
-            if (p.ready && Date.now() - backAt > REJOIN_MS) {
+            // (not while the rejoin would start behind the picture,
+            // rejoinHeld: asked again at the next poll, 2 s later)
+            if (p.ready && Date.now() - backAt > REJOIN_MS
+                    && !rejoinHeld(document.querySelector('video'))) {
                 backAt = Date.now();
                 if (!backReleased) { backReleased = true; holdStall(false); }
                 // not a source the page attached that has not started yet
@@ -972,11 +1027,12 @@ function followShow(p) {
         // would throw its load away (round 8). A source the page did not
         // attach is rejoined here too: checkStuck covers only one that is
         // still seeking or without data at 8 s, and one with data that never
-        // plays would otherwise wait for the 60 s reload
+        // plays would otherwise wait for the 60 s reload. Not while the
+        // rejoin would start behind the picture (rejoinHeld)
         var vid = document.querySelector('video');
         if ((vPlayed || !ownAttach) && Date.now() - lastMoveAt > REJOIN_MS && vid && !vid.paused
                 && p.ready && p.show && !p.show_ended && sameShow(p.show, playedShow)
-                && Date.now() - stillRejoinAt > 30000) {
+                && Date.now() - stillRejoinAt > 30000 && !rejoinHeld(vid)) {
             console.warn('live: the picture stands still on the show on air; rejoining');
             stillRejoinAt = Date.now();
             joinShow(p, function () {});
