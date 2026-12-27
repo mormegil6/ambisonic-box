@@ -658,7 +658,7 @@ const scenarios = {
   // picture stopped. A rejoin in that time would start at the live delay behind the live edge, which is behind the
   // picture: the page played 7 s again and then stood at the gap once more, 38 s without the sender's new picture
   // (Zenfone, 12 h soak of 2026-12-26, losses 5 and 25). No rejoin, no reload, no panel.
-  // Sequence: measured (scratch/periods/soak-causes/run1, loss 7, phone, 2026-12-27).
+  // Sequence: measured on a phone (2026-12-27).
   async gpacShortGapNearLive(sim, P) {
     const O = iso(-600), ON = { owner: true, endpoint: { state: 'owner' }, show: O, live: true, ready: true };
     sim.set(ON); const a = sim.open('a'); await sim.run(20);

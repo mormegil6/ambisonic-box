@@ -848,7 +848,7 @@ function dashSeeksTo(from, to) {
 // page plays again what it has just shown and then stands at the same place.
 // That happened at the gap a returning sender leaves in the show's timeline
 // (12 h soak of 2026-12-26 on the Zenfone, losses 5 and 25, both of 10 s;
-// reproduced 2026-12-27, scratch/periods/SOAK-1226B-CAUSES.md). The page
+// reproduced 2026-12-27). The page
 // played close to the live edge and so stood at the end of the old Period
 // before the new one was listed. dash.js then had the new Period buffered
 // behind the gap and its jump over the gap scheduled, which on a live stream
