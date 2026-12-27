@@ -792,6 +792,26 @@ function lateAdoption(moving) {
     noteTop();
 }
 
+// dash.js's DVR window and live delay, as dashSeeksTo and rejoinBehind read
+// them: { start, end, delay }, or null when dash.js gives no window.
+function dashWindow() {
+    var mp, w, delay = 30;
+    try {
+        mp = window.hoast360.videoPlayer.dash.mediaPlayer;
+        var m = mp.getDashMetrics();
+        w = m.getCurrentDVRInfo('video') || m.getCurrentDVRInfo('audio');
+        w = w && w.range;
+    } catch (e) {
+        return null;
+    }
+    if (!w || !isFinite(w.start) || !isFinite(w.end)) return null;
+    try {
+        var d = mp.getTargetLiveDelay();
+        if (isFinite(d) && d > 0) delay = d;
+    } catch (e) { /* LIVE_DELAY_S in hoast360.js */ }
+    return { start: w.start, end: w.end, delay: delay };
+}
+
 // THE CROSSING INTO THE NEXT SHOW (PACKAGER=ffmpeg, where every encoder run is
 // a new show at the same address). dash.js reads the next show's manifest 7.0
 // to 10.9 s before the picture gets there, the picture plays out the old show's
@@ -813,26 +833,6 @@ function lateAdoption(moving) {
 // getTargetLiveDelay() (the delay set at start); they differ only after a seek
 // through dash.js's API with adjustLiveDelay, which this page never makes. A
 // crossing missed at either edge is left to lateAdoption.
-// dash.js's DVR window and live delay, as dashSeeksTo and rejoinBehind read
-// them: { start, end, delay }, or null when dash.js gives no window.
-function dashWindow() {
-    var mp, w, delay = 30;
-    try {
-        mp = window.hoast360.videoPlayer.dash.mediaPlayer;
-        var m = mp.getDashMetrics();
-        w = m.getCurrentDVRInfo('video') || m.getCurrentDVRInfo('audio');
-        w = w && w.range;
-    } catch (e) {
-        return null;
-    }
-    if (!w || !isFinite(w.start) || !isFinite(w.end)) return null;
-    try {
-        var d = mp.getTargetLiveDelay();
-        if (isFinite(d) && d > 0) delay = d;
-    } catch (e) { /* LIVE_DELAY_S in hoast360.js */ }
-    return { start: w.start, end: w.end, delay: delay };
-}
-
 function dashSeeksTo(from, to) {
     var w = dashWindow();
     if (!w) return false;
@@ -853,7 +853,7 @@ function dashSeeksTo(from, to) {
 // before the new one was listed. dash.js then had the new Period buffered
 // behind the gap and its jump over the gap scheduled, which on a live stream
 // comes only after a wait as long as the gap (GapController, timeToWait).
-// The stand-still rule's 15 s ran out 2 s before that jump, the rejoin
+// The stand-still rule's 15 s ran out 2 to 3 s before that jump, the rejoin
 // started 7 s before the gap, the page played those 7 s again, and dash.js
 // waited the length of the gap once more: 38 s without the sender's new
 // picture after a loss of 10 s. Both rejoin rules therefore wait until the
