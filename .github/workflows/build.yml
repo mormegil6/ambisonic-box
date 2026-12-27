@@ -137,6 +137,9 @@ jobs:
           fi
           echo "earshot ffmpeg is nonfree-free"
 
+      - name: a restarted earshot container forgets the last show
+        run: tests/earshot/test_restart_state.sh ambi-box-earshot:local
+
       - name: the 16 channels stay aligned when an SRT session loses data
         run: REQUIRE_IMAGES=1 python3 tests/srt-loss/test_join_alignment.py
 
