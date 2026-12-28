@@ -190,8 +190,11 @@ class ValuesAgree(unittest.TestCase):
         for p in sorted(glob.glob(os.path.join(REPO, EARSHOT, "patches/gpac/*.patch"))):
             with open(p, encoding="utf-8") as f:
                 first = f.readline()
+            if first.rstrip().endswith("not submitted yet"):
+                continue
             numbers = re.findall(r"gpac/gpac#(\d+)", first)
-            self.assertTrue(numbers, f"{os.path.basename(p)}: line 1 names no GPAC issue or pull request")
+            self.assertTrue(numbers, f"{os.path.basename(p)}: line 1 names no GPAC issue or pull request "
+                                     "and does not say 'not submitted yet'")
             for n in numbers:
                 self.assertRegex(register, rf"\b{n}\b", f"{os.path.basename(p)}: GPAC {n} has no row in docs/UPSTREAM.md")
 

@@ -1,6 +1,6 @@
 # Tests of the earshot image
 
-Both need docker and an earshot image, `ambi-box-earshot:local` unless you name another, and CI runs them on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
+All three need docker and an earshot image, `ambi-box-earshot:local` unless you name another, and CI runs them on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
 
 ## A restarted container
 
@@ -21,3 +21,13 @@ tests/earshot/test_sparse_input.sh [image]
 ```
 
 It runs the image's own `dash-package.sh` on 16 seconds of a still picture with first-order silence and counts the segments that are there after 14 seconds. It takes about 20 seconds.
+
+## The parts of GPAC
+
+GPAC reads and writes many formats the packager never uses. The image's build leaves them out, so a fault in one of them is not in the image either. The build stops on a feature name GPAC does not know, but a new GPAC version can bring a part that `--disable-all` does not cover, and this test finds it.
+
+```bash
+tests/earshot/test_gpac_parts.sh [image]
+```
+
+It compares the parts `gpac` lists with the nine expected ones. It takes about a second.
