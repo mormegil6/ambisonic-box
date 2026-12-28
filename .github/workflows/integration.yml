@@ -1,15 +1,18 @@
 name: integration
 
-# The two suites that drive a real stack. These are the checks that would have
+# The suites that drive a real stack. These are the checks that would have
 # caught the pipeline regressions this project has actually shipped, so they
 # are the point of having CI at all - but they are also slow and stateful, so
 # they do not run on every push to a topic branch.
 #
 #   test-pipeline.sh       ~3 min once images exist. Runs on PRs, main and
 #                          release tags.
-#   test-guest-endpoint.sh ~12 min, ten full cycles plus nine cases. Nightly
-#                          and on demand, because it is long and because a
-#                          flaky gate is worse than no gate.
+#   test-direct-session.sh, test-srt-ingest.sh, test-defaults.sh
+#                          the direct SRT route, a real SRT push on both routes
+#                          and a fresh install. Runs with test-pipeline.sh.
+#   test-guest-endpoint.sh ~12 min, ten full cycles plus the cases listed in
+#                          its header. Nightly and on demand, because it is long
+#                          and because a flaky gate is worse than no gate.
 
 on:
   pull_request:

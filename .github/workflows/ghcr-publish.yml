@@ -306,7 +306,7 @@ jobs:
             hoast-player) lic='Apache-2.0 AND BSD-2-Clause AND GPL-3.0-or-later' ;;
             # nginx with nginx-rtmp-module
             rtmp-ingest)  lic='Apache-2.0 AND BSD-2-Clause' ;;
-            # Debian's FFmpeg, GStreamer and libsrt
+            # Debian's FFmpeg and GStreamer, and libsrt built from source
             srt-gateway)  lic='Apache-2.0 AND GPL-2.0-or-later AND LGPL-2.0-or-later AND MPL-2.0' ;;
             telemetry)    lic='Apache-2.0' ;;
             *) echo "::error::no licence expression for $IMAGE; add one to this step"; exit 1 ;;

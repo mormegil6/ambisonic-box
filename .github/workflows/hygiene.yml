@@ -8,7 +8,7 @@ on:
   push:
     branches: [main, 'ci-**']
     # Tags too, because the version gate below has nothing to check a tag
-    # against unless it runs on one. 20 seconds is a cheap thing to spend on
+    # against unless it runs on one. Under a minute is a cheap thing to spend on
     # catching a release that disagrees with itself.
     tags: ['v*']
   pull_request:
@@ -504,6 +504,10 @@ jobs:
       - name: player URL options, compose variables and scripts/ are each listed in the docs
         # the three lists had drifted from the code before this check existed
         run: python3 tests/docs/test_documented.py
+
+      - name: defaults, ports, link options and counts agree wherever they are repeated
+        # about 40 statements in the docs and comments no longer matched the code before this check existed
+        run: python3 tests/docs/test_values_agree.py
 
   version-agrees:
     name: version metadata agrees

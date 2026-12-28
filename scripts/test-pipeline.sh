@@ -14,8 +14,8 @@
 #   - at least MIN_CHUNKS chunks per stream (all three) after the push completes
 #
 # The RTMP contribution leg is H.264 + 16-ch AAC by protocol necessity; the
-# earshot transcode (always 16-ch Opus; video per FFMPEG_FLAGS) is what this
-# test verifies.
+# earshot transcode (16-ch Opus for this 16-ch push; video per FFMPEG_FLAGS) is
+# what this test verifies.
 #
 # The test publishes as "pipeline-test?token=$RTMP_OWNER_KEY" (exercising the
 # token-auth path). earshot writes every stream's chunks into the same
@@ -554,7 +554,8 @@ fi
 if [ -f content/demo.mp4 ] && [ "$VIDEO_CODEC" != "vp09" ]; then
     seg_target=$(printf '%s\n' "$FFMPEG_FLAGS" \
                  | grep -oE '\-seg_duration[[:space:]]+[0-9.]+' | awk '{print $2}' | head -1)
-    seg_target=${seg_target:-2}
+    # ffmpeg's own default, which earshot's entrypoint assumes too
+    seg_target=${seg_target:-5}
     # ffprobe is not in the earshot image; ffmpeg's showinfo gives the same thing.
     # Key frames (select's `key`, ffprobe's key_frame=1), not every I picture:
     # an open-GOP H.264 master carries non-IDR I frames that are no place to
@@ -571,11 +572,11 @@ if [ -f content/demo.mp4 ] && [ "$VIDEO_CODEC" != "vp09" ]; then
     fps=$(printf '%s\n' "$probe" | grep -oE '[0-9.]+ fps' | head -1 | awk '{print $1}')
     fps=${fps:-30}
     if [ -n "$gop" ] && awk -v g="$gop" 'BEGIN{exit !(g>0)}'; then
-        # The segment must be a whole number of GOPs (CLAUDE.md, "Segment
-        # duration must be an integer multiple of GOP duration"), to within one
-        # frame: at 29.97 fps a 60-frame GOP is 2.002 s against a 2 s target and
-        # is right. The muxer closes a segment at the first keyframe at or after
-        # the target, so a 1.5 s GOP gives 3 s segments and a 4 s GOP 4 s ones.
+        # The segment must be a whole number of GOPs (docs/DEMO-CONTENT.md, "The
+        # GOP constraint"), to within one frame: at 29.97 fps a 60-frame GOP is
+        # 2.002 s against a 2 s target and is right. The muxer closes a segment
+        # at the first keyframe at or after the target, so a 1.5 s GOP gives 3 s
+        # segments and a 4 s GOP 4 s ones.
         verdict=$(awk -v g="$gop" -v s="$seg_target" -v f="$fps" 'BEGIN{
             fr = 1 / f; n = int(s / g + 0.5); d = s - n * g; if (d < 0) d = -d
             k = int(s / g); if (k * g < s - fr) k++; out = k * g

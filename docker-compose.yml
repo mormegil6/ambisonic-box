@@ -63,9 +63,10 @@ services:
       # RTMP_OWNER_KEY/LOOP_SOURCE_KEY: the publish name used to name this file,
       # and any client on the public :1935 port chooses the publish name, so
       # an interpolated name was an arbitrary-path write inside earshot.
-      # Defaulted to the literal the player is hardcoded to
-      # (services/hoast-player/js/live.js), NOT to either key, so either
-      # becomes a rotatable secret without moving the manifest URL. Validated
+      # Its default is a fixed name, NOT either key, so either becomes a
+      # rotatable secret without moving the manifest URL. The player page takes
+      # the name from telemetry (/api/live) and falls back to this default
+      # without it (services/hoast-player/js/live.js). Validated
       # against [A-Za-z0-9_-]+ in the earshot entrypoint.
       - DASH_NAME=${DASH_NAME:-hoast_demo}
       # The manifest's suggestedPresentationDelay in whole seconds: how far
@@ -488,10 +489,10 @@ services:
       # guest disconnects, and the absolute session cap (enforced within
       # ~10 s of expiry, via the on_update ping).
       - GUEST_ENABLED=${GUEST_ENABLED:-0}
-      # OPTIONAL hardening for srt-gateway's real-caller-IP attribution. The
-      # gateway is authenticated by its container address either way (a remote
-      # publisher cannot forge nginx-rtmp's own addr=); setting this demands a
-      # matching token as well. Leave empty for a working default.
+      # The secret the SRT gateways present to telemetry. The direct route
+      # needs it: without it a guest is refused, and an owner session falls
+      # back to an older admission call. With GUEST_SRT_DIRECT=0 it is optional
+      # hardening of the caller-IP attribution. scripts/setup.sh generates it.
       - GUEST_GW_SECRET=${GUEST_GW_SECRET:-}
       # only so the dashboard knows whether to list srt-gateway among the
       # live-path services (it runs either way, idle when off)
@@ -603,16 +604,17 @@ services:
 
   # SRT guest ingest: terminates SRT on public UDP 8890 (the only place the
   # real caller IP exists - ffmpeg listeners never see it, so bans could not
-  # work without this) and republishes each session into rtmp-ingest's /guest
-  # app, inheriting the whole arbiter lifecycle (slot, 3h cap, cooldown,
-  # grace, bans, kill, stall, demo-loop interlock) from the existing
-  # nginx-rtmp callbacks. Privilege-separated on purpose: this container
-  # parses hostile pre-auth internet bytes, so it holds NO docker socket, NO
-  # volumes, NO RTMP_OWNER_KEY, no capabilities, read-only rootfs. ON by default:
-  # this is the recommended contribution path (stock OBS, one recipe on macOS
-  # and Windows). It still admits nobody unless GUEST_ENABLED=1 - the arbiter
-  # refuses every caller - so the port alone opens nothing. SRT_ENABLED=0
-  # leaves it unbound entirely.
+  # work without this) and hands each admitted session straight to earshot,
+  # after telemetry's session protocol has applied the whole arbiter lifecycle
+  # (slot, 3h cap, cooldown, grace, bans, kill, stall, demo-loop interlock).
+  # With GUEST_SRT_DIRECT=0 it republishes into rtmp-ingest's /guest app,
+  # where the nginx-rtmp callbacks apply the same rules. Privilege-separated
+  # on purpose: this container parses hostile pre-auth internet bytes, so it
+  # holds NO docker socket, NO volumes, NO RTMP_OWNER_KEY, no capabilities,
+  # read-only rootfs. ON by default: this is the recommended contribution path
+  # (stock OBS, one recipe on macOS and Windows). It still admits nobody
+  # unless GUEST_ENABLED=1 - the arbiter refuses every caller - so the port
+  # alone opens nothing. SRT_ENABLED=0 leaves it unbound entirely.
   srt-gateway:
     build:
       context: ./services/srt-gateway

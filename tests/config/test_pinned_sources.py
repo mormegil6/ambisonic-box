@@ -9,8 +9,8 @@ table in README.md, the security policy (.github/SECURITY.md), the comment in
 .github/workflows/security.yml that tells a maintainer which versions Trivy
 cannot see, and services/earshot/README.md, which describes the fork's build.
 Those copies are where the pins drift: GPAC first entered the earshot image without
-reaching any of them, and the earshot README still says the build carries no
-patch to FFmpeg after two were added.
+reaching any of them, and the earshot README went on saying that the build
+carries no patch to FFmpeg after two were added.
 
 Run:  python3 tests/config/test_pinned_sources.py
 
@@ -21,8 +21,9 @@ Checks:
     is named in .github/SECURITY.md and in security.yml, since Trivy sees
     only distribution packages and a security release of a pinned program
     means moving the pin by hand;
-  - a version the licence table or the earshot README gives for a pinned
-    program is the pinned one;
+  - a version the licence table, the security policy or the earshot README
+    gives for a pinned program is the pinned one (the policy also names old
+    versions, in sentences that start with "Up to");
   - every directory of patches under services/earshot/src/patches/ is named
     in services/earshot/README.md, and that README does not say the build
     carries no patch to a program it patches.
@@ -111,6 +112,11 @@ def security_workflow_comment():
     return m.group(1)
 
 
+def security_policy_today():
+    """The policy without its sentences about older releases ("Up to v1.5.x it was ...")."""
+    return re.sub(r"\bUp to v\d.*?\.(?=\s+[A-Z])", "", read(".github/SECURITY.md"))
+
+
 def earshot_present():
     return os.path.exists(os.path.join(EARSHOT, "Dockerfile"))
 
@@ -149,12 +155,14 @@ def build():
         add("licence table", label, in_table)
 
         if prefix in ("FFMPEG", "NGINX", "NGINX_RTMP", "SRT"):
-            # The two documents that describe the earshot build give a version;
+            # The documents that describe the images give a version;
             # it must be the pinned one. Only release-style pins (not commits).
             def versions(self, pattern=pattern, label=label, pinned=pinned):
                 for rel, text in (("README.md licence table", licence_table()),
+                                  (".github/SECURITY.md", security_policy_today()),
                                   ("services/earshot/README.md", read("services/earshot/README.md"))):
-                    for v in re.findall(pattern + r"(?:[ -]|[ -]v| version )(\d+\.\d+(?:\.\d+)?)\b", text, re.I):
+                    # the name can be a link: [libsrt](https://...) 1.5.7
+                    for v in re.findall(pattern + r"(?:\]\([^)]*\))?(?:[ -]|[ -]v| version )(\d+\.\d+(?:\.\d+)?)\b", text, re.I):
                         self.assertEqual(v, pinned, f"{rel} gives {label} {v}, the pin is {pinned}")
             add("stated version", label, versions)
 

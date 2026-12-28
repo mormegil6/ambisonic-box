@@ -33,6 +33,8 @@
 #   R        second concurrent publisher is rejected fast; first is unharmed.
 #   F        fail-closed: with telemetry stopped, a guest push is rejected and
 #            the demo loop keeps publishing untouched.
+#   IN       hostile stream name: admitted, but /api/live and the CSV hold it
+#            cut to the allowed characters and to 32 of them.
 #
 # The stack is (re)started with GUEST_GRACE_S/GUEST_MAX_S shrunk so the run
 # finishes in minutes. `.env` is never written, but the RUNNING CONTAINERS do

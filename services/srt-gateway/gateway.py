@@ -246,7 +246,7 @@ def scrub_line(line):
 # here becomes a bare -c copy remux, which keeps every existing guard (writer,
 # reaper, log scrubber, watchdog wiring) attached to a real process.
 # The RTMP chain no longer sees these sessions, so admission and liveness move
-# to telemetry's session protocol (/gw/session/claim|beat|done): claim BEFORE
+# to telemetry's session protocol (/gw/session/claim|beat|done|reject): claim BEFORE
 # dialing earshot is the fail-closed gate on_publish used to be, and the beat
 # response is the kick lever on_update used to be. GUESTS TAKE THIS PATH TOO
 # since 2026-08-09, which is why claim is not optional - a guest that cannot

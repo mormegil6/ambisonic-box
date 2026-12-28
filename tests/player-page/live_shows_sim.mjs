@@ -975,7 +975,7 @@ const scenarios = {
 
   // ffmpeg: dash.js names the next show 14 s before the crossing, longer than any lead measured (7.0 to 10.9 s). The
   // lead is dash.js's forward buffer, bufferTimeAtTopQuality 8 s plus a segment in flight, so it is that long with the
-  // longer video segments a master without -g gives under -c:v copy (8.3 s, CLAUDE.md). The crossing is taken at the
+  // longer video segments a master without -g gives under -c:v copy (8.3 s, scripts/test-pipeline.sh). The crossing is taken at the
   // seek, and the failsafe does not take the show before it.
   // Sequence: from the code: the lead is the forward buffer (BufferController, bufferTimeAtTopQuality 8 s) plus
   // a segment in flight; 14 s was not measured.

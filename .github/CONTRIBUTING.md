@@ -34,7 +34,7 @@ You do not need media to start: with `DEMO_CONTENT=1` (the default) `loop-source
 
 ```bash
 ./scripts/test-pipeline.sh                            # ~3 min, the documented smoke test
-GUEST_ENABLED=1 ./scripts/test-guest-endpoint.sh      # ~14 min, ten full cycles plus nine cases
+GUEST_ENABLED=1 ./scripts/test-guest-endpoint.sh      # ~12 min, ten full cycles plus the cases listed in its header
 ```
 
 `test-pipeline.sh` is the one to run for almost any change. The guest suite is long and drives a live stack, so CI runs it nightly rather than per push; run it yourself if you touch the arbiter, the gateway, or anything in the guest path.

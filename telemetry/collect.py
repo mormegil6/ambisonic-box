@@ -343,12 +343,13 @@ def segment_age():
     Globbing chunk-stream*.webm alone is wrong whenever the video is
     stream-copied: the segment container follows the video codec's native one
     and audio follows video, so under -dash_segment_type mp4 ffmpeg's dash
-    muxer writes BOTH tracks as fragmented MP4 (chunk-stream0-*.m4s video,
-    chunk-stream1-*.m4s Opus-in-fMP4), and a *.webm glob matches nothing at
+    muxer writes ALL tracks as fragmented MP4 (chunk-stream0-*.m4s video,
+    chunk-stream1-*.m4s Opus-in-fMP4, chunk-stream2-*.m4s the silent
+    keep-alive), and a *.webm glob matches nothing at
     all: a live stream reads as offline and the stall alert can never fire.
-    VP9 puts both tracks back in WebM, which is why all three extensions get
+    VP9 puts all of them back in WebM, which is why all three extensions get
     swept. Taking the max
-    across representations means either track going quiet marks the stream down.
+    across representations means any track going quiet marks the stream down.
     Under earshot's GPAC packager (PACKAGER=gpac) the names carry the encoder
     run in front (run0003-chunk-stream1-00012.m4s), hence the leading *.
     """

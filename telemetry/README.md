@@ -27,7 +27,7 @@ If you would rather not use it, swapping is deliberately small: `telegram()` in 
 
 **Signal, WhatsApp and Messenger are poor fits here**, on mechanics rather than reputation. Signal has no bot API: you would run `signal-cli` as a separate daemon with its own registered number and linked session to keep alive. WhatsApp and Messenger need a Meta Business account, app review, and template messages outside a 24-hour session window - which is precisely the situation an unattended 3 a.m. alert is in.
 
-**What actually leaves the box.** Alerts carry the host name (`TEL_HOST`), the dashboard URL, and - for guest-endpoint events - a guest's stream name, source IP and country. That is a copy of personal data living in a chat history, outside the retention window the CSVs promise (`GUEST_RETENTION_DAYS`). Changing hosted messenger does not address that; self-hosting ntfy or Matrix does. Worth a thought before adding anyone else to the chat.
+**What actually leaves the box.** Alerts carry the host name (`TEL_HOST`), the dashboard URL, and - for guest-endpoint events - a guest's stream name and source address, both shortened, and the country. That is still a copy of personal data living in a chat history, outside the retention window the CSVs promise (`GUEST_RETENTION_DAYS`). Changing hosted messenger does not address that; self-hosting ntfy or Matrix does. Worth a thought before adding anyone else to the chat.
 
 ## How it reads the stack
 
@@ -42,7 +42,6 @@ If you would rather not use it, swapping is deliberately small: `telegram()` in 
 |-----|---------|---------|
 | `TEL_HOST` | `ambisonic-box` | name shown on the dashboard + in alerts |
 | `COMPOSE_PROJECT_NAME` | `ambi-box` | compose project label used to find containers |
-| `FFMPEG_FLAGS` | none | parsed for reported resolution/bitrate (pass the same value `earshot` gets) |
 | `BOT_TOKEN` / `CHAT_ID` | none | Telegram; unset ⇒ alerting disabled |
 | `TEL_INTERVAL` | `60` | seconds between collections |
 | `TEL_PORT` | `8090` | dashboard port |

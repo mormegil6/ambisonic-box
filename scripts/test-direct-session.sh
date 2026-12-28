@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Conformance suite for the DIRECT contribution path's session protocol
-# (telemetry's /gw/session/claim|beat|done, and earshot's peer-gated
+# (telemetry's /gw/session/claim|beat|done|reject, and earshot's peer-gated
 # listeners). Design and rationale: guest-direct-dash-design.md in the
 # deployment repo.
 #
