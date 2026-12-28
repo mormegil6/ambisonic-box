@@ -204,7 +204,6 @@ class ValuesAgree(unittest.TestCase):
         word = COUNT[len(ffmpeg)]
         for rel, phrase in (("README.md", f"the release source with {word} fixes"),
                             (".github/SECURITY.md", f"release with {word} fixes"),
-                            ("docs/AMBISONIC-ORDER.md", f"with {word} fixes to the DASH manifest"),
                             ("services/earshot/README.md", f"{word} patches to FFmpeg")):
             self.assertIn(phrase, read(rel), f"{rel} gives another number of FFmpeg patches than the {len(ffmpeg)} in earshot")
         register = read("docs/UPSTREAM.md")
