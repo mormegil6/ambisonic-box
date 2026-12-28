@@ -1,4 +1,8 @@
-# A restarted earshot container
+# Tests of the earshot image
+
+Both need docker and an earshot image, `ambi-box-earshot:local` unless you name another, and CI runs them on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
+
+## A restarted container
 
 Under `PACKAGER=gpac` earshot keeps the running show in a state file, which holds the show's start time. A restart of the container, for example after a reboot of the host, begins a new show, so that file must be gone by then. If it stays, the next show carries the old start time and players ask for segments that do not exist.
 
@@ -6,6 +10,14 @@ Under `PACKAGER=gpac` earshot keeps the running show in a state file, which hold
 tests/earshot/test_restart_state.sh [image]
 ```
 
-It needs docker and an earshot image, `ambi-box-earshot:local` unless you name another. It starts the container with the capabilities [docker-compose.yml](../../docker-compose.yml) gives it, because the fault it guards against appears only with those, leaves a state behind, restarts the container, and checks that the state is gone and that nginx's user can write a new one. It takes a few seconds.
+It starts the container with the capabilities [docker-compose.yml](../../docker-compose.yml) gives it, because the fault it guards against appears only with those, leaves a state behind, restarts the container, and checks that the state is gone and that nginx's user can write a new one. It takes a few seconds.
 
-CI runs it on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
+## A still, silent stream
+
+A still picture with silence is very little data. GPAC must package it as it arrives, but as released it waits for 5000 bytes at a time when it reads from standard input, and players get no segments for many seconds. Earshot carries a patch for GPAC that ends the wait (`13-stdin-non-blocking.patch`).
+
+```bash
+tests/earshot/test_sparse_input.sh [image]
+```
+
+It runs the image's own `dash-package.sh` on 16 seconds of a still picture with first-order silence and counts the segments that are there after 14 seconds. It takes about 20 seconds.
