@@ -28,6 +28,12 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # CodeQL's steps refuse to run together in different versions, so they
+    # move in one pull request
+    groups:
+      codeql:
+        patterns:
+          - 'github/codeql-action/*'
     commit-message:
       prefix: 'CI'
     labels:
