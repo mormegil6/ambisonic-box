@@ -5,8 +5,10 @@ name: integration
 # are the point of having CI at all - but they are also slow and stateful, so
 # they do not run on every push to a topic branch.
 #
-#   test-pipeline.sh       ~3 min once images exist. Runs on PRs, main and
-#                          release tags.
+#   test-pipeline.sh       ~3 min once images exist. Runs on PRs, main, nightly and
+#                          release tags. The same job then runs
+#                          check-standards.sh on the live stream under each
+#                          packager, about a minute.
 #   test-direct-session.sh, test-srt-ingest.sh, test-defaults.sh
 #                          the direct SRT route, a real SRT push on both routes
 #                          and a fresh install. Runs with test-pipeline.sh.
@@ -122,6 +124,27 @@ jobs:
 
       - name: test-pipeline.sh
         run: ./scripts/test-pipeline.sh
+
+      # Both packagers, on the demo loop's own stream. MP4Box, Compliance
+      # Warden and the DASH-IF validator are not on the runner, so their rows
+      # say SKIP; the schema, segment durations, languages and brands
+      # are what this step checks.
+      - name: check-standards.sh (the live manifest and segments, under each packager)
+        run: |
+          command -v xmllint >/dev/null || sudo apt-get install -y -qq libxml2-utils
+          for packager in ffmpeg gpac; do
+            echo "::group::PACKAGER=$packager"
+            PACKAGER=$packager docker compose up -d
+            for _ in $(seq 1 45); do
+              n=$(find output -name '*stream0*' ! -name '*init*' | wc -l)
+              if [ "$n" -ge 6 ] && ls output/*.mpd >/dev/null 2>&1; then break; fi
+              sleep 2
+            done
+            OUT=$RUNNER_TEMP/standards-$packager ./scripts/check-standards.sh
+            cat "$RUNNER_TEMP/standards-$packager/summary.tsv"
+            docker compose down
+            echo "::endgroup::"
+          done
 
       - name: diagnostics on failure
         if: failure()
