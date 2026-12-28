@@ -14,7 +14,8 @@ key=$(sed -n 's/^RTMP_OWNER_KEY=//p' .env | tail -1)
 [ -n "$key" ] || { echo "no RTMP_OWNER_KEY in .env" >&2; exit 2; }
 img=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q earshot)")
 net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(docker compose ps -q rtmp-ingest)" | cut -d' ' -f1)
-before=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+newest_run() { find output -maxdepth 1 -name 'run[0-9]*' | sed -n 's|^output/\(run[0-9]*\).*|\1|p' | sort -u | tail -1; }
+before=$(newest_run || true)
 AVSYNC_KEY=$key docker run --rm -e AVSYNC_KEY --network "$net" --entrypoint sh "$img" -c \
   'exec ffmpeg "$@" "rtmp://rtmp-ingest:1935/owner/avsync?token=$AVSYNC_KEY"' sh -hide_banner -loglevel error -re \
   -f lavfi -i "color=black:size=640x320:rate=30,drawbox=enable='between(mod(t,2),1,1.1)':color=white:t=fill" \
@@ -23,7 +24,7 @@ AVSYNC_KEY=$key docker run --rm -e AVSYNC_KEY --network "$net" --entrypoint sh "
   -map 0:v -map "[o]" -c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 2M -g 60 -keyint_min 60 "$@" \
   -c:a aac -b:a 256k -ar 48000 -t 25 -f flv 2>&1 | sed -E 's/(token=)[^ &"]*/\1***/g' >&2
 sleep 8
-after=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+after=$(newest_run || true)
 mkdir -p "$out"
 if [ -n "$after" ]; then
   [ "$after" != "$before" ] || { echo "no new run in output/ (before $before)" >&2; exit 1; }
@@ -31,4 +32,4 @@ if [ -n "$after" ]; then
 else
   cp output/init-stream* output/chunk-stream* output/*.mpd "$out"/   # the ffmpeg packager writes no run prefix
 fi
-echo "$(ls "$out" | grep -c 'chunk-stream1') audio segments in $out"
+echo "$(find "$out" -maxdepth 1 -name '*chunk-stream1*' | wc -l | tr -d ' ') audio segments in $out"

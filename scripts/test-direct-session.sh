@@ -23,7 +23,7 @@
 # Needs:  the stack up, GUEST_ENABLED=1 and GUEST_GW_SECRET set in .env.
 # Leaves: the guest slot free and the owner latch clear.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 PROJECT="$(grep -m1 '^name:' docker-compose.yml | awk '{print $2}')"
 PROJECT="${PROJECT:-ambi-box}"
@@ -39,7 +39,7 @@ note() { printf '       %s\n' "$1"; }
 head_() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 [ -n "$SECRET" ] || { echo "GUEST_GW_SECRET is not set in .env - the session routes fail closed without it."; exit 1; }
-docker ps --format '{{.Names}}' | grep -q "^${GUEST_GW}$" || { echo "guest gateway container ${GUEST_GW} is not running"; exit 1; }
+docker ps --format '{{.Names}}' | grep "^${GUEST_GW}$" >/dev/null || { echo "guest gateway container ${GUEST_GW} is not running"; exit 1; }
 
 # One helper for every call: run it FROM a container, because the identity
 # telemetry authenticates is the peer address of the connection, so where the
@@ -84,7 +84,7 @@ reset_slot() {
     for _ in $(seq 1 30); do
         sleep 1
         r=$(call "$GUEST_GW" "/rtmp/guest/precheck-snapshot")
-        echo "$r" | grep -q '"available": true' && return 0
+        echo "$r" | grep '"available": true' >/dev/null && return 0
     done
     return 1
 }
@@ -171,7 +171,7 @@ else
     r=$(call "$GUEST_GW" "/gw/session/beat?session=$GSID")
     [ "$(code "$r")" = "403" ] && ok "the preempted guest's beat carries the kill" \
                                || bad "preempted guest beat got $(code "$r"), expected 403"
-    echo "$r" | grep -q "owner broadcast" \
+    echo "$r" | grep "owner broadcast" >/dev/null \
         && ok "and it carries the no-cooldown reason (the guest is innocent)" \
         || note "reason not visible in the body: $r"
     call "$GUEST_GW" "/gw/session/done?session=$GSID" >/dev/null
@@ -216,12 +216,12 @@ head_ "7. earshot's listeners admit only the gateways (BLOCKER 2)"
 docker run --rm --network "${PROJECT}_default" alpine:3.25 sh -c \
   "apk add --update netcat-openbsd >/dev/null 2>&1; echo squat | timeout 3 nc earshot 9100" >/dev/null 2>&1
 sleep 2
-if docker exec "${PROJECT}-earshot-1" sh -c "tail -20 /tmp/nginx_rtmp_ffmpeg_log 2>/dev/null" | grep -q "rejected connection"; then
+if docker exec "${PROJECT}-earshot-1" sh -c "tail -20 /tmp/nginx_rtmp_ffmpeg_log 2>/dev/null" | grep "rejected connection" >/dev/null; then
     ok "a non-gateway TCP connection to :9100 is rejected and logged"
 else
     bad "no rejection logged for the squatter connection"
 fi
-if docker exec "${PROJECT}-earshot-1" sh -c "netstat -tln 2>/dev/null | grep -c ':9100'" | grep -q '^1$'; then
+if docker exec "${PROJECT}-earshot-1" sh -c "netstat -tln 2>/dev/null | grep -c ':9100'" | grep '^1$' >/dev/null; then
     ok "and the listener re-armed afterwards (a prober cannot wedge the port)"
 else
     bad ":9100 is not listening after the rejected connection"

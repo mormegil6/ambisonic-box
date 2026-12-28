@@ -60,6 +60,8 @@ _E13="${_A}*0.6123724*cos(${_TH})*cos(${_PH})*(5*sin(${_PH})*sin(${_PH})-1)"
 _E14="${_A}*1.9364917*cos(2*${_TH})*sin(${_PH})*cos(${_PH})*cos(${_PH})"
 _E15="${_A}*0.7905694*cos(3*${_TH})*cos(${_PH})*cos(${_PH})*cos(${_PH})"
 
+# The scripts that source this file use it.
+# shellcheck disable=SC2034
 DEMO_GRAPH="color=c=black:size=2048x1024:rate=30:duration=${DEMO_DUR}[bg];\
 testsrc2=size=512x256:rate=30:duration=${DEMO_DUR},format=rgba,\
 v360=input=flat:ih_fov=75:iv_fov=37.5:output=equirect:w=2048:h=1024:alpha_mask=1[scr];\
@@ -79,4 +81,6 @@ channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3[
 # into it. (On FFmpeg 7.1 the opposite held for this aeval graph: -ac 16 was
 # needed, or the PCE came out malformed.)
 # NB: word-splitting of this string is intentional at the call site.
+# The scripts that source this file use it.
+# shellcheck disable=SC2034
 DEMO_ENC="-c:v libx264 -preset veryfast -pix_fmt yuv420p -b:v 1M -g 60 -keyint_min 60 -c:a aac -strict -2 -b:a 512k -movflags +faststart"

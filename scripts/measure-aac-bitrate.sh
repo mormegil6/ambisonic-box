@@ -47,7 +47,7 @@ set -uo pipefail
 # pick_start() resolves scripts/pick-excerpt.py relative to $PWD, and the paths
 # below are $PWD-relative, so this must come before both.
 SELF=$(cd "$(dirname "$0")" && pwd)
-cd "$SELF/.."
+cd "$SELF/.." || exit 1
 
 AQ=${AMBIQUAL_DIR:-$HOME/Downloads-repos/Ambiqual}
 # The corpus path, the five recordings and the window picker are shared with
@@ -136,7 +136,7 @@ for it in $ITEMS; do
         total=$(( kb * 16 ))
 
         # --- curve 1: the contribution leg alone ---
-        enc="$W/${it}_aac${kb}.m4a"; deg="$W/${it}_aac${kb}.wav"
+        deg="$W/${it}_aac${kb}.wav"
         if [ ! -f "$deg" ]; then
             FF -v error -y -i "/w/${it}_ref.wav" \
                 -af "channelmap=map=0|1|2|3|4|5|6|7|8|9|10|11|12|13|14|15:channel_layout=ambisonic 3" \
@@ -158,7 +158,7 @@ for it in $ITEMS; do
         printf '%s\taac\t%s\t%s\t%s\n' "$it" "$kb" "${lq:-ERR}" "${la:-ERR}" | tee -a "$OUT"
 
         # --- curve 2: what the viewer actually gets (AAC then Opus) ---
-        cenc="$W/${it}_casc${kb}.webm"; cdeg="$W/${it}_casc${kb}.wav"
+        cdeg="$W/${it}_casc${kb}.wav"
         if [ ! -f "$cdeg" ]; then
             FF -v error -y -i "/w/${it}_aac${kb}.wav" -c:a libopus \
                 -mapping_family 255 -b:a 1536k "/w/${it}_casc${kb}.webm" || continue

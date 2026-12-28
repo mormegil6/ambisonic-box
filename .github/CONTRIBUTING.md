@@ -85,7 +85,7 @@ Two gitignored directories at the repo root, with opposite guarantees.
 
 Four workflows check a change (`hygiene`, `build`, `integration` and `security`), all described in [docs/CI.md](../docs/CI.md). The checks most likely to surprise a first contribution:
 
-- **shell, python and yaml must parse**, and `shellcheck` must be clean at error level.
+- **shell, python and yaml must parse**, and `shellcheck -S warning` must report nothing.
 - **Retired identifiers must not come back.** A rename in 2026 left stragglers behind three manual sweeps, so a gate now refuses them. It matches uses rather than mentions, so writing about an old name in a comment is fine.
 - **The docs must agree with the code.** `docker-compose.yml`'s `FFMPEG_FLAGS` fallback is the single source of truth for video codec policy; README and `.env.example` must not contradict it. They drifted apart once and the shipped stack failed its own test as a result.
 - **Every image must build on `linux/arm64`.** A Raspberry Pi 4 is a supported target, so `build` builds every image natively on arm64 as well as amd64, and an amd64-only base image or package fails the pull request that brings it in.

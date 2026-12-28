@@ -48,7 +48,7 @@
 # loop-source, plus every pusher's log, are saved before telemetry is
 # recreated, in $GUEST_TEST_LOGDIR (default scratch/guest-test-logs/<time>).
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 CYCLES=${CYCLES:-10}
 TG_GRACE=${TG_GRACE:-10}          # test-run reconnect window (prod: 120)
@@ -579,6 +579,7 @@ if wait_for "$label: guest live" 30 st_is live; then
     echo "$r1" | grep -q '"ok": true' || fail "$label: first report not accepted ($r1)"
     r2=$(curl -s -X POST -H "X-Viewer-IP: 198.51.100.20" -H "X-Viewer-CC: DE" "$TEL/api/guest/report")
     r3=$(curl -s -X POST -H "X-Viewer-IP: 198.51.100.20" -H "X-Viewer-CC: DE" "$TEL/api/guest/report")
+    echo "$r3" | grep -q '"ok": true' || fail "$label: third report from the same IP refused too early ($r3)"
     r4=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "X-Viewer-IP: 198.51.100.20" "$TEL/api/guest/report")
     [ "$r4" = "429" ] || fail "$label: 4th report from same IP not rate-limited (got $r4)"
     r5=$(curl -s -X POST -H "X-Viewer-IP: 203.0.113.9" -H "X-Viewer-CC: FR" "$TEL/api/guest/report")

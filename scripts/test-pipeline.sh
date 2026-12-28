@@ -147,7 +147,7 @@ cleanup() {
     # let the transcoder notice the publisher is gone before touching output
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         s=$(fetch_stat) || break
-        printf '%s' "$s" | grep -q '<publishing/>' || break
+        printf '%s' "$s" | grep '<publishing/>' >/dev/null || break
         sleep 1
     done
     if [ -n "$marker" ] && [ -f "$marker" ]; then
@@ -253,11 +253,11 @@ if docker compose exec -T loop-source pidof ffmpeg >/dev/null 2>&1; then loop_al
 # container healthy, every test green, and the demo loop silently off the air.
 # This is that coverage. Polling rather than asserting once, since ffmpeg can be
 # alive a second or two before earshot reports the stream.
-if [ "$loop_alive" -eq 1 ] && ! printf '%s' "$stat_xml" | grep -q '<publishing/>'; then
+if [ "$loop_alive" -eq 1 ] && ! printf '%s' "$stat_xml" | grep '<publishing/>' >/dev/null; then
     t0=$(date +%s)
     while :; do
         stat_xml=$(fetch_stat) || pre "stat endpoint went away while checking the demo loop"
-        printf '%s' "$stat_xml" | grep -q '<publishing/>' && break
+        printf '%s' "$stat_xml" | grep '<publishing/>' >/dev/null && break
         if [ $(( $(date +%s) - t0 )) -ge 20 ]; then
             docker compose logs --tail 20 rtmp-ingest 2>&1 | grep 'rtmp-auth-denied' >&2 || true
             pre "loop-source has a live ffmpeg but nothing is publishing after 20s - its own token/name auth is being refused. Check that DASH_NAME reaches rtmp-ingest and matches what loop-source publishes under"
@@ -267,7 +267,7 @@ if [ "$loop_alive" -eq 1 ] && ! printf '%s' "$stat_xml" | grep -q '<publishing/>
     log "demo loop authenticates: its scoped token and stream name are still accepted"
 fi
 
-if printf '%s' "$stat_xml" | grep -q '<publishing/>'; then
+if printf '%s' "$stat_xml" | grep '<publishing/>' >/dev/null; then
     if [ "$loop_alive" -eq 1 ]; then
         log "loop-source is streaming - stopping it for the test"
         restart_loop_source=1   # set BEFORE stop: a failed stop must still restore it
@@ -275,7 +275,7 @@ if printf '%s' "$stat_xml" | grep -q '<publishing/>'; then
         t0=$(date +%s)
         while :; do
             stat_xml=$(fetch_stat) || pre "stat endpoint went away while draining the stream"
-            printf '%s' "$stat_xml" | grep -q '<publishing/>' || break
+            printf '%s' "$stat_xml" | grep '<publishing/>' >/dev/null || break
             [ $(( $(date +%s) - t0 )) -ge "$STOP_PUBLISH_DEADLINE" ] && \
                 pre "stream still active ${STOP_PUBLISH_DEADLINE}s after stopping loop-source"
             sleep 1
@@ -526,7 +526,7 @@ esac
 # re-encoded master must convert"); nothing checked it.
 if [ -f content/demo.mp4 ]; then
     minfo=$( { docker run --rm -v "$PWD/content:/c:ro" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
-                 -hide_banner -i /c/demo.mp4 2>&1 | grep -m1 'Video:'; } || true )
+                 -hide_banner -i /c/demo.mp4 2>&1 | grep 'Video:' | sed -n 1p; } || true )
     case "$minfo" in
         *"(pc,"*|*"(full,"*)
             if [ "$VIDEO_CODEC" = "vp09" ]; then
@@ -621,7 +621,7 @@ if [ -n "$init_v" ] && [ -f "$init_v" ] && [ -n "$chunk_v" ]; then
     # matches nothing returns 1 and kills the run with no message, before the
     # PASS line. That is the third time today the same construct did it.
     vinfo=$( { docker run --rm -v "$PWD/$OUTPUT_DIR:/o" --entrypoint ffmpeg "$EARSHOT_IMAGE" \
-                -hide_banner -i /o/.range.seg 2>&1 | grep -m1 'Video:'; } || true )
+                -hide_banner -i /o/.range.seg 2>&1 | grep 'Video:' | sed -n 1p; } || true )
     rm -f "$OUTPUT_DIR/.range.seg"
     case "$vinfo" in
         *"(pc,"*|*"(full,"*)

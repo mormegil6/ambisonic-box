@@ -72,7 +72,7 @@ ffmpeg -hide_banner -loglevel error -y \
     -c:a pcm_s16le \
     "$WORK/obs-shaped.mov" 2>&1
 ./scripts/merge-obs-tracks.sh --check "$WORK/obs-shaped.mov" \
-    | grep -q "2 track(s), channels per track: 8 8 (total 16)" \
+    | grep "2 track(s), channels per track: 8 8 (total 16)" >/dev/null \
     || fail "synthetic input does not have the expected 2x8 shape"
 
 tone_check() { # <file> <channels> [base]
@@ -128,7 +128,7 @@ if [ "$E2E" -eq 0 ]; then
 fi
 
 echo "[5/5] e2e: push through rtmp-ingest -> earshot, verify the emitted DASH audio"
-docker compose ps --format '{{.Name}} {{.State}}' 2>/dev/null | grep -q "earshot.*running" \
+docker compose ps --format '{{.Name}} {{.State}}' 2>/dev/null | grep "earshot.*running" >/dev/null \
     || { echo "the compose stack is not running - start it first (docker compose up -d)" >&2; exit 2; }
 
 env_get() {
@@ -142,7 +142,7 @@ RTMP_OWNER_KEY="${RTMP_OWNER_KEY:-$(env_get RTMP_OWNER_KEY)}"
 DASH_NAME="${DASH_NAME:-$(env_get DASH_NAME)}";   DASH_NAME="${DASH_NAME:-hoast_demo}"
 
 LOOP_WAS_RUNNING=0
-if docker compose ps --format '{{.Name}} {{.State}}' | grep -q "loop-source.*running"; then
+if docker compose ps --format '{{.Name}} {{.State}}' | grep "loop-source.*running" >/dev/null; then
     LOOP_WAS_RUNNING=1
     echo "  stopping loop-source for publish exclusivity"
     docker compose stop loop-source >/dev/null 2>&1

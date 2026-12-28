@@ -90,9 +90,9 @@ else
     ff() { docker run --rm -v "$PWD/$WORK:/w" --entrypoint ffmpeg "$EARSHOT_IMAGE" "$@"; }
 fi
 command -v python3 >/dev/null || { echo "python3 required" >&2; exit 2; }
-docker compose ps --format '{{.Service}} {{.State}}' | grep -q "earshot running" \
+docker compose ps --format '{{.Service}} {{.State}}' | grep "earshot running" >/dev/null \
     || { echo "compose stack not running (docker compose up -d)" >&2; exit 2; }
-docker compose ps --format '{{.Service}} {{.State}}' | grep -q "srt-gateway running" \
+docker compose ps --format '{{.Service}} {{.State}}' | grep "srt-gateway running" >/dev/null \
     || { echo "srt-gateway not running" >&2; exit 2; }
 # The SRT callers below run ffmpeg from the image the running srt-gateway was
 # started from, by ID, for the same reason as EARSHOT_IMAGE above.
@@ -105,7 +105,7 @@ fi
 GWSTATUS=$(docker compose exec -T srt-gateway python3 -c \
     "import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8091/status', timeout=3).read().decode())")
 echo "  gateway: $GWSTATUS"
-echo "$GWSTATUS" | grep -q '"enabled": true' \
+echo "$GWSTATUS" | grep '"enabled": true' >/dev/null \
     || { echo "gateway idle - set SRT_ENABLED=1 and recreate (the direct route also needs GUEST_GW_SECRET)" >&2; exit 2; }
 curl -sf --max-time 3 "$TEL/api/live" >/dev/null \
     || { echo "telemetry not reachable on $TEL" >&2; exit 2; }
@@ -195,10 +195,10 @@ for _ in $(seq 1 30); do
     sleep 2
     STATE=$(curl -s --max-time 3 "$TEL/api/live" || true)
     SIDNAME=$(printf '%s' "$STATE" | sed -n 's/.*"name": "\([^"]*\)".*/\1/p')
-    if [ -n "$SIDNAME" ] && echo "$STATE" | grep -q '"state": "live"'; then
+    if [ -n "$SIDNAME" ] && echo "$STATE" | grep '"state": "live"' >/dev/null; then
         ADOPTED=1; break
     fi
-    docker ps -q --no-trunc --filter name="$CALLER" | grep -q . \
+    docker ps -q --no-trunc --filter name="$CALLER" | grep . >/dev/null \
         || fail "caller exited before adoption (rejected? check srt-gateway logs)"
 done
 [ "$ADOPTED" -eq 1 ] || fail "session never adopted (state: $(curl -s $TEL/api/live))"
@@ -250,7 +250,7 @@ echo "  adopted: hostile streamid sanitised to '$SIDNAME' and live"
 # what is actually running.
 GUEST_DIRECT=$(docker inspect "${PROJECT}-srt-gateway-1" \
     --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null \
-    | grep -m1 '^SRT_DIRECT=' | cut -d= -f2 | tr -d '[:space:]')
+    | grep '^SRT_DIRECT=' | sed -n 1p | cut -d= -f2 | tr -d '[:space:]')
 GUEST_DIRECT=${GUEST_DIRECT:-0}
 
 if [ "$GUEST_DIRECT" = "1" ]; then
@@ -311,7 +311,7 @@ while :; do
         # The second newest by time, not by name: the session numbers its
         # chunks from 1 again, so a name sort would put the demo's higher
         # numbers last. The newest may still be in the writing.
-        CHUNK=$(ls -t $(find output -maxdepth 1 -name "${RUN}chunk-stream1-*" ! -name '*.tmp' -newer "$INIT") | sed -n 2p)
+        CHUNK=$(find output -maxdepth 1 -name "${RUN}chunk-stream1-*" ! -name '*.tmp' -newer "$INIT" -exec ls -t {} + | sed -n 2p)
         break
     fi
     if [ $(( $(date +%s) - t0 )) -ge "$SEGDEADLINE" ]; then
@@ -364,7 +364,7 @@ timeout 15 docker run --rm --network "$NET" \
 RC=$?
 set -e
 [ "$RC" -ne 0 ] || fail "second caller was accepted while a session was live"
-curl -s --max-time 3 "$TEL/api/live" | grep -q "\"name\": \"$SIDNAME\"" \
+curl -s --max-time 3 "$TEL/api/live" | grep "\"name\": \"$SIDNAME\"" >/dev/null \
     || fail "first session lost during the second-caller probe"
 echo "  rejected (rc=$RC), first session intact"
 
@@ -376,7 +376,7 @@ curl -s -X POST --max-time 5 "$TEL/api/guest/kill" >/dev/null
 ENDED=0
 for _ in $(seq 1 15); do
     sleep 2
-    curl -s --max-time 3 "$TEL/api/live" | grep -q '"state": "live"' || { ENDED=1; break; }
+    curl -s --max-time 3 "$TEL/api/live" | grep '"state": "live"' >/dev/null || { ENDED=1; break; }
 done
 docker rm -f "$CALLER" >/dev/null 2>&1 || true
 [ "$ENDED" -eq 1 ] || fail "session still live 30s after the kill"

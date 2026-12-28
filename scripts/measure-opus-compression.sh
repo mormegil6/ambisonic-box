@@ -20,7 +20,7 @@ set -uo pipefail
 # $0 is relative to the ORIGINAL cwd, so resolve it before cd'ing away:
 # otherwise a run from any other directory re-resolves it against the repo root.
 SELF=$(cd "$(dirname "$0")" && pwd)
-cd "$SELF/.."
+cd "$SELF/.." || exit 1
 # AMBIQUAL is not vendored: it is a separate GPL-free research tool with its
 # own dependencies, and it needs a local patch to run at all (see RESULTS.md).
 AQ=${AMBIQUAL_DIR:-$HOME/Downloads-repos/Ambiqual}

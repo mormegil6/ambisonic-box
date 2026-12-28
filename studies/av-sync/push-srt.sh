@@ -9,11 +9,12 @@ src=$(cd "$(dirname "$1")" && pwd)/$(basename "$1"); out=$2
 cd "$(git rev-parse --show-toplevel)"
 img=$(docker inspect -f '{{.Config.Image}}' "$(docker compose ps -q srt-gateway)")
 net=$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$(docker compose ps -q srt-gateway)" | cut -d' ' -f1)
-before=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+newest_run() { find output -maxdepth 1 -name 'run[0-9]*' | sed -n 's|^output/\(run[0-9]*\).*|\1|p' | sort -u | tail -1; }
+before=$(newest_run || true)
 docker run --rm --network "$net" -v "$(dirname "$src"):/w:ro" --entrypoint ffmpeg "$img" -hide_banner -loglevel error \
   -re -i "/w/$(basename "$src")" -map 0 -c copy -f mpegts "srt://srt-gateway:8890?mode=caller&streamid=avsync&latency=2000000"
 sleep 10
-after=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+after=$(newest_run || true)
 mkdir -p "$out"
 if [ -n "$after" ]; then
   [ "$after" != "$before" ] || { echo "no new run in output/ (before $before)" >&2; exit 1; }
@@ -21,4 +22,4 @@ if [ -n "$after" ]; then
 else
   cp output/* "$out"/   # the ffmpeg packager writes no run prefix
 fi
-echo "$(ls "$out" | grep -c 'chunk-stream1') audio segments in $out"
+echo "$(find "$out" -maxdepth 1 -name '*chunk-stream1*' | wc -l | tr -d ' ') audio segments in $out"

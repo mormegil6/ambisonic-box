@@ -67,7 +67,7 @@ for t in $above; do
     if out=$(gh api -H 'Accept: application/vnd.github.raw' \
                "repos/$repo/contents/telemetry/VERSION?ref=refs/tags/$t" 2>&1); then
         v=$(printf '%s' "$out" | tr -d ' \t\r\n')
-    elif printf '%s' "$out" | grep -q 'HTTP 404'; then
+    elif printf '%s' "$out" | grep 'HTTP 404' >/dev/null; then
         v='(no telemetry/VERSION)'
     else
         echo "could not read telemetry/VERSION at $t: $out" >&2

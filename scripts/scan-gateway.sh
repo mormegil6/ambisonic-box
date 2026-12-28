@@ -87,7 +87,7 @@ fi
 
 echo "== scanning $IMAGE for HIGH/CRITICAL (trivy $TRIVY_VERSION) =="
 REPORT=$(d "docker run --rm \
-    --user \$(id -u):'"$DGID"' \
+    --user \$(id -u):'$DGID' \
     -e TRIVY_CACHE_DIR=/tmp/trivycache \
     -v /var/run/docker.sock:/var/run/docker.sock \
     -v $CACHE:/tmp/trivycache \

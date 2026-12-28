@@ -41,7 +41,7 @@ ORDER=$(python3 -c "import math; n = math.isqrt($CH); print(n - 1 if n * n == $C
 IRS=()
 for f in "$IRDIR"/hoast_o"${ORDER}"_*ch.wav; do [ -f "$f" ] && IRS+=("$f"); done
 [ "${#IRS[@]}" -gt 0 ] || { echo "no decoder filters for order $ORDER in $IRDIR" >&2; exit 2; }
-ffmpeg -hide_banner -h filter=afir 2>/dev/null | grep -q irnorm \
+ffmpeg -hide_banner -h filter=afir 2>/dev/null | grep irnorm >/dev/null \
     || { echo "needs FFmpeg 7.0 or later: this ffmpeg's afir has no irnorm option" >&2; exit 2; }
 
 # the filter graph for one heading: turn the field, filter each channel with its

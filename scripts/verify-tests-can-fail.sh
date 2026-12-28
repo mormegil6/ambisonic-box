@@ -33,7 +33,7 @@
 #   LIST=1 ./scripts/verify-tests-can-fail.sh     print the table and exit
 # Exit: 0 every mutation was caught, 1 one or more were NOT, 2 precondition.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 FILTER="${1:-}"
 
@@ -210,8 +210,8 @@ REBUILT=()
 trap restore_all EXIT
 
 await_guest_slot() {
-    local i st g
-    for i in $(seq 1 40); do
+    local st g
+    for _ in $(seq 1 40); do
         st=$(docker compose exec -T rtmp-ingest wget -qSO- --timeout=5 \
             "http://telemetry:8090/rtmp/guest/publish?app=guest&name=canfailprobe&addr=203.0.113.251" 2>&1 \
             | awk '/HTTP\//{print $2; exit}')
@@ -303,7 +303,7 @@ PY
         echo "  *** NOT CAUGHT: $suite passed with the product deliberately broken."
         echo "      The assertion for '$expect' is not doing anything."
         MISS=$((MISS+1))
-    elif printf '%s' "$out" | grep -qF "$expect"; then
+    elif printf '%s' "$out" | grep -F "$expect" >/dev/null; then
         echo "  caught, and for the right reason ($expect)"
         PASS=$((PASS+1))
     else

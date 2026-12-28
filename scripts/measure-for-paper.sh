@@ -35,7 +35,7 @@
 # Usage: scripts/measure-for-paper.sh [out-dir]
 #   default out-dir: docs/measurements/<commit-or-tag>
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 TAG=$(git describe --tags --exact-match 2>/dev/null || true)
 SHA=$(git rev-parse --short HEAD)

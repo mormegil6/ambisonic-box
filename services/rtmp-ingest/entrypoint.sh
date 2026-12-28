@@ -70,6 +70,7 @@ esac
 # else than the key. Space and control characters cannot travel in a stream
 # key either. Keys from scripts/setup.sh are hexadecimal and never hit this.
 for var in RTMP_OWNER_KEY LOOP_SOURCE_KEY; do
+    val=""
     eval "val=\${$var}"
     case "$val" in
         *[\'\\\$\;{}\ ]*|*[![:print:]]*)

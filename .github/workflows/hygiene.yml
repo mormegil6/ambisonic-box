@@ -33,7 +33,7 @@ jobs:
           done < <(git ls-files '*.sh')
           exit $fail
 
-      - name: shellcheck (errors fail, warnings shown)
+      - name: shellcheck (errors and warnings fail)
         run: |
           shellcheck --version
           # services/earshot/src is a submodule now (mormegil6/Earshot fork,
@@ -43,12 +43,10 @@ jobs:
           # was a vendored copy and its scripts showed up as this repo's own.
           mapfile -t files < <(git ls-files '*.sh')
           printf '  linting %d scripts\n' "${#files[@]}"
-          # -S error keeps this a gate rather than a wall of style notes. The
-          # migration-script incident that motivated it (`[ -e X ] && mv X Y`
-          # under set -e) is SC2015-class, which is a warning, so warnings are
-          # printed for visibility but only errors fail the job.
-          shellcheck -S warning "${files[@]}" || true
-          shellcheck -S error "${files[@]}"
+          # Warnings fail too, since 2026-12-28, when the last of them were fixed.
+          # A warning that does not apply gets a `# shellcheck disable=` line
+          # with the reason. Notes at info and style level are not shown.
+          shellcheck -S warning "${files[@]}"
 
       - name: python syntax
         run: |

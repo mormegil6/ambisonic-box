@@ -8,14 +8,15 @@
 set -eu
 out=$1
 cd "$(git rev-parse --show-toplevel)"
-before=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+newest_run() { find output -maxdepth 1 -name 'run[0-9]*' | sed -n 's|^output/\(run[0-9]*\).*|\1|p' | sort -u | tail -1; }
+before=$(newest_run || true)
 open -n -a OBS --args --profile "${PROFILE:-avsync-test}" --collection "${COLLECTION:-avsync-test}" \
   --startstreaming --disable-shutdown-check --minimize-to-tray
 sleep 50
 osascript -e 'quit app "OBS"'
 sleep 12
 if pgrep -x OBS >/dev/null; then echo "OBS is still running" >&2; fi
-after=$(ls output | grep -o '^run[0-9]*' | sort -u | tail -1 || true)
+after=$(newest_run || true)
 [ -n "$after" ] && [ "$after" != "$before" ] || { echo "no new run in output/ (before $before)" >&2; exit 1; }
 mkdir -p "$out"; cp output/"$after"-* "$out"/
-echo "$(ls "$out" | grep -c 'chunk-stream1') audio segments in $out"
+echo "$(find "$out" -maxdepth 1 -name '*chunk-stream1*' | wc -l | tr -d ' ') audio segments in $out"

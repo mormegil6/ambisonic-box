@@ -26,7 +26,7 @@
 # Usage: ./scripts/test-defaults.sh
 # Exit: 0 the defaults hold, 1 an assertion failed, 2 precondition.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 2
 
 PROJECT="${COMPOSE_PROJECT_NAME:-ambi-box}"
 TEL=http://127.0.0.1:8090
@@ -35,7 +35,7 @@ ok()   { printf '  PASS  %s\n' "$*"; }
 bad()  { printf '  FAIL  %s\n' "$*"; FAILS=$((FAILS+1)); }
 
 docker compose ps >/dev/null 2>&1 || { echo "compose stack not reachable" >&2; exit 2; }
-docker compose ps --format '{{.Service}} {{.State}}' | grep -q "rtmp-ingest running" \
+docker compose ps --format '{{.Service}} {{.State}}' | grep "rtmp-ingest running" >/dev/null \
     || { echo "rtmp-ingest not running (docker compose up -d)" >&2; exit 2; }
 
 # The assertions below are meaningless if the stack under test has guests ON,
@@ -55,7 +55,7 @@ echo "[1/5] stack is running the default (GUEST_ENABLED=${eff:-unset})"
 #    nginx actually loads - not the template, and not the file on disk.
 echo "[2/5] the guest application does not exist in the ingest config"
 if docker compose exec -T rtmp-ingest sh -c 'cat /run/nginx/nginx.conf 2>/dev/null' 2>/dev/null \
-        | grep -qE '^\s*application\s+guest\s*\{'; then
+        | grep -E '^\s*application\s+guest\s*\{' >/dev/null; then
     bad "a 'guest' application IS declared in the running nginx config"
 else
     ok "no guest application in the config nginx loaded"
@@ -114,7 +114,7 @@ else
     done
     # the nav pill is stripped from the served page, so the feature leaves no
     # visible trace either
-    if curl -s --max-time 5 "$PLAYER/" 2>/dev/null | grep -q 'href="/vod/"'; then
+    if curl -s --max-time 5 "$PLAYER/" 2>/dev/null | grep 'href="/vod/"' >/dev/null; then
         bad "the served page still advertises a VOD link"
     else
         ok "no VOD link on the served page"
