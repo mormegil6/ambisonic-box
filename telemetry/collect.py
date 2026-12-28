@@ -1494,6 +1494,9 @@ PROJECTIONS = ("360-2d", "360-3d", "180-2d", "180-3d")
 # saved that way. Applied wherever a value comes in (_projection_check, the
 # saved owner_projection.json), so everything past that sees one spelling.
 PROJECTION_ALIASES = {"360": "360-2d", "180": "180-2d"}
+# The two spellings of the field, the second with the prefix Haivision's
+# access control asks of custom keys. The gateway carries the same pair.
+PROJECTION_KEYS = ("projection", "user_projection")
 PROJECTION_HINT = "use 360-2d, 360-3d, 180-2d or 180-3d"
 _KEEP = object()            # owner_notify: "this callback carries no projection"
 # A sentence for the player page about an OWNER push refused over its
@@ -1519,7 +1522,7 @@ def _split_pub_name(raw):
         # ', projection=180-2d' and 'Projection=180-2d' are the same field:
         # read strictly they would be ignored and the picture shown as a full
         # sphere, with nothing to tell the sender why
-        if k.strip().lower() == "projection" and eq:
+        if k.strip().lower() in PROJECTION_KEYS and eq:
             projection = v
         elif i == 0:
             name = part

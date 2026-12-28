@@ -360,11 +360,18 @@ def sanitize(name):
     return name or "guest"
 
 
+# The two spellings of the field. Haivision's access control asks custom keys
+# to start with user_ so that they never meet a key a later version defines.
+# Telemetry carries the same pair.
+PROJECTION_KEYS = ("projection", "user_projection")
+
+
 def parse_streamid(sid):
     """-> (name, projection). The streamid is a bare name or the Haivision
     access-control form '#!::r=name,m=publish', and either may carry one more
     comma-separated field, projection=<value>, saying how the picture is laid
-    out: 'owner,projection=180-3d' or '#!::r=owner,projection=180-3d'.
+    out: 'owner,projection=180-3d' or '#!::r=owner,projection=180-3d'. The
+    field may also be spelled user_projection.
     projection is the sender's text exactly as sent, or None when the field is
     absent; check_projection() decides what it means. Other fields are
     ignored."""
@@ -377,7 +384,7 @@ def parse_streamid(sid):
         # ', projection=180-2d' and 'Projection=180-2d' are the same field:
         # read strictly they would be ignored and the picture shown as a full
         # sphere, with nothing to tell the sender why
-        if k.strip().lower() == "projection" and eq:
+        if k.strip().lower() in PROJECTION_KEYS and eq:
             projection = v
         elif bare and i == 0:
             name = part

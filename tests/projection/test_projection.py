@@ -508,12 +508,19 @@ class TelemetryState(unittest.TestCase):
                      "k,x=1,projection=180-2d", "k,projection=180-2d,x=1",
                      "projection=180-2d", "k,projection=180-2d,projection=360-2d", "",
                      "k, projection=180-2d", "k,Projection=180-2d", "k,PROJECTION =180-2d",
-                     "k,xprojection=180-2d", "k,projection=180", "k,projection=360"):
+                     "k,xprojection=180-2d", "k,projection=180", "k,projection=360",
+                     "k,user_projection=180-2d", "k, User_Projection=180-2d",
+                     "k,user_projection=", "user_projection=180-2d"):
             self.assertEqual(tel._split_pub_name(text), gw.parse_streamid(text), text)
         # a space after the comma or a capital letter is still the field: read
         # strictly it would be dropped and the picture shown as 360 in silence
         for text in ("k, projection=180-2d", "k,Projection=180-2d", "k,PROJECTION =180-2d"):
             self.assertEqual(tel._split_pub_name(text), ("k", "180-2d"), text)
+        # the spelling with the prefix the SRT guidelines ask of custom keys
+        self.assertEqual(gw.PROJECTION_KEYS, tel.PROJECTION_KEYS)
+        self.assertEqual(tel._split_pub_name("k,user_projection=180-3d"), ("k", "180-3d"))
+        self.assertEqual(gw.parse_streamid("#!::r=owner,user_projection=180-3d,m=publish"),
+                         ("owner", "180-3d"))
         # the name parsers return the text as sent; an alias is read later
         self.assertEqual(tel._split_pub_name("k,projection=180"), ("k", "180"))
         self.assertEqual(tel._split_pub_name("k,xprojection=180-2d"), ("k", None))

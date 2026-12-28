@@ -54,7 +54,7 @@ settings.load_profile("repo")
 # look for, with random text between them.
 PIECES = st.sampled_from([
     "owner", "guest", ",", "=", "projection", "projection=", "Projection=",
-    ", projection=", "360-2d", "360-3d", "180-2d", "180-3d", "360", "180",
+    ", projection=", ",user_projection=", "360-2d", "360-3d", "180-2d", "180-3d", "360", "180",
     "#!::", "r=", "m=publish", "u=", "?", "&", "token=", "/", "..", ">", "<",
     "\r\n", "\n", "\0", " ", "\t", "%0d%0a", "$name", "`id`", "$(id)", ";",
     "|", "<script>", "'", '"', "\\", "İ", "ſ", "\u200b", "\u202e"])
