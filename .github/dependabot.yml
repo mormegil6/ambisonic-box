@@ -50,3 +50,13 @@ updates:
       prefix: 'images'
     labels:
       - dependencies
+
+  # Hypothesis, for tests/fuzz only
+  - package-ecosystem: pip
+    directory: /tests/fuzz
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: 'tests'
+    labels:
+      - dependencies

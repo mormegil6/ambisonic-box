@@ -114,6 +114,14 @@ jobs:
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 
+      - name: fuzz test of the functions that read a stranger's text (names, projection, headers, log masking)
+        run: |
+          # New texts on every run, so a failure here can be an old bug found
+          # now: the log prints the text that breaks the rule
+          python3 -m venv "$RUNNER_TEMP/fuzz"
+          "$RUNNER_TEMP/fuzz/bin/pip" install -q --require-hashes -r tests/fuzz/requirements.txt
+          "$RUNNER_TEMP/fuzz/bin/python" tests/fuzz/test_untrusted_text.py
+
       - name: yaml parses
         run: |
           python3 - <<'PY'
