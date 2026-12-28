@@ -691,10 +691,10 @@ function sourceShow(t) {
 // Which emptied is the page's own: an attach fires emptied once when the
 // element had a source (the HTML load algorithm fires it only when
 // networkState is not NETWORK_EMPTY), and none on the element's first source.
-// Measured 2026-12-22 in Chrome 159 and Safari 27.2 on the local stack
-// (scratch/periods/emptied-probe.mjs): hoast360.initialize fired no emptied,
-// and each of three switchSource calls fired exactly one, after the call
-// returned, with loadedmetadata 8 to 194 ms after it. So the page's attach
+// Measured 2026-12-22 in Chrome 159 and Safari 27.2 on the local stack:
+// hoast360.initialize fired no emptied, and each of three switchSource calls
+// fired exactly one, after the call returned, with loadedmetadata 8 to 194 ms
+// after it. So the page's attach
 // owes the emptied it causes (ownEmptied), and a later emptied before its
 // source has played is another attach: dash.js's recovery from a decode
 // error, which needs a source that had metadata, is checked from then on

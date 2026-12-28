@@ -1081,7 +1081,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
             // run ended before the next began it waits at the end of the
             // Period (the picture holds still) and then moves to the next
             // Period's start, as dash.js 4.7.4 and 5.3.0 did on the local
-            // stack (2026-12-21, scratch/periods): modelled as a seek that
+            // stack (2026-12-21): modelled as a seek that
             // settles after the gap
             const ends = live.periodStarts.map((st, k) => {
                 const segs = live.listedAll('1', Infinity).filter((x) => x.run === k);

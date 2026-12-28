@@ -1187,8 +1187,8 @@ export const SCENARIOS = [
         // because segment 4's failed bytes were decoded a second time, which
         // delayed segment 5's first decode until segment 4's new bytes were
         // in. A backend that refuses at once instead of decoding the
-        // successor cold fixes this case and breaks two others (notes,
-        // scratch/weak-points/3-retry.md), so it is left marked. Bound
+        // successor cold fixes this case and breaks two others, so it is
+        // left marked. Bound
         // measured on hoast360 e6eb177.
         name: 'two-damaged-once-before-start-slow-device',
         what: 'a slow device (decode 0.7 s), segments 3 and 4 refused on their first fetch only, before the sound starts',
@@ -1991,7 +1991,7 @@ export const SCENARIOS = [
         bound: { kinds: { silent: { n: 9, ms: 10 }, loud: { n: 1, ms: 10, over: 11.24 }, wrong: { n: 2, ms: 10 } }, cleanBeforeS: 1.5 },
     },
     // Safari reports the frame times on another clock under MediaSource,
-    // hundreds of thousands of seconds off (WebKit, scratch/rvfc-clock): the
+    // hundreds of thousands of seconds off (WebKit 336220): the
     // feed must ignore them and keep the sound exact on the element clock.
     {
         name: 'frame-clock-foreign',

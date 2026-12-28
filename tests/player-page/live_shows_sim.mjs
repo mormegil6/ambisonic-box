@@ -121,7 +121,7 @@ class Page {
       order: 3,
       holdStall: (on) => { page.held = !!on; w.lastAt = sim.now; },
       // the first attach: the element's first source fires no emptied, and loadedmetadata after the call returns
-      // (measured 2026-12-22 in Chrome 159 and Safari 27.2, scratch/periods/emptied-probe.mjs)
+      // (measured 2026-12-22 in Chrome 159 and Safari 27.2)
       initialize: () => { page.video = page.newVideo(); page.rate = 1; page.dashShow = sim.api.show; page.note('initialize');
         w.started = true; w.lastAt = sim.now; sim.addTimer(page, tick, 15000, true);
         sim.addTimer(page, () => page.fire('loadedmetadata'), 0, false); },
@@ -143,7 +143,7 @@ class Page {
   // An in-place attach (dash.js's attachSource), by the page (switchSource) or by the player itself (its re-attach):
   // the old source goes at once, and one emptied comes as a task after the call returns (the HTML load algorithm queues
   // it), here at the next 100 ms step, with loadedmetadata after it (measured: one emptied per switchSource in Chrome 159
-  // and Safari 27.2, loadedmetadata 8 to 194 ms later, scratch/periods/emptied-probe.mjs), or page.metaS seconds after
+  // and Safari 27.2, loadedmetadata 8 to 194 ms later), or page.metaS seconds after
   // the call if a scenario sets it. The new source has no data (readyState 1 from its metadata on, 0 before) until it
   // has started, page.startS later (START_S unless a scenario sets it); an attach before that throws the load away and
   // starts it afresh. The player's play() after the attach (_playAfterAttach) ends a pause, here at the emptied.

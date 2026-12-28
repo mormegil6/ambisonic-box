@@ -411,8 +411,8 @@ export class SimElement {
     // drift half a frame against its clock and then skips a frame (a 30 fps
     // clip on a 119.4 Hz Zenfone 9, studies/av-offset, zfl, 2026-12-15),
     // centred on the clock; and foreignMs, a constant added to both times, as
-    // Safari reports them on another clock under MediaSource (WebKit,
-    // scratch/rvfc-clock, 2026-12-14). What it does not model: a frame shown
+    // Safari reports them on another clock under MediaSource (WebKit
+    // 336220, measured 2026-12-14). What it does not model: a frame shown
     // late or not at all, and a report that arrives late.
     frames(opts) {
         this._fr = Object.assign({ fps: 30, refreshHz: 60, swingMs: 0, swingPeriodS: 9, foreignMs: 0 }, opts);
