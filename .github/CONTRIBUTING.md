@@ -10,6 +10,36 @@ Report a bug or suggest a change as an issue. To propose code or documentation, 
 
 For security problems, do not open an issue. See [SECURITY.md](SECURITY.md).
 
+## Reporting a bug
+
+The report form asks for the route, the host, the sender, the version and the logs. These make a report quick to act on:
+
+- **The smallest way to reproduce it.** Best is a command or a short clip that shows the fault on a fresh checkout. If the demo loop shows it, no sender is needed. If it only happens sometimes, say how many times out of how many tries.
+- **What you saw and what you expected**, with the log lines or numbers themselves. Keep a guess about the cause separate from what you observed.
+- **Where it stops happening.** Another browser, the other route, an older release or the same file in plain `ffmpeg` narrows the search a lot.
+
+An incomplete report is still welcome. Say what you could not check.
+
+## Proposing a change
+
+- **Fix the cause.** Explain in the pull request why the fault happens and why the change belongs where you made it. If only a workaround is possible, say so, and say what would let us remove it.
+- **One topic per pull request.** Send an unrelated fix separately, even a small one.
+- **Show that it works.** Give the result before and after the change, and what you ran it on. A claim about speed, load, delay or sound needs a measurement, with the versions, the hardware and the number of runs.
+- **Say what you did not test**, and any limit you know about.
+- **Update the documents and comments** the change makes wrong, in the same pull request.
+
+A fault in a program this stack uses is best fixed in that program. Report it there with a reproduction that does not need this stack, and add a row to [docs/UPSTREAM.md](../docs/UPSTREAM.md). A patch carried here in the meantime links to that report.
+
+## Using AI tools
+
+AI tools are allowed. You are responsible for what you send, whatever wrote it:
+
+- Say in the issue or pull request which tool you used and for what. Spelling and autocomplete do not need a mention.
+- Read and understand every line before you send it, and be ready to explain it in review in your own words.
+- Run the tests and the reproduction yourself. Do not send a result, a log or a link that you have not checked.
+
+Issues and pull requests that nobody has checked may be closed without a review. Other projects have their own rules, and some do not accept AI-assisted work at all, so read theirs before you report anything upstream.
+
 ## Getting it running
 
 ```bash

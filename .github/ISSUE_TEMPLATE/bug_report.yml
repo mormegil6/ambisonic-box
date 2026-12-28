@@ -18,6 +18,19 @@ body:
     validations:
       required: true
 
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: What is the smallest way to make it happen?
+      description: The steps, a command, or a short clip. If it only happens sometimes, say how many times out of how many tries. If you cannot reproduce it, say so.
+      placeholder: |
+        e.g.
+        1. ./scripts/setup.sh, then docker compose up -d
+        2. Start streaming from OBS over SRT, stop after a minute, start again
+        3. The page stays on "waiting for stream" (3 of 3 tries)
+    validations:
+      required: true
+
   - type: dropdown
     id: route
     attributes:
@@ -76,3 +89,9 @@ body:
       options:
         - label: I ran `git submodule update --init` (without it the player will not build)
         - label: I ran `./scripts/setup.sh`, or set `RTMP_OWNER_KEY` myself (rtmp-ingest refuses to start on the committed placeholder)
+
+  - type: input
+    id: ai
+    attributes:
+      label: Did an AI tool help with this report?
+      description: That is allowed. Say which tool and what it did, and check its claims before you send them.
