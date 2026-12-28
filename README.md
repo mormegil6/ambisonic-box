@@ -203,6 +203,10 @@ Measurements and development:
 - [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md): working on the stack
 - [docs/CI.md](docs/CI.md): the CI checks and why each exists
 
+## Feedback and contributing
+
+Report a bug or suggest a change in [GitHub issues](https://github.com/mormegil6/ambisonic-box/issues). Pull requests are welcome; the [contributing guide](.github/CONTRIBUTING.md) says how. For a security problem, follow the [security policy](.github/SECURITY.md) instead of opening an issue.
+
 ## License
 
 Compose files, service configs and scripts in this repository: **Apache 2.0**. The published media is licensed separately, and everything bundled or built keeps its own license:
