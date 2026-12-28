@@ -13,5 +13,6 @@ Automated checks that pass or fail. Each folder has a README saying what it chec
 | [loudness](loudness/README.md) | the player's loudness rule, telemetry's target and meter reading, and earshot's live loudness meter | `python3 tests/loudness/test_loudness.py` |
 | [srt-loss](srt-loss/README.md) | that the 16 channels of an SRT session stay on one sample when the network loses part of it | `python3 tests/srt-loss/test_join_alignment.py` |
 | [earshot](earshot/README.md) | that a restarted earshot container begins without the show state of its last start, that a still, silent stream gets its segments on time, and that GPAC carries only the parts the packager uses | `tests/earshot/test_restart_state.sh`, `tests/earshot/test_sparse_input.sh`, `tests/earshot/test_gpac_parts.sh` |
+| [memcheck](memcheck/README.md) | that damaged streams do not make earshot's FFmpeg and GPAC misuse memory, crash or hang | `tests/memcheck/run.sh` (docker, builds for 10 to 30 minutes the first time) |
 | [projection](projection/README.md) | the picture shape a sender declares, through the SRT gateway and telemetry | `python3 tests/projection/test_projection.py` |
 | [telemetry](telemetry/README.md) | the dashboard, the alerts and what the guest logs keep | one command per file, listed in its README |

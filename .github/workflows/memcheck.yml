@@ -1,0 +1,50 @@
+name: memcheck
+
+# Damaged streams through earshot's FFmpeg and GPAC, built with
+# AddressSanitizer, UndefinedBehaviorSanitizer and asserts
+# (tests/memcheck/README.md). Nightly with new seeds, on demand, and when the
+# check itself or its workflow changes. Not a gate for other work: a new seed can
+# find an old fault, which says nothing about the commit it ran on.
+
+on:
+  schedule:
+    # 02:40 UTC daily, before the nightly integration run
+    - cron: '40 2 * * *'
+  push:
+    branches: [main]
+    paths:
+      - 'tests/memcheck/**'
+      - '.github/workflows/memcheck.yml'
+      - 'services/earshot/src'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'First seed (empty: the run number times 1000)'
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  damaged-streams:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: damaged streams through FFmpeg and GPAC
+        env:
+          SEED: ${{ inputs.seed }}
+        run: |
+          case "$SEED" in *[!0-9]*) echo "::error::the seed is a number"; exit 1 ;; esac
+          tests/memcheck/run.sh "${SEED:-$((GITHUB_RUN_NUMBER * 1000))}" 300 600
+
+      - name: keep the inputs and logs of the faults
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memcheck-faults
+          path: scratch/memcheck-out
+          retention-days: 30
