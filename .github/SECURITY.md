@@ -42,6 +42,13 @@ Not because these do not matter, but because a report here cannot fix them:
 
 Only the current `main` and the most recent tag receive fixes. There are no maintained release branches, and no backports to earlier tags.
 
+## What is encrypted in transit, and what is not
+
+- **SRT with a passphrase** (the owner route) is encrypted with AES, 128 bits by default; the protocol has no shorter key. libsrt does the encryption in counter mode, the only mode it offers when built with GnuTLS, as it is here. This mode hides the content but does not detect a packet changed on the way. There is also no forward secrecy: someone who recorded a session and later learns the passphrase can decrypt the recording. Where that matters, send the stream through a VPN such as WireGuard or Tailscale.
+- **SRT without a passphrase** is not encrypted. That is the default for guests; `SRT_GUEST_PASSPHRASE` turns encryption on for them.
+- **RTMP** is not encrypted at all, and the stream key travels with it in readable form. Use it on a network you trust or through a VPN, and prefer SRT.
+- **The player and the dashboard** are served over plain HTTP. For access from outside, put a reverse proxy or a tunnel with HTTPS in front of the player, and keep the dashboard private.
+
 ## What this project already does
 
 Stated so a reporter can tell a real gap from a deliberate choice:
