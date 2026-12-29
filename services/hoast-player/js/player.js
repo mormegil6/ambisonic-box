@@ -68,7 +68,7 @@ function cannotPlayMessage(probe, what) {
 //
 // What is measured. An on-demand clip carries loudness.json beside its
 // manifest (scripts/package-vod-dash.sh): the loudness of this player's
-// headphone render facing front, and its loudest peak over eight
+// headphone render facing front, and its loudest true peak over eight
 // headings. A live programme is measured by earshot on its W channel
 // (/api/live's loudness.w_lufs, integrated over the session so far), and
 // the player adds LOUDNESS_OFFSETS, the difference between W and its own
@@ -93,7 +93,7 @@ var LOUDNESS_TARGET_DEFAULT = -16;
 // to measure on, and takes order 3's. The dashboard (telemetry/web) carries
 // the same table; tests/loudness checks they agree.
 var LOUDNESS_OFFSETS = { 1: 6.2, 2: 8.6, 3: 9.3, 4: 9.3 };
-var LOUDNESS_PEAK_CEIL = -1;        // dBFS: how far a quiet programme may be raised
+var LOUDNESS_PEAK_CEIL = -1;        // dBTP (AES77-2023): how far a quiet programme may be raised
 var LOUDNESS_MAX_RAISE = 12;        // dB
 var LOUDNESS_MAX_CUT = -24;         // dB
 var LOUDNESS_RAMP_S_PER_DB = 3;     // a 3 dB change takes 9 s
@@ -102,9 +102,9 @@ var LOUDNESS_KEY = 'loudnessNormalisation';
 var loudness = {
     on: true,
     target: LOUDNESS_TARGET_DEFAULT,
-    ceil: LOUDNESS_PEAK_CEIL,   // dBFS, lowered to the limiter's transparent level
+    ceil: LOUDNESS_PEAK_CEIL,   // dBTP, lowered to the limiter's transparent level
     lufs: null,     // the programme on headphones, LUFS
-    peak: null,     // its loudest known peak on headphones, dBFS
+    peak: null,     // its loudest known true peak on headphones, dBTP
     order: null,    // live: the order on air, for LOUDNESS_OFFSETS
     gain: 0,        // dB, as last set
     applied: false  // a gain has been set at least once
@@ -174,14 +174,16 @@ function loudnessFromClip(url) {
         .then(function (j) {
             if (!j) return;
             if (typeof j.lufs === 'number' && isFinite(j.lufs)) loudness.lufs = j.lufs;
-            if (typeof j.peak_dbfs === 'number' && isFinite(j.peak_dbfs))
-                loudness.peak = Math.max(loudness.peak == null ? -Infinity : loudness.peak, j.peak_dbfs);
+            // peak_dbfs: the sample peak, all that a clip measured before v1.8 has
+            var pk = typeof j.peak_dbtp === 'number' ? j.peak_dbtp : j.peak_dbfs;
+            if (typeof pk === 'number' && isFinite(pk))
+                loudness.peak = Math.max(loudness.peak == null ? -Infinity : loudness.peak, pk);
             loudnessApply();
         })
         .catch(function () {});
 }
 
-// The loudest peak the player has heard, read four times a second (the
+// The loudest true peak the player has heard, read four times a second (the
 // meter keeps the last 0.68 s), before the loudness gain and the volume.
 // A hidden tab is read less often by the browser and can miss a peak; the
 // next one heard brings an unsafe raise down at once (loudnessApply).

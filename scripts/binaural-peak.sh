@@ -19,8 +19,9 @@
 # Usage: scripts/binaural-peak.sh CLIP
 #   CLIP: any file ffmpeg reads whose first audio stream is ACN ambisonics of
 #   order 1 to 4 (4, 9, 16 or 25 channels)
-# Prints the peak per heading and the worst, in dBFS. Exits 1 if the worst is
-# above 0 dBFS, i.e. if the clip would clip on headphones, and 2 if it cannot
+# Prints the true peak per heading and the worst, in dBTP (BS.1770-5 Annex 2,
+# ffmpeg's ebur128: the waveform between the samples counts too). Exits 1 if the
+# worst is above 0 dBTP, i.e. if the clip would clip on headphones, and 2 if it cannot
 # measure: no such file, no ambisonic audio, no filters for the order, an
 # ffmpeg older than 7.0 (whose afir has no irnorm), or an ffmpeg error.
 set -euo pipefail
@@ -84,7 +85,7 @@ for i in range(ch):
 for name, idx in (('mid', mid), ('side', side)):
     g.append(''.join(f'[y{i}]' for i in idx) + f'amix=inputs={len(idx)}:normalize=0[{name}]')
 g.append('[mid][side]join=inputs=2:channel_layout=stereo,pan=stereo|c0=c0+c1|c1=c0-c1,'
-         'astats=measure_perchannel=none:measure_overall=Peak_level,ebur128[out]')
+         'ebur128=peak=true[out]')
 print(';'.join(g))
 EOF
 }
@@ -93,22 +94,20 @@ INPUTS=()
 for f in "${IRS[@]}"; do INPUTS+=(-i "$f"); done
 worst=""
 for yaw in 0 45 90 135 180 225 270 315; do
-    # astats, not volumedetect: volumedetect measures in 16-bit and so never
-    # reports anything above 0 dBFS, which is the whole question here
     log=$(ffmpeg -nostdin -hide_banner -nostats -i "$CLIP" "${INPUTS[@]}" -filter_complex "$(graph "$yaw")" \
               -map '[out]' -f null - 2>&1) \
         || { printf '%s\n' "$log" | tail -5 >&2; echo "ffmpeg failed at heading $yaw" >&2; exit 2; }
     # a number, or -inf for digital silence
-    peak=$(printf '%s\n' "$log" | sed -n 's/.*Peak level dB: //p' | tail -1)
+    peak=$(printf '%s\n' "$log" | sed -n 's/^ *Peak: *\(-*[0-9.inf][0-9.inf]*\) dBFS$/\1/p' | tail -1)
     [ -n "$peak" ] || { echo "ffmpeg reported no peak at heading $yaw" >&2; exit 2; }
     # BS.1770 integrated loudness of the stereo render (ebur128's summary)
     lufs=$(printf '%s\n' "$log" | sed -n 's/^ *I: *\(-*[0-9.][0-9.]*\) LUFS$/\1/p' | tail -1)
     [ -n "$lufs" ] || { echo "ffmpeg reported no loudness at heading $yaw" >&2; exit 2; }
     [ "$yaw" = 0 ] && front=$lufs
-    printf 'heading %3s deg: %5.1f dBFS peak, %5.1f LUFS\n' "$yaw" "$peak" "$lufs"
+    printf 'heading %3s deg: %5.1f dBTP, %5.1f LUFS\n' "$yaw" "$peak" "$lufs"
     worst=$(python3 -c "print(max(float('$peak'), float('${worst:-$peak}')))")
 done
-printf 'worst: %.1f dBFS on headphones (order %s)\n' "$worst" "$ORDER"
+printf 'worst: %.1f dBTP on headphones (order %s)\n' "$worst" "$ORDER"
 printf 'loudness: %.1f LUFS on headphones facing front (BS.1770-5, the binaural render measured as stereo)\n' "$front"
 python3 -c "import sys; sys.exit(1 if float('$worst') > 0 else 0)" \
-    || { echo "above 0 dBFS: this clip clips on headphones" >&2; exit 1; }
+    || { echo "above 0 dBTP: this clip clips on headphones" >&2; exit 1; }

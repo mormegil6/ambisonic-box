@@ -47,7 +47,7 @@ ISO means ISO/IEC 23009-1:2019 unless named otherwise; IOP means DASH-IF IOP 4.3
 | Opus in ISO BMFF (draft 0.6.8) 4.3.6.2 | The roll sample group "shall be present"; neither packager writes it. The player does its own pre-roll. | both | Report, after reading the current draft. |
 | RFC 7845 5.1.1.3 | The on-demand clips are family 255, which general-purpose players are told not to play. | n/a | Remake them as family 2. |
 | BT.1359-1 | In the 360 view the sound comes at or just past the 45 ms early limit: 46 to 52 ms early on the iPhone, 41 to 49 ms in Chrome on a Mac. On the iPhone the WebGL path shows the picture about 50 ms later than the flat view, and the player does not yet allow for it ([studies/av-offset](../studies/av-offset/RESULTS.md)). | n/a | Delay the sound by the measured amount while the 360 view is shown, as the player already does for Android's canvas, then measure on the rig. |
-| AES77-2023 Annex C.2 | True peak (−1 dBTP) is neither measured nor limited: the gain is capped by the sample peak and the limiter works on samples ([LOUDNESS.md](LOUDNESS.md#limits)). | n/a | Cap the gain by the true peak. |
+| AES77-2023 Annex C.2 | The player raises a programme only until its true peak reaches −1 dBTP, but its limiter works on samples, so a programme that is too hot already can pass −1 dBTP ([LOUDNESS.md](LOUDNESS.md#limits)). | n/a | A true-peak limiter. |
 
 ## Checking a stream
 

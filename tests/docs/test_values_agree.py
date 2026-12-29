@@ -262,7 +262,7 @@ class ValuesAgree(unittest.TestCase):
         self.says(".env.example", f"Accepted from {low} to {high}")
         ceil, up, down, ramp = (int(number(js, rf"var LOUDNESS_{n} = (\S+);")) for n in
                                 ("PEAK_CEIL", "MAX_RAISE", "MAX_CUT", "RAMP_S_PER_DB"))
-        phrases = [f"The default, {target} LUFS", f"between {low} and {high} LUFS", f"reaches {ceil} dBFS",
+        phrases = [f"The default, {target} LUFS", f"between {low} and {high} LUFS", f"reaches {ceil} dBTP",
                    f"between {down} and +{up} dB", f"{ramp} seconds per dB",
                    f"louder than +{int(target) - down} LUFS", f"quieter than {int(target) - up} LUFS"]
         offsets = dict(re.findall(r"(\d): ([\d.]+)", re.search(r"var LOUDNESS_OFFSETS = \{(.*?)\}", js).group(1)))
@@ -274,7 +274,7 @@ class ValuesAgree(unittest.TestCase):
             a, b = ({k: float(v) for k, v in re.findall(r"(\w+): (-?[\d.]+)", re.search(rf"^const {n} = \{{(.*?)\}}", player, re.M).group(1))}
                     for n in ("LIMITER", "LIMITER_GECKO"))
             self.assertEqual(a["transparentDb"], ceil, "the ceiling in player.js and in the player")
-            phrases += [f"({b['transparentDb']:g} dBFS in Firefox", f"reach {b['transparentDb']:g} dBFS",
+            phrases += [f"({b['transparentDb']:g} dBTP in Firefox", f"reach {b['transparentDb']:g} dBTP",
                         f"threshold {a['threshold']:g} dBFS, ratio {a['ratio']:g}, no knee, "
                         f"{a['attack'] * 1000:g} ms attack, {a['release'] * 1000:g} ms release",
                         f"{-a['trimDb']:g} dB at these settings", f"the highest threshold the API allows, {b['threshold']:g} dBFS"]

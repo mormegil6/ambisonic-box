@@ -19,7 +19,7 @@ Each clip carries a `loudness.json` beside its manifest, written by [`scripts/me
 | field | what it is |
 |---|---|
 | `lufs` | the clip on headphones, facing front |
-| `peak_dbfs` | the loudest sample on headphones, whichever way the viewer faces (see below) |
+| `peak_dbtp` | the true peak on headphones, whichever way the viewer faces (see below); a clip measured before v1.8 has `peak_dbfs`, its loudest sample, which the player still reads |
 | `w_lufs` | the W channel alone, for comparison with live |
 | `order` | the ambisonic order |
 
@@ -44,11 +44,13 @@ So a live reading is within about ±1 LU of what an exact headphone measurement 
 The rule is the one [Spotify describes for its own normalisation](https://support.spotify.com/us/artists/article/loudness-normalization/):
 
 - a programme louder than the target is turned down to it;
-- a quieter one is raised only until its loudest known peak reaches −1 dBFS (−3 dBFS in Firefox, see below), so raising it never makes it clip.
+- a quieter one is raised only until its loudest known peak reaches −1 dBTP (−3 dBTP in Firefox, see below), so raising it never makes it clip.
 
 The gain stays between −24 and +12 dB. At the default target a programme louder than +8 LUFS is turned down by 24 dB and stays louder than the rest; one quieter than −28 LUFS is raised by 12 dB at most, and stays quieter. A programme that cannot be measured yet, or is silent, plays at its own level.
 
 On demand, the loudest known peak is measured beforehand. A clip's peak on headphones depends on which way the viewer faces, so the clip is rendered eight times, turned in 45° steps, and the loudest of the eight is kept. Tilting the view up or down moved the peak by only a few tenths of a dB on the directions clip. Live, it is the loudest peak the player has heard so far, read from the decoder's output four times a second, so a quiet live stream comes up gradually as its peaks become known.
+
+A peak here is a true peak, in dBTP: the highest point of the waveform, which can lie between two samples. Player and scripts measure it by four times oversampling, as BS.1770-5 describes in Annex 2, the player with the filter printed there. On the projection clips it is 0.4 dB above the loudest sample; on the other two clips the two agree.
 
 The first gain is in place before the sound starts. After that every change is slow, 3 seconds per dB, so the gain is not heard moving. The one exception is a newly heard peak that a raise would take over the ceiling: the gain then comes down within 50 ms, but only as far as that peak needs and never below 0 dB, and any larger cut follows at the usual pace.
 
@@ -56,9 +58,9 @@ With the default target, the current test clips get:
 
 | clip | on headphones | loudest peak | gain |
 |---|---|---|---|
-| colortones | −18.1 LUFS | −12.3 dBFS | +2.1 dB |
-| directions | −26.6 LUFS | −1.1 dBFS | +0.1 dB |
-| the four projection clips | −24.5 LUFS | −6.1 dBFS | +5.1 dB (+3.1 in Firefox) |
+| colortones | −18.1 LUFS | −12.3 dBTP | +2.1 dB |
+| directions | −26.6 LUFS | −1.1 dBTP | +0.1 dB |
+| the four projection clips | −24.5 LUFS | −5.7 dBTP | +4.7 dB (+2.7 in Firefox) |
 
 The directions clip stays quiet: its spoken cues already peak near full scale, and raising it would clip them.
 
@@ -67,10 +69,10 @@ The directions clip stays quiet: its spoken cues already peak near full scale, a
 The last stage before the speakers is a safety limiter, so that neither a raised programme nor a sender far too hot can clip. It is the browser's own `DynamicsCompressorNode` set up as a limiter (threshold −2 dBFS, ratio 20, no knee, 3 ms attack, 100 ms release), with the node's automatic makeup gain, 1.14 dB at these settings, taken off again. Measured offline in Chrome 159, Firefox 159 and Safari 27.2:
 
 - Chrome and Safari give identical results. A sine passes untouched up to −3 dBFS, pink-noise bursts peaking at −1 dBFS lose 0.14 dB, 12 dB of overload comes out at −0.8 dBFS, and a sudden jump from −20 to +6 dBFS puts no sample above 0 dBFS.
-- Firefox's node reduces much more, and reduces signals below its threshold: at the same settings, bursts peaking at −1 dBFS lose 2.5 dB. The node's level detector works on a copy of the signal with the high frequencies raised, by 1.4 dB at 1 kHz and 11.9 dB at 10 kHz, so the brighter the sound, the further below the threshold it is turned down; the Web Audio specification has no such stage, and Chrome and Safari do not have it (reported as [Mozilla 2107035](https://bugzilla.mozilla.org/show_bug.cgi?id=2107035)). Firefox therefore gets the highest threshold the API allows, 0 dBFS, where those bursts lose 0.9 dB and no sample exceeds 0 dBFS, and the player raises programmes in Firefox only until their peaks reach −3 dBFS, where the limiter costs 0.07 dB.
+- Firefox's node reduces much more, and reduces signals below its threshold: at the same settings, bursts peaking at −1 dBFS lose 2.5 dB. The node's level detector works on a copy of the signal with the high frequencies raised, by 1.4 dB at 1 kHz and 11.9 dB at 10 kHz, so the brighter the sound, the further below the threshold it is turned down; the Web Audio specification has no such stage, and Chrome and Safari do not have it (reported as [Mozilla 2107035](https://bugzilla.mozilla.org/show_bug.cgi?id=2107035)). Firefox therefore gets the highest threshold the API allows, 0 dBFS, where those bursts lose 0.9 dB and no sample exceeds 0 dBFS, and the player raises programmes in Firefox only until their peaks reach −3 dBTP, where the limiter costs 0.07 dB.
 - The node looks 6 ms ahead, so it delays the sound by 6 ms in all three browsers. The player's audio feed adds those 6 ms to the output latency it places the sound by, so the sound stays where it was against the picture.
 
-Played through the player, the limiter's gain reduction on the projection clip stayed under 0.2 dB in Chrome, with the clip raised by 5.1 dB. In Firefox, raised by 3.1 dB, it was 0 most of the time and reached 1.45 dB at the onsets of the sharpest bursts.
+Played through the player before the peaks were true peaks, the limiter's gain reduction on the projection clip stayed under 0.2 dB in Chrome, with the clip raised by 5.1 dB. In Firefox, raised by 3.1 dB, it was 0 most of the time and reached 1.45 dB at the onsets of the sharpest bursts.
 
 `?nolimiter` on the player's address leaves the limiter out, for comparison; the player's other address options are listed in [ENDPOINTS.md](ENDPOINTS.md#player-url-flags).
 
@@ -83,7 +85,7 @@ The private dashboard shows the live programme's loudness on headphones against 
 - The live figure is an estimate from W: about ±1 LU on the recordings measured, and more for a single source in one direction (4 to 8 LU across directions for a pink-noise point source), because the headphone render is direction-dependent.
 - Where the player's audio feed is not used, the browser's own element plays the sound through the graph without the 6 ms correction (Firefox by default). The sound is then 6 ms later than before.
 - Not yet tried on an iPhone.
-- True peak is neither measured nor limited. AES77-2023 asks for at most −1 dBTP at the codec input and a true-peak limiter (Annex C.2). The meter reads loudness only, the player caps its gain by the sample peak at −1 dBFS, and the limiter works on samples at −2 dBFS, so a peak between samples can pass −1 dBTP.
+- The limiter works on samples, at −2 dBFS, so it does not hold the true peak: a programme too hot for its gain can still pass −1 dBTP between samples. AES77-2023 asks for a true-peak limiter (Annex C.2), and for at most −1 dBTP at the codec input, which is the sender's side and is not checked here.
 - No standard measures ambisonics directly. BS.1770-5 has no method for scene-based audio and will add one when it exists (further recommends 2); for object-based audio it renders to a BS.2051 layout first and names the layout and renderer (Annex 4), and measuring a named binaural render applies that rule here. Its direction weights also treat every loudspeaker at 30° elevation or higher alike (Table 4), and a listening test found other weights fit elevated loudspeakers better ([Pires et al., ITU Journal: ICT Discoveries 3(1), 2020](https://www.itu.int/dms_pub/itu-s/opb/journal/S-JOURNAL-ICTS.V3I1-2020-11-PDF-E.pdf)). Neither AES77 nor [EBU R 128](https://tech.ebu.ch/docs/r/r128.pdf) (−23 LUFS, ±1 LU live, −1 dBTP, the broadcast figure, which AES77 expects to come down 6 LU to meet) mentions immersive audio.
 
 ## Tests

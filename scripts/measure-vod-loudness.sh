@@ -6,8 +6,8 @@
 #   lufs       the clip as the player plays it on headphones, facing front:
 #              HOAST360's binaural render, measured as stereo under
 #              BS.1770-5 (scripts/binaural-peak.sh)
-#   peak_dbfs  the loudest sample of that render over eight headings; the
-#              player raises a quiet clip only until this reaches -1 dBFS
+#   peak_dbtp  the true peak of that render over eight headings; the
+#              player raises a quiet clip only until this reaches -1 dBTP
 #   w_lufs     the W channel alone, the figure a live programme is measured by
 #   order      the ambisonic order
 #
@@ -25,12 +25,12 @@ res=$("$(dirname "$0")/binaural-peak.sh" "$AUDIO") || rc=$?
 [ "$rc" -le 1 ] || exit "$rc"
 printf '%s\n' "$res"
 lufs=$(printf '%s\n' "$res" | sed -n 's/^loudness: *\(-*[0-9.][0-9.]*\) LUFS.*/\1/p')
-peak=$(printf '%s\n' "$res" | sed -n 's/^worst: *\(-*[0-9.][0-9.]*\) dBFS on headphones (order \([0-9]\)).*/\1 \2/p')
+peak=$(printf '%s\n' "$res" | sed -n 's/^worst: *\(-*[0-9.][0-9.]*\) dBTP on headphones (order \([0-9]\)).*/\1 \2/p')
 w=$(ffmpeg -nostdin -hide_banner -nostats -i "$AUDIO" -map 0:a:0 -af 'pan=mono|c0=c0,ebur128' -f null - 2>&1 \
     | sed -n 's/^ *I: *\(-*[0-9.][0-9.]*\) LUFS$/\1/p' | tail -1)
 [ -n "$lufs" ] && [ -n "$peak" ] && [ -n "$w" ] || { echo "could not read the measurements" >&2; exit 2; }
 set -- $peak
-printf '{"lufs": %s, "peak_dbfs": %s, "w_lufs": %s, "order": %s, "measured": "%s"}\n' \
+printf '{"lufs": %s, "peak_dbtp": %s, "w_lufs": %s, "order": %s, "measured": "%s"}\n' \
     "$lufs" "$1" "$w" "$2" "$(date -u +%Y-%m-%d)" > "$OUT"
 echo "loudness: $OUT"; cat "$OUT"
-[ "$rc" -eq 0 ] || echo "WARNING: this clip peaks above 0 dBFS on headphones; the player's limiter will catch it, but re-mastering it lower is the fix" >&2
+[ "$rc" -eq 0 ] || echo "WARNING: this clip peaks above 0 dBTP on headphones; the player's limiter will catch it, but re-mastering it lower is the fix" >&2
