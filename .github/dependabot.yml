@@ -66,3 +66,13 @@ updates:
       prefix: 'tests'
     labels:
       - dependencies
+
+  # coverage.py, for tests/coverage only
+  - package-ecosystem: pip
+    directory: /tests/coverage
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: 'tests'
+    labels:
+      - dependencies

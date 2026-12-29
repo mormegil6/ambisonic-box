@@ -122,6 +122,20 @@ jobs:
           "$RUNNER_TEMP/fuzz/bin/pip" install -q --require-hashes -r tests/fuzz/requirements.txt
           "$RUNNER_TEMP/fuzz/bin/python" tests/fuzz/test_untrusted_text.py
 
+      - name: code coverage of the tests above (a report, no minimum)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/coverage"
+          "$RUNNER_TEMP/coverage/bin/pip" install -q --require-hashes --only-binary :all: -r tests/coverage/requirements.txt
+          PYTHON="$RUNNER_TEMP/coverage/bin/python" tests/coverage/run.sh "$RUNNER_TEMP/coverage-report"
+          { echo "### Code coverage, quick Python tests"; echo; cat "$RUNNER_TEMP/coverage-report/report.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: keep the coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-report
+          path: ${{ runner.temp }}/coverage-report/html
+          retention-days: 30
+
       - name: yaml parses
         run: |
           python3 - <<'PY'
