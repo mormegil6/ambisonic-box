@@ -2,7 +2,7 @@
 
 Shaka Packager writes the Opus `dOps` box little-endian. Packaging the VOD clips with a stock build produces audio that Chromium's MSE refuses, which means every DASH player, including Shaka's own. This directory rebuilds the packager with that fixed.
 
-Reported upstream as [shaka-packager#1627](https://github.com/shaka-project/shaka-packager/issues/1627). Unfixed in every release up to and including v3.9.3.
+Reported upstream as [shaka-packager#1627](https://github.com/shaka-project/shaka-packager/issues/1627), with the fix in [#1649](https://github.com/shaka-project/shaka-packager/pull/1649). Unfixed in every release up to and including v3.9.3.
 
 ## Build
 

@@ -7,7 +7,7 @@
 # InputSampleRate 2159738880 and PreSkip 14337 instead of 48000 and 312.
 # Chromium's MSE refuses such segments; progressive <video src> playback reads
 # them correctly through FFmpegDemuxer and plays fine, which is how the defect
-# survived since 2016. Reported as shaka-project/shaka-packager#1627.
+# survived since 2016. Reported as shaka-project/shaka-packager#1627, fix in PR 1649.
 #
 # Nothing in the LIVE path needs this: that leg is ffmpeg end to end. It is the
 # on-demand VOD clips that Shaka packages, and only they are affected.
