@@ -475,7 +475,7 @@ def encoder(ps, publishing):
 # throughout. That was not merely a wrong number on a panel - auto_idle reads
 # this, so the box kept transcoding 4K for nobody. `chunk-stream` is the same
 # marker the segment-freshness probe already keys on, and the VOD packager
-# names its files v_<res>.mp4 / audio_16ch.webm, so this cannot pick up /vod/.
+# names its files v_<res>_<n>.m4s / audio_<n>.m4s, so this cannot pick up /vod/.
 SEGMENT_MARK = "chunk-stream"
 # The binaural impulse responses, requested by the HOAST360 renderer when it
 # initialises its convolvers and by nothing else on the site. o1..o4, so the

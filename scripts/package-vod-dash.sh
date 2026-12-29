@@ -1,103 +1,75 @@
 #!/usr/bin/env bash
 # Package the ABR ladders (from scripts/encode-vod-ladder.sh) into on-demand
-# MPEG-DASH with Shaka Packager. Runs Shaka via docker (the compose `shaka`
-# service mounts ./content read-only, so this uses a plain writable `docker run`).
+# MPEG-DASH with GPAC, the packager inside the earshot image.
 #
 # BOTH LADDERS GO INTO ONE MANIFEST: v_*.mp4 is the AV1 ladder, h_*.mp4 the
-# H.264 one, and Shaka puts them in separate AdaptationSets because their codecs
-# differ. That is the whole point. No iPhone below an A17 Pro decodes AV1, and
-# dash.js removes an AdaptationSet the device cannot decode, so an AV1-only
-# manifest leaves those devices with no video track at all. With both present
-# the same filter picks the ladder the device can actually play.
-#
-# Shaka writes the channel count into the audio's <AudioChannelConfiguration>,
-# value="16", although the value is the code of a loudspeaker layout
-# (docs/STANDARDS.md). The player reads the count from the Opus header.
+# H.264 one, each in an AdaptationSet of its own. That is the whole point. No
+# iPhone below an A17 Pro decodes AV1, and dash.js removes an AdaptationSet the
+# device cannot decode, so an AV1-only manifest leaves those devices with no
+# video track at all. With both present the same filter picks the ladder the
+# device can actually play.
 #
 # Usage: scripts/package-vod-dash.sh <ladder-dir> <dash-out-dir> [mpd-basename]
-#   <ladder-dir> and <dash-out-dir> must share a parent (mounted at /content).
+#   EARSHOT_IMAGE=<image>   the earshot image to use, v1.7.0 or later (default:
+#                           the one docker compose runs here)
 set -euo pipefail
 LADDER="$(cd "${1:?ladder dir}" && pwd)"
 DASHARG="${2:?dash out dir}"
 MPD="${3:-vod}.mpd"
-mkdir -p "$DASHARG"
-DASH="$(cd "$DASHARG" && pwd)"
-
-ROOT="$(cd "$LADDER/.." && pwd)"
-case "$DASH" in "$ROOT"/*) ;; *) echo "ERROR: ladder and dash dirs must share a parent" >&2; exit 1;; esac
-lrel="${LADDER#"$ROOT"/}"; drel="${DASH#"$ROOT"/}"
-
-# The packager is built here, not pulled, because the official image writes a
-# malformed Opus dOps box (see below). Say so plainly if it is missing: docker's
-# own "image not found" sends people looking for a typo or a registry outage.
-if ! docker image inspect ambi-box-shaka:local >/dev/null 2>&1; then
-    cat >&2 <<'MSG'
-ERROR: the image ambi-box-shaka:local is not built.
-
-  docker compose --profile tools build shaka
-
-This project builds Shaka Packager rather than pulling it, because the official
-image writes the Opus dOps box little-endian and Chromium's MSE then refuses the
-audio it produces. See services/shaka/README.md and
-https://github.com/shaka-project/shaka-packager/issues/1627
-MSG
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+AUDIO="$LADDER/audio_16ch.mp4"
+if [ ! -f "$AUDIO" ]; then
+    echo "ERROR: no $AUDIO" >&2
+    echo "Write it with AUDIO_ONLY=1 scripts/encode-vod-ladder.sh <master> $LADDER, with the frame rate and loop length the ladder was made with. Ladders made before v1.7.5 have the sound as WebM, which GPAC in this image does not read." >&2
     exit 1
 fi
+IMAGE="${EARSHOT_IMAGE:-$(cd "$REPO" && docker compose config --images earshot | head -n 1)}"
+if ! docker run --rm --network none --entrypoint gpac "$IMAGE" -h >/dev/null 2>&1; then
+    echo "ERROR: no GPAC in the image '$IMAGE' (or no such image). EARSHOT_IMAGE=<image> picks another; it has to be v1.7.0 or later." >&2
+    exit 1
+fi
+mkdir -p "$DASHARG"
+DASH="$(cd "$DASHARG" && pwd)"
+started="$(mktemp)"; trap 'rm -f "$started"' EXIT
 
-args=""
+# One AdaptationSet per codec (#ASID): left alone, GPAC puts the AV1 and the
+# H.264 rungs in one set, and the capability filter works on whole sets.
+args=()
 have_h264=0
 for f in "$LADDER"/v_*.mp4 "$LADDER"/h_*.mp4; do
   [ -e "$f" ] || continue          # h_* is optional; a clip may be AV1 only
-  b="$(basename "$f")"; n="${b%.mp4}"
-  case "$b" in h_*) have_h264=1 ;; esac
-  args="$args in=/content/$lrel/$b,stream=video"
-  args="$args,init_segment=/content/$drel/${n}_init.m4s"
-  args="$args,segment_template=/content/$drel/${n}_\$Number\$.m4s"
+  b="$(basename "$f")"; set_id=1
+  case "$b" in h_*) have_h264=1; set_id=2 ;; esac
+  args+=(-i "/ladder/$b:#ASID=$set_id")
 done
-# SEGMENTED AND fMP4, both load-bearing, and neither is free to change alone.
-#
-# Safari cannot let dash.js carry this audio at all: its CapabilitiesFilter
-# drops the 16-channel Opus set, so the player fetches and decodes it itself.
-# That self-fetch addresses segments through a SegmentTemplate, which a
-# single-file on-demand package does not have; packaged that way the clips
-# played nowhere in Safari. Video is templated too because Shaka refuses a
-# mixed descriptor set ("segment_template should be specified for none or all
-# stream descriptors"), not because anything needed it.
-#
-# The container is fMP4 rather than WebM because the output extension is what
-# Shaka reads it from, and .webm here against .mp4 for video made every clip
-# manifest mixed-container, which this project forbids.
-args="$args in=/content/$lrel/audio_16ch.webm,stream=audio"
-args="$args,init_segment=/content/$drel/audio_init.m4s"
-args="$args,segment_template=/content/$drel/audio_\$Number\$.m4s"
+[ "${#args[@]}" -gt 0 ] || { echo "ERROR: no v_*.mp4 or h_*.mp4 in $LADDER" >&2; exit 1; }
+# zxx: the sound has no language of its own to name (ISO 639-2, "no linguistic
+# content"), and the manifest has to say something.
+args+=(-i "/audio.mp4:#ASID=3:#Language=zxx")
 
-# PATCHED PACKAGER, NOT THE OFFICIAL IMAGE. Shaka writes the Opus dOps box
-# little-endian, so a stock build produces audio Chromium's MSE refuses:
-# InputSampleRate 48000 comes out as 2159738880. Reported as
-# shaka-packager#1627, unfixed in every release including v3.9.3. Build it with
-# `docker compose --profile tools build shaka` (see services/shaka/README.md),
-# and go back to the official image the moment a release carries the fix.
+# SEGMENTED, and it has to stay so. Safari cannot let dash.js carry this audio:
+# its CapabilitiesFilter drops the 16-channel Opus set, so the player fetches
+# and decodes it itself, segment by segment, through the SegmentTemplate. A
+# single-file on-demand package has none, and packaged that way the clips
+# played nowhere in Safari.
 #
-# --user: Shaka runs as root in its container, so without this every output
-# lands root-owned in the bind mount, which nginx and rclone both trip over.
+# stl (a SegmentTimeline) is needed too. With a fixed @duration the Period came
+# out 6.5 ms longer than the video, and dash.js asked for a segment that does
+# not exist and stalled at the end.
 #
-# --generate_static_live_mpd: a segment template otherwise produces
-# type="dynamic" with a minimumUpdatePeriod and no duration, and dash.js then
-# plays a 120 s clip as a live stream, starting it near the live edge about
-# 90 s in.
-docker run --rm --user "$(id -u):$(id -g)" -v "$ROOT":/content ambi-box-shaka:local packager \
-  $args --segment_duration 2 --generate_static_live_mpd --mpd_output "/content/$drel/$MPD"
+# --user: without it every file lands root-owned in the bind mount, which nginx
+# and rclone both trip over.
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$LADDER:/ladder:ro" -v "$AUDIO:/audio.mp4:ro" -v "$DASH:/dash" --entrypoint gpac "$IMAGE" -logs=ncl -p=0 \
+  "${args[@]}" -o "/dash/$MPD:profile=live:segdur=2:stl:template=\$File\$_\$Number\$:initext=m4s:title=$(basename "$DASH")"
+[ -s "$DASH/$MPD" ] || { echo "ERROR: GPAC wrote no $DASH/$MPD" >&2; exit 1; }
+[ "$DASH/$MPD" -nt "$started" ] || { echo "ERROR: GPAC left the old $DASH/$MPD" >&2; exit 1; }
+# Repackaging into the same folder: segments of the package before this one
+# that this one has no file for would otherwise stay, and be uploaded with it.
+find "$DASH" -maxdepth 1 -name '*.m4s' ! -newer "$started" -exec rm -f {} +
 
-# THE AUDIO OFFSET SHAKA LEAVES OUT. The WebM master puts the Opus priming
-# (pre-skip, 6.5 ms) before zero; Shaka's segmented output moves it to zero and
-# writes no presentationTimeOffset, so without this every player plays the
-# sound 7.5 ms late (the pre-skip plus 1 ms of WebM millisecond rounding,
-# measured 2026-12-12). The script measures the offset from the package itself
-# and refuses one outside 0 to 20 ms.
-python3 "$(dirname "$0")/set-audio-pto.py" "$DASH/$MPD"
-
-# selectionPriority, WITHOUT WHICH THE SECOND LADDER IS A DOWNGRADE. Shaka has
-# no flag for the attribute, so it is written here. dash.js defaults
+# selectionPriority, WITHOUT WHICH THE SECOND LADDER IS A DOWNGRADE. GPAC has
+# no option for the attribute, so it is written here. dash.js defaults
 # selectionModeForInitialTrack to highestSelectionPriority and reads this off
 # the AdaptationSet, defaulting to 1 when absent; with both ladders at the
 # default it picked avc1 over av01, which would have silently dropped every
@@ -110,7 +82,7 @@ import re, sys
 p = sys.argv[1]
 s = open(p, encoding='utf-8').read()
 # Decide per AdaptationSet block, by the codecs of the Representations inside
-# it: Shaka writes codecs on the Representation, not on the set.
+# it: the packager writes codecs on the Representation, not on the set.
 out, pos, written = [], 0, 0
 for m in re.finditer(r'<AdaptationSet[^>]*>.*?</AdaptationSet>', s, re.S):
     block = m.group(0)
@@ -138,7 +110,7 @@ echo "packaged: $DASH/$MPD"; ls -lh "$DASH"
 # The clip's loudness, for the player's loudness normalisation: loudness.json
 # beside the manifest (docs/LOUDNESS.md). Measured on the ladder's audio, which
 # is what the package carries.
-"$(dirname "$0")/measure-vod-loudness.sh" "$LADDER/audio_16ch.webm" "$DASH/loudness.json"
+"$(dirname "$0")/measure-vod-loudness.sh" "$AUDIO" "$DASH/loudness.json"
 
 # Caption sidecars, if the clip has any. These are NOT packaged into the MPD
 # (side-loaded native text tracks are used deliberately),

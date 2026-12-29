@@ -14,7 +14,7 @@ The data-flow diagram embedded in the top-level [`README.md`](../../README.md#ar
 | [`loop-source`](../../services/loop-source/) | demo contribution encoder: loops `content/demo.mp4` | - |
 | [`hoast-player`](../../services/hoast-player/) | viewer origin: patched HOAST360 player + `/dash/` | 8080 |
 | [`telemetry`](../../telemetry/) | ops dashboard + breakage-only alerts + curated public status.json ([telemetry/](../../telemetry/README.md)) | 8090 (bind private) |
-| `shaka` | Shaka Packager, offline only, never in the live path. Main job: [`scripts/package-vod-dash.sh`](../../scripts/package-vod-dash.sh) runs the image standalone to package the on-demand clips into `content/vod/dash/` (the compose `tools` profile additionally drives the optional A/V-sync variant packaging, [`scripts/package-dash-variants.sh`](../../scripts/package-dash-variants.sh)) | - |
+| `shaka` | Shaka Packager, offline only, never in the live path: the segment-duration study's variants ([`scripts/package-dash-variants.sh`](../../scripts/package-dash-variants.sh)). The on-demand clips are packaged by GPAC from the `earshot` image ([`scripts/package-vod-dash.sh`](../../scripts/package-vod-dash.sh)) | - |
 
 ## Audio and video
 

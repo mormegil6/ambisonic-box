@@ -17,8 +17,8 @@
 #   content/vod/ladder-projection-<value>/            the AV1 and H.264 ladders
 #   content/vod/dash/projection-<value>/              the packaged clip
 #
-# Needs ffmpeg with libsvtav1, libx264 and libopus, and the patched Shaka image
-# (docker compose --profile tools build shaka), as package-vod-dash.sh says.
+# Needs ffmpeg with libsvtav1, libx264 and libopus, and docker with the earshot
+# image, whose GPAC does the packaging (package-vod-dash.sh).
 #
 # Usage: scripts/make-projection-vod.sh [--in DIR] [VALUE ...]
 #   --in DIR   where the test clips are (default content/vod/masters)

@@ -6,8 +6,8 @@
 # 180 3D picture with the two eyes side by side) or square (a 360 3D picture
 # with the eyes one above the other, or a flat 180 picture); any other shape is
 # refused. No rung is larger than the master. GOP = 2 s so the DASH packager
-# cuts segments on keyframes. Audio is 16-ch Opus (mapping_family 255), NEVER
-# downmixed.
+# cuts segments on keyframes. Audio is 16-ch Opus marked as ambisonic (channel
+# mapping family 2, RFC 8486, as on the live path), NEVER downmixed.
 #
 # PRESET defaults to 4 because slower presets measured better on BOTH size and
 # fidelity at every rung - not the usual trade. Full 120 s directions clip,
@@ -74,7 +74,7 @@
 # Usage: scripts/encode-vod-ladder.sh <master.(webm|mov|mp4)> <out-dir> [crf] [fps] [loop-to-seconds]
 #   defaults: crf 30 (av1) / 21 (h264), fps 24, no looping
 #   CODEC=av1 (default) | h264
-#   AUDIO_ONLY=1 writes only audio_16ch.webm and leaves the video rungs alone,
+#   AUDIO_ONLY=1 writes only audio_16ch.mp4 and leaves the video rungs alone,
 #   for a master whose sound changed and whose picture did not (the directions
 #   re-master for v1.7.0). The picture rungs take hours at 8K; the audio takes
 #   seconds. Give it the same loop-to-seconds the ladder was cut with.
@@ -114,12 +114,12 @@ fi
 encode_audio () {
   echo ">>> audio 16-ch Opus"
   ffmpeg -y -hide_banner -loglevel error "${LOOP_IN[@]}" -i "$SRC" \
-    -vn -map 0:a:0 -c:a libopus -mapping_family 255 -b:a 1024k \
-    "${LOOP_OUT[@]}" "$OUT/audio_16ch.webm"
+    -vn -map 0:a:0 -c:a libopus -mapping_family 2 -b:a 1024k \
+    "${LOOP_OUT[@]}" "$OUT/audio_16ch.mp4"
 }
 if [ "${AUDIO_ONLY:-0}" = "1" ]; then
   encode_audio
-  echo "audio written to $OUT (video rungs untouched)"; ls -lh "$OUT/audio_16ch.webm"
+  echo "audio written to $OUT (video rungs untouched)"; ls -lh "$OUT/audio_16ch.mp4"
   exit 0
 fi
 

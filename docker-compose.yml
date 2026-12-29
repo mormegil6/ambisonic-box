@@ -7,7 +7,7 @@
 #             handles video per FFMPEG_FLAGS (H.264 passthrough default, VP9
 #             opt-in) and writes live DASH into the dash-output volume
 #             ──▶ hoast-player serves it.
-# shaka is a `tools`-profile utility (offline VOD packaging), NOT in the live
+# shaka is a `tools`-profile utility (offline packaging for a study), NOT in the live
 # path - it cannot ingest a 16-channel live stream.
 #
 # The RTMP contribution leg is H.264 + AAC (PCE) by protocol necessity; from
@@ -673,7 +673,7 @@ services:
     restart: unless-stopped
     logging: *bounded-logs
 
-  # Offline VOD packaging - NOT in the live path. Also drives the A/V-sync
+  # Offline packaging - NOT in the live path. Drives the A/V-sync
   # measurement scripts (studies/segment-duration/), which is why that dir is mounted.
   # Usage: docker compose run --rm shaka <packager args>
   shaka:
@@ -689,7 +689,7 @@ services:
     entrypoint: packager
     # No dash-output: that is the live directory the player serves, and an
     # offline packager has no business writing into it. The VOD clips go to
-    # content/vod/dash through scripts/package-vod-dash.sh's own docker run.
+    # content/vod/dash through scripts/package-vod-dash.sh, with earshot's GPAC.
     volumes:
       - ./content:/content:ro
       - ./studies/segment-duration:/studies/segment-duration

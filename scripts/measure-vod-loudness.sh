@@ -12,7 +12,7 @@
 #   order      the ambisonic order
 #
 # Usage: scripts/measure-vod-loudness.sh AUDIO OUT_JSON
-#   AUDIO: the clip's ambisonic audio, e.g. content/vod/ladder-<clip>/audio_16ch.webm
+#   AUDIO: the clip's ambisonic audio, e.g. content/vod/ladder-<clip>/audio_16ch.mp4
 # scripts/package-vod-dash.sh runs it on every package.
 set -euo pipefail
 export LC_ALL=C

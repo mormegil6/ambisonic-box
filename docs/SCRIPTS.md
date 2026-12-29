@@ -77,7 +77,6 @@ The guest-endpoint, SRT and defaults test suites, and how CI runs them, are in [
 | [`scripts/make-projection-clips.py`](../scripts/make-projection-clips.py) | the four projection test clips and their sound ([PROJECTION-TEST-CLIPS.md](PROJECTION-TEST-CLIPS.md)) |
 | [`scripts/make-projection-vod.sh`](../scripts/make-projection-vod.sh) | the on-demand `projection-<value>` clips from those test clips |
 | [`scripts/encode-vod-ladder.sh`](../scripts/encode-vod-ladder.sh) | encode a master into the AV1 ladder and one 16-channel Opus rendition, for `package-vod-dash.sh`; `AUDIO_ONLY=1` encodes the audio alone ([VOD.md](VOD.md)) |
-| [`scripts/set-audio-pto.py`](../scripts/set-audio-pto.py) | write the audio `presentationTimeOffset` Shaka Packager leaves out of an Opus package, measured from the package; `package-vod-dash.sh` runs it |
 | [`scripts/make-doc-figures.sh`](../scripts/make-doc-figures.sh) | regenerate the five figures in `docs/images/` that are made from the 360 test card |
 
 ## Sending a stream
@@ -87,4 +86,4 @@ The guest-endpoint, SRT and defaults test suites, and how CI runs them, are in [
 | [`scripts/merge-obs-tracks.sh`](../scripts/merge-obs-tracks.sh) | join the 4-channel tracks of an OBS recording into one multichannel file in the right channel order, or push it to the RTMP ingest ([obs-macos.md](obs-macos.md)) |
 | [`scripts/live-send-mac.sh`](../scripts/live-send-mac.sh) | send live from a Mac with ffmpeg: a camera or OBS Virtual Camera and a multichannel audio device, captured as one input so they share a clock |
 
-`package-dash-variants.sh` and [`scripts/package-vod-dash.sh`](../scripts/package-vod-dash.sh) package with a patched Shaka Packager, built from this repository rather than pulled; how to build it, and why the official image cannot be used for Opus, is in [services/shaka/README.md](../services/shaka/README.md).
+[`scripts/package-vod-dash.sh`](../scripts/package-vod-dash.sh) packages the on-demand clips with GPAC from the `earshot` image. `package-dash-variants.sh` and `make-lipsync-scene.sh` package with a patched Shaka Packager, built from this repository rather than pulled; how to build it, and why the official image cannot be used for Opus, is in [services/shaka/README.md](../services/shaka/README.md).
