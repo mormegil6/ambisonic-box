@@ -44,12 +44,7 @@ NS = '{urn:mpeg:dash:schema:mpd:2011}'
 
 # Departures that are known and tracked upstream. A check whose text matches
 # is reported as KNOWN with the reference, so a run fails only on news.
-KNOWN = [
-    (r'd attribute of a SegmentTimeline shall not exceed the value give by the MPD maxSegmentDuration',
-     'ffmpeg writes the target segment duration, not the longest segment; FFmpeg pull request 26253'),
-    (r'6\.2\.5\.2',
-     'asked for because ffmpeg declares bitstreamSwitching="true"; FFmpeg issue 27019, fix in pull request 27036'),
-]
+KNOWN = []          # (pattern, reference); none since v1.7.5
 
 
 def known(text):
@@ -177,7 +172,7 @@ def maxseg(path):
     elif longest > declared + 1e-9:
         msg = 'maxSegmentDuration %s (%.6g s) is shorter than the longest segment, %.6g s (%s)' % (
             root.get('maxSegmentDuration'), declared, longest, where)
-        print('KNOWN\t%s; %s' % (msg, KNOWN[0][1]))
+        print('FAIL\t' + msg)
     else:
         print('PASS\tmaxSegmentDuration %s covers the longest segment, %.6g s' % (root.get('maxSegmentDuration'), longest))
 
@@ -264,6 +259,7 @@ def dashif(path, rc, mpd, errf):
         print('FAIL\t%s\t%s' % (mpd, clean('the validator wrote no report (exit %s): ' % rc + ' | '.join(lines[:6]))))
         return
     counts = {'PASS': 0, 'SKIP': 0}
+    why = set()
     rows = []
 
     def walk(o, p):
@@ -274,6 +270,9 @@ def dashif(path, rc, mpd, errf):
                 st = v.get('state', '?')
                 if st in counts:
                     counts[st] += 1
+                    if st == 'SKIP':
+                        # its message says why: "No on-demand profile signalled"
+                        why.update(re.sub(r'^\W+', '', m) for m in v.get('messages', [])[:1])
                     continue
                 msgs = [m for m in v.get('messages', []) if not m.startswith('✓')]
                 text = '%s: %s -> %s' % (' / '.join(p), check.strip(), ' ; '.join(msgs))
@@ -286,7 +285,17 @@ def dashif(path, rc, mpd, errf):
     walk(data, [])
     for verdict, text in rows:
         print('%s\t%s\t%s' % (verdict, mpd, clean(text)))
-    print('INFO\t%s\t%d checks passed, %d skipped, %d did not pass' % (mpd, counts['PASS'], counts['SKIP'], len(rows)))
+    if not rows and counts['PASS']:
+        text = '%d checks passed, none failed' % counts['PASS']
+    else:
+        text = '%d checks passed, %d did not' % (counts['PASS'], len(rows))
+    if counts['SKIP']:
+        text += '; %d do not apply, ' % counts['SKIP']
+        if all(re.search('not signalled|not set|No on-demand profile', w) for w in why):
+            text += 'being for profiles or attributes the manifest does not declare'
+        else:
+            text += 'the validator says: ' + '; '.join(why)
+    print('%s\t%s\t%s' % ('PASS' if not rows and counts['PASS'] else 'INFO', mpd, clean(text)))
 
 
 if __name__ == '__main__':
