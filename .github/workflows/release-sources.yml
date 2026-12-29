@@ -125,7 +125,7 @@ jobs:
             modified=$(printf '%s\n' \
               "Modified: before configure runs, the Dockerfile applies these patches to the tarball above," \
               "  in this order, with GNU patch -p1 -F0:$names" \
-              "  Each one is a fix submitted to FFmpeg and names its upstream pull request.")
+              "  Each one carries or adapts a fix offered to FFmpeg and names its pull request.")
           fi
           {
             echo "Corresponding source for the FFmpeg binary in the earshot image of $TAG."
