@@ -180,8 +180,9 @@ INIT=
 [ -n "$CHUNK" ] && INIT=$(find output -maxdepth 1 \
     -name "$(basename "$CHUNK" | sed 's/chunk-stream1-.*//')init-stream1.*" ! -name '*.tmp' | head -1)
 [ -f "$INIT" ] && [ -n "$CHUNK" ] || fail "no DASH audio segments appeared in output/"
-grep -q 'AudioChannelConfiguration[^/]*value="16"' "output/${DASH_NAME}.mpd" \
-    || fail "manifest does not declare 16 audio channels"
+CHANNELS=$(python3 scripts/lib/programme-channels.py "output/${DASH_NAME}.mpd") \
+    || fail "cannot read the programme's channel count"
+[ "$CHANNELS" = 16 ] || fail "the DASH programme has $CHANNELS channels, not 16"
 # no extension: the container follows FFMPEG_FLAGS (fMP4 under the committed
 # -c:v copy default, WebM under the VP9 opt-in), and ffmpeg probes by content
 cat "$INIT" "$CHUNK" > "$WORK/dash-audio"

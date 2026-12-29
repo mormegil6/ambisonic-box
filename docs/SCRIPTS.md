@@ -62,6 +62,7 @@ The guest-endpoint, SRT and defaults test suites, and how CI runs them, are in [
 | [`scripts/check-standards.sh`](../scripts/check-standards.sh) | checks a DASH stream (by default the live `./output`) against the standards it claims: the manifest against the MPEG-DASH schema and its own segment durations, each track's codecs string against its sample entry, and, when installed, GPAC's MP4Box, Compliance Warden and the DASH-IF validator; departures already reported upstream show as KNOWN with the report. Exits 1 on anything new ([STANDARDS.md](STANDARDS.md#checking-a-stream)) |
 | [`scripts/release-report.sh`](../scripts/release-report.sh) | the standards report of a release: runs `check-standards.sh` on the running stack's live stream under each packager and writes one Markdown file to attach to the GitHub release. Restarts earshot twice, so not on a host with viewers |
 | [`scripts/lib/dash-check.py`](../scripts/lib/dash-check.py) | used by `check-standards.sh`: lists each Representation's segments from a manifest, compares `maxSegmentDuration` with the longest segment, and reads the DASH-IF validator's report |
+| [`scripts/lib/programme-channels.py`](../scripts/lib/programme-channels.py) | used by `test-pipeline.sh`, `test-obs-merge.sh`, `test-srt-ingest.sh`, `test-guest-endpoint.sh` and `test-upgrade.sh`: prints how many channels a live manifest's programme has, read from the Opus header in its init segment |
 
 ## Making content
 

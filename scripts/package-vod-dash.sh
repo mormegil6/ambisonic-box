@@ -10,8 +10,9 @@
 # manifest leaves those devices with no video track at all. With both present
 # the same filter picks the ladder the device can actually play.
 #
-# The 16-channel Opus audio's <AudioChannelConfiguration value="16"/> survives
-# into the manifest (verify: grep AudioChannelConfiguration <mpd>).
+# Shaka writes the channel count into the audio's <AudioChannelConfiguration>,
+# value="16", although the value is the code of a loudspeaker layout
+# (docs/STANDARDS.md). The player reads the count from the Opus header.
 #
 # Usage: scripts/package-vod-dash.sh <ladder-dir> <dash-out-dir> [mpd-basename]
 #   <ladder-dir> and <dash-out-dir> must share a parent (mounted at /content).

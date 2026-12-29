@@ -3941,6 +3941,38 @@ def _guest_boot():
             _grace_timer_arm(max(0.5, left))
 
 
+def _init_name(rep, aset, period):
+    """The file name of a Representation's init segment: SegmentTemplate's
+    @initialization, on the Representation, its AdaptationSet or its Period
+    (ISO/IEC 23009-1 5.3.9.1), or None. The packagers name it differently
+    (init-stream1.m4s, run0003-init-stream1.mp4, init-stream1.webm)."""
+    for el in (rep, aset, period):
+        for t in el:
+            if t.tag.endswith("SegmentTemplate") and t.get("initialization"):
+                fill = {"$$": "$", "$RepresentationID$": rep.get("id", ""), "$Bandwidth$": rep.get("bandwidth", "")}
+                return re.sub(r"\$(?:RepresentationID|Bandwidth)?\$", lambda m: fill[m.group(0)], t.get("initialization"))
+    return None
+
+
+def _opus_channels(init):
+    """The channel count in the Opus header of an init segment: the dOps box in
+    MP4 (size, "dOps", version 0, count), the OpusHead in WebM (magic, version,
+    count; RFC 7845). None when the file or the header is not there.
+    scripts/lib/programme-channels.py reads it the same way for the tests."""
+    try:
+        with open(init, "rb") as f:
+            b = f.read(65536)              # an init segment here is under 1 KiB
+    except OSError:
+        return None
+    i = b.find(b"dOps")
+    while i >= 0:
+        if i >= 4 and int.from_bytes(b[i - 4:i], "big") >= 19 and b[i + 4:i + 5] == b"\0" and len(b) > i + 5:
+            return b[i + 5] or None
+        i = b.find(b"dOps", i + 1)
+    i = b.find(b"OpusHead")
+    return b[i + 9] or None if i >= 0 and len(b) > i + 9 else None
+
+
 def stream_format():
     """Everything the panels report about the stream, read from the live MPD.
 
@@ -3951,9 +3983,16 @@ def stream_format():
     manifest also means an arbitrary stream pointed at this server is described
     correctly, including a different ambisonic order.
 
-    The order is inferred from the channel COUNT, which is all the manifest
-    carries. The Opus header itself declares ACN/SN3D for a full order (mapping
+    The channel count is the one thing the manifest cannot give: the value of
+    AudioChannelConfiguration is the code of a loudspeaker layout (ISO/IEC
+    23003-3), where 16 means 5.1.4, and ambisonics has none. It comes from the
+    Opus header in the init segment the manifest names, and is None (no figure
+    on the pages) when that cannot be read. The order is inferred from the
+    count. The Opus header itself declares ACN/SN3D for a full order (mapping
     family 2, RFC 8486, since v1.7.2; family 255 before, and for any other count).
+
+    Of several Periods (earshot's GPAC packager writes one per encoder run) the
+    newest one with media describes the stream on air.
     """
     out = {"resolution": None, "video_bitrate": None, "audio_bitrate": None,
            "video_codec": None, "audio_codec": None, "audio_channels": None,
@@ -3964,7 +4003,9 @@ def stream_format():
             return out
         root = ET.parse(mpd).getroot()
         vid, aud = [], []
-        for aset in root.iter():
+        periods = [p for p in root if p.tag.endswith("Period") and any(
+            r.tag.endswith("Representation") for r in p.iter())]
+        for aset in (periods[-1].iter() if periods else ()):
             if not aset.tag.endswith("AdaptationSet"):
                 continue
             aw, ah = aset.get("width"), aset.get("height")   # may sit on either element
@@ -3979,16 +4020,14 @@ def stream_format():
                 if w and h:
                     vid.append((int(bw), w, h, cod))
                 else:
-                    ch = None
-                    for kid in rep:
-                        if kid.tag.endswith("AudioChannelConfiguration") and kid.get("value"):
-                            ch = int(kid.get("value"))
-                    aud.append((int(bw), cod, ch, rep.get("audioSamplingRate")))
+                    aud.append((int(bw), cod, _init_name(rep, aset, periods[-1]),
+                                rep.get("audioSamplingRate")))
         if vid:
             vbw, w, h, vcod = max(vid, key=lambda t: t[0])
             out.update(resolution=f"{w}x{h}", video_bitrate=vbw, video_codec=codec_name(vcod))
         if aud:
-            abw, acod, ch, sr = max(aud, key=lambda t: t[0])
+            abw, acod, init, sr = max(aud, key=lambda t: t[0])
+            ch = _opus_channels(mpd.parent / init) if init else None
             out.update(audio_bitrate=abw, audio_channels=ch,
                        audio_codec=(acod.split(".")[0].capitalize() if acod else None),
                        sample_rate=int(sr) if sr else None)

@@ -111,6 +111,9 @@ jobs:
       - name: the live timeline's depth counts an S element with a negative @r to where it ends
         run: python3 tests/telemetry/test_timeline_span.py
 
+      - name: the channel count comes from the Opus header, with and without AudioChannelConfiguration in the manifest
+        run: python3 tests/telemetry/test_channel_count.py
+
       - name: container logs carry a sender's address and name only in the cut forms
         run: python3 tests/privacy/test_log_masking.py
 

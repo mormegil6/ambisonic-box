@@ -6,8 +6,8 @@
 # in FLV, encoded by the earshot image's PCE-aware ffmpeg, through
 # rtmp-ingest's token auth into earshot, then asserts live DASH appears in
 # ./output/:
-#   - <stream>.mpd manifest: valid XML, 16-ch Opus audio
-#     (AudioChannelConfiguration value="16"), the silent stereo keep-alive
+#   - <stream>.mpd manifest: valid XML, 16-ch Opus audio (the count from the
+#     Opus header in the init segment it names), the silent stereo keep-alive
 #     set (AAC in fMP4, Opus on the WebM opt-in), and the video codec that the
 #     EFFECTIVE FFMPEG_FLAGS imply - read from docker compose, never assumed
 #   - chunk files within FIRST_SEGMENT_DEADLINE seconds of the push start
@@ -404,21 +404,14 @@ else
 fi
 
 grep -q "$VIDEO_CODEC" "$mpd" || fail "manifest lacks expected video codec $VIDEO_CODEC"
-# Scoped to the AdaptationSet that also declares 16 channels: on the WebM
-# opt-in the keep-alive set is Opus too, so a bare grep for codecs="opus" is
-# satisfied by the silent stereo track even with the programme encode broken -
-# which is what the `opus` entry in scripts/verify-tests-can-fail.sh mutates.
-# Compared without case: ffmpeg writes "opus", GPAC the RFC 6381 sample entry
-# "Opus" (and ffmpeg will too once FFmpeg #27029 is fixed).
-python3 - "$mpd" <<'PY' || fail "manifest lacks Opus audio"
-import re, sys
-blocks = open(sys.argv[1]).read().split('<AdaptationSet')[1:]
-sys.exit(0 if any('codecs="opus"' in b.lower() and
-                  re.search(r'AudioChannelConfiguration[^>]*value="16"', b)
-                  for b in blocks) else 1)
-PY
-grep -q 'AudioChannelConfiguration' "$mpd" || fail "manifest lacks AudioChannelConfiguration"
-grep -q 'value="16"' "$mpd" || fail "manifest does not advertise 16 audio channels"
+# The count from the Opus header, not from the manifest, whose
+# AudioChannelConfiguration is a loudspeaker layout code that ambisonics does
+# not have (scripts/lib/programme-channels.py). The widest Opus track has to
+# have 16: on the WebM opt-in the keep-alive set is Opus too, so an Opus set on
+# its own proves nothing about the programme - which is what the `opus` entry
+# in scripts/verify-tests-can-fail.sh mutates.
+channels=$(python3 scripts/lib/programme-channels.py "$mpd") || fail "manifest lacks Opus audio, or its init segment cannot be read"
+[ "$channels" = 16 ] || fail "the Opus programme has $channels channels, not 16"
 
 # ------------------------------------------------ keep-alive set ------------
 # The third AdaptationSet: silent stereo audio at 8 kb/s, there so WebKit does
@@ -432,7 +425,8 @@ grep -q 'value="16"' "$mpd" || fail "manifest does not advertise 16 audio channe
 # AAC keep-alive in fMP4 beside a WebM video and Opus programme and split the
 # manifest across two containers (measured). MIRRORS the rule in earshot's
 # nginx-transcoder/entrypoint.sh, which is the source of truth: change both
-# together or this asserts a codec the encoder no longer emits. Asserted per
+# together or this asserts a codec the encoder no longer emits. The value 2 is
+# right to read here: it is the layout code for stereo. Asserted per
 # AdaptationSet block rather than by a bare grep for value="2", so an attribute
 # sitting in the wrong set cannot satisfy it. The flags are read word by word,
 # the value after the last -dash_segment_type deciding, as the entrypoint does.

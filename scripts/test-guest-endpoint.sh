@@ -298,9 +298,9 @@ check_clean() {  # no dangling guest publisher, exactly the expected transcoders
     local label=$1
     local n; n=$(ingest_guest_publishers)
     [ "${n:-0}" = "0" ] || fail "$label: $n dangling guest publisher(s) on ingest"
-    local mpd; mpd=$(curl -s --max-time 4 "$PLAYER/dash/hoast_demo.mpd" 2>/dev/null)
-    echo "$mpd" | grep -qi 'codecs="opus"' || fail "$label: manifest lacks Opus after resume"
-    echo "$mpd" | grep -q 'value="16"'    || fail "$label: manifest lost 16 channels after resume"
+    local ch; ch=$(python3 scripts/lib/programme-channels.py "$PLAYER/dash/hoast_demo.mpd") \
+        || fail "$label: no Opus programme after resume"
+    [ "$ch" = "16" ] || fail "$label: the programme has $ch channels after resume, not 16"
 }
 
 # --------------------------------------------------------------- stack ------

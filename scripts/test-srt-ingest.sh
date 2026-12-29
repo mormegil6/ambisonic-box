@@ -323,8 +323,9 @@ echo "  $FRESH fresh segments after $(( $(date +%s) - t0 ))s"
 
 MPD=$(ls output/*.mpd 2>/dev/null | head -1)
 [ -n "$MPD" ] || fail "no MPD in output/"
-grep -q 'AudioChannelConfiguration[^/]*value="16"' "$MPD" \
-    || fail "manifest does not declare 16 audio channels"
+CHANNELS=$(python3 scripts/lib/programme-channels.py "$MPD") \
+    || fail "cannot read the programme's channel count"
+[ "$CHANNELS" = 16 ] || fail "the DASH programme has $CHANNELS channels, not 16"
 # Neutral extension: the segment container follows the video codec policy, so
 # this is fMP4 under the committed -c:v copy default and WebM under the VP9
 # opt-in. ffmpeg probes the content either way, so do not pin it back to .webm.

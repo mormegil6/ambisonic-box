@@ -17,7 +17,8 @@
 #   resume    the demo loop's segments come back on their own. The loop pushes
 #             through rtmp-ingest, so this also fails when rtmp-ingest keeps
 #             relaying to an earshot that no longer exists
-#   manifest  the player serves the 16-channel manifest
+#   manifest  the player serves the manifest, and the Opus track it names has
+#             16 channels
 #   state     every file in the telemetry-data volume is still there, and no
 #             .csv history file got shorter
 #   stable    no container restarts during SOAK_S seconds
@@ -364,16 +365,18 @@ wait_resume() {
 }
 
 check_manifest() {   # check_manifest <stage>
-    local name body
+    # This checkout's reader for every release under test: it reads the init
+    # segment, which is the same whatever a release's packager writes into the
+    # manifest about channels.
+    local name channels
     name=$(sed -n 's/^DASH_NAME=//p' "$WT/.env" | tail -1)
     name=${name:-hoast_demo}
-    body=$(curl -s -m 5 "http://127.0.0.1:8080/dash/$name.mpd" 2>/dev/null || true)
-    case "$body" in
-        *'AudioChannelConfiguration'*'value="16"'*)
-            result PASS "$1" manifest "the player serves /dash/$name.mpd with the 16-channel set" ;;
-        *)
-            result FAIL "$1" manifest "/dash/$name.mpd missing or without a 16-channel set" ;;
-    esac
+    channels=$(python3 "$REPO/scripts/lib/programme-channels.py" "http://127.0.0.1:8080/dash/$name.mpd" 2>>"$RUNLOG" || true)
+    if [ "$channels" = 16 ]; then
+        result PASS "$1" manifest "the player serves /dash/$name.mpd with the 16-channel set"
+    else
+        result FAIL "$1" manifest "/dash/$name.mpd missing or without a 16-channel set (channels: ${channels:-unknown})"
+    fi
 }
 
 telemetry_files() {   # name<TAB>lines for every file in the telemetry-data volume
