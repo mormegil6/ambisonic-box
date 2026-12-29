@@ -347,6 +347,14 @@ docker compose up -d >/dev/null 2>&1 || pre "compose up failed"
 wait_for "telemetry api" 60 sh -c "curl -s --max-time 2 $TEL/api/live | grep -q endpoint" \
     || pre "telemetry /api/live never answered"
 wait_for "initial slot free" $((TG_GRACE + 20)) st_is free || pre "guest slot not free at start"
+# A session ended by force before this run (test-srt-ingest.sh ends with one)
+# keeps the slot closed for that run's cooldown, 300 s by default, and telemetry
+# remembers it across the restart above. "free" is reported all the same.
+cd_left=$(curl -s --max-time 5 "$TEL/api/live" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("endpoint") or {}).get("cooldown_s") or 0)')
+if [ "${cd_left:-0}" -gt 0 ]; then
+    log "the guest slot is closed for ${cd_left} s more after an earlier session, waiting"
+    sleep $((cd_left + 1))
+fi
 wait_for "loop publishing" 90 earshot_publishing || pre "demo loop never published"
 wait_for "loop live" 60 is_live || pre "demo loop never became live"
 

@@ -107,8 +107,15 @@ GWSTATUS=$(docker compose exec -T srt-gateway python3 -c \
 echo "  gateway: $GWSTATUS"
 echo "$GWSTATUS" | grep '"enabled": true' >/dev/null \
     || { echo "gateway idle - set SRT_ENABLED=1 and recreate (the direct route also needs GUEST_GW_SECRET)" >&2; exit 2; }
-curl -sf --max-time 3 "$TEL/api/live" >/dev/null \
+LIVE=$(curl -sf --max-time 3 "$TEL/api/live") \
     || { echo "telemetry not reachable on $TEL" >&2; exit 2; }
+# This test ends its session by force, so a second run within the cooldown
+# (GUEST_COOLDOWN_S, 300 s by default) would be refused at the door.
+CD_LEFT=$(printf '%s' "$LIVE" | python3 -c 'import json,sys; print((json.load(sys.stdin).get("endpoint") or {}).get("cooldown_s") or 0)')
+if [ "$CD_LEFT" -gt 0 ]; then
+    echo "  the guest slot is closed for $CD_LEFT s more after an earlier session, waiting"
+    sleep $((CD_LEFT + 1))
+fi
 
 echo "[2/6] synthesising the OBS-shaped SRT payload (H.264 + 4x 4.0 AAC tone ladder)"
 rm -rf "$WORK" && mkdir -p "$WORK"
