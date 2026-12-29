@@ -164,12 +164,20 @@ class ChannelCount(unittest.TestCase):
         self.put([ffmpeg_period(16)])
         f = tel.stream_format()
         self.assertEqual((f["audio_channels"], f["spatial_audio"], f["resolution"]), (None, None, "3840x1920"))
+        self.assertEqual((f["audio_bitrate"], f["audio_codec"], f["sample_rate"]), (1536000, "Opus", 48000))
         self.assertIn("init-stream1.m4s", self.helper(os.path.join(DASH, "show.mpd")))
 
     def test_an_init_segment_without_an_opus_header(self):
         self.put([ffmpeg_period(16)], init__stream1_dot_m4s=b"\0" * 200)
         self.assertIsNone(tel.stream_format()["audio_channels"])
         self.assertIn("no Opus header", self.helper(os.path.join(DASH, "show.mpd")))
+
+    def test_a_header_cut_short(self):
+        for cut in (b"\0\0\0\x13dOps", b"\0\0\0\x13dOps\0", b"\0\0\0\x08dOps\0\x10", b"OpusHead\x01"):
+            with self.subTest(header=cut):
+                self.put([ffmpeg_period(16)], init__stream1_dot_m4s=cut)
+                self.assertIsNone(tel.stream_format()["audio_channels"])
+                self.assertIn("no Opus header", self.helper(os.path.join(DASH, "show.mpd")))
 
     def test_no_opus_track(self):
         self.put([ffmpeg_period(16).replace('codecs="opus"', 'codecs="mp4a.40.2"')], init__stream1_dot_m4s=b"\0" * 200)
