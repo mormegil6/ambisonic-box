@@ -519,8 +519,11 @@ def child_command(name, ip, tracks, vcodec="h264", projection=None):
         # "Error parsing AAC extradata" killed sessions that TS shrugs off.
         # The one cost of TS - the mp4 muxer rejecting the copied stream-type
         # codec tag - is paid on the LISTENER side with -tag:v avc1.
+        # -scan_all_pmts 0: start once every stream of the program is known. The
+        # ffmpeg program sets it to 1 unless told otherwise, and then goes on
+        # looking for more programs until its analysis limit.
         return ["ffmpeg", "-hide_banner", "-loglevel", "warning",
-                "-f", "mpegts", "-i", "pipe:0",
+                "-scan_all_pmts", "0", "-f", "mpegts", "-i", "pipe:0",
                 "-map", "0", "-c", "copy",
                 "-f", "mpegts", f"tcp://{EARSHOT_HOST}:{DIRECT_PORTS[(tracks, vcodec)]}"]
     if MODE == "guest":
@@ -533,7 +536,7 @@ def child_command(name, ip, tracks, vcodec="h264", projection=None):
     if projection:
         target += f"&projection={projection}"
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "warning",
-           "-analyzeduration", "10M", "-probesize", "20M",
+           "-analyzeduration", "10M", "-probesize", "20M", "-scan_all_pmts", "0",
            "-f", "mpegts", "-i", "pipe:0"]
     if tracks == 1:
         cmd += ["-map", "0:v:0", "-map", "0:a:0"]
