@@ -11,10 +11,9 @@
 # path - it cannot ingest a 16-channel live stream.
 #
 # The RTMP contribution leg is H.264 + AAC (PCE) by protocol necessity; from
-# earshot's transcode onward the programme audio is always Opus and the DASH
-# container follows the video codec: fMP4 .m4s for ALL THREE tracks (video,
-# programme, keep-alive) under the passthrough default, all-WebM under VP9.
-# Never mixed. See .env.example.
+# earshot's transcode onward the programme audio is always Opus and all three
+# tracks (video, programme, keep-alive) are fragmented MP4, under the
+# passthrough default and under the VP9 opt-in. See .env.example.
 
 name: ambi-box
 
@@ -114,14 +113,10 @@ services:
       # Default: video passthrough. This is the configuration the deployment
       # actually runs and the one the thermal numbers were measured on (39 %
       # CPU / 57.7 C on a 2012 quad-core test host, FFmpeg 7.1). -dash_segment_type mp4
-      # is part of that default: the segment container follows the video
-      # codec's native container and audio follows video, so a manifest is
-      # never mixed. Under passthrough all three tracks are fMP4 .m4s (video/mp4
-      # avc1, the audio/mp4 Opus programme, i.e. Opus in fMP4, not WebM, and
-      # the audio/mp4 AAC silent stereo keep-alive); the VP9 line in
-      # .env.example pairs with -dash_segment_type webm and all three tracks
-      # are WebM there (the keep-alive then Opus). hoast-player serves either
-      # (services/hoast-player/nginx.conf) and telemetry globs either.
+      # is part of that default and of the VP9 line in .env.example: it puts
+      # all three tracks in fragmented MP4 (the video, the Opus programme and
+      # the silent stereo keep-alive, which is AAC there), so a manifest never
+      # mixes containers.
       # With no -g at this stage the GOP is whatever the contribution encoder
       # sends. -seg_duration 2 is LOAD-BEARING, not tuning: an earlier version
       # of this comment claimed that omitting it made segments follow the

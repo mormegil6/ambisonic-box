@@ -24,7 +24,7 @@ function render(out) {
   add('16-channel Opus, 3rd order', p.opus16.ok, decDetail(p.opus16));
   add('25-channel Opus, 4th order', p.opus25.ok, decDetail(p.opus25));
   // Either container passes: which one the live stream ships is set by
-  // FFMPEG_FLAGS (H.264 passthrough -> Opus-in-fMP4, VP9 -> Opus-in-WebM),
+  // FFMPEG_FLAGS (-dash_segment_type mp4, the default, or webm),
   // and this page has no way to know which one is running.
   add('Streaming support (MSE, Opus in WebM or fMP4)',
       p.mse.webmOpus === true || p.mse.mp4Opus === true,
@@ -43,7 +43,7 @@ function render(out) {
   var v = document.getElementById('verdict');
   var canDecode = p.opus16.ok;
   // Either container counts: the committed default path serves Opus-in-fMP4
-  // (-c:v copy plus -dash_segment_type mp4), the VP9 path serves Opus-in-WebM.
+  // (-c:v copy plus -dash_segment_type mp4), -dash_segment_type webm serves Opus-in-WebM.
   var canStream = p.mse.webmOpus === true || p.mse.mp4Opus === true ||
                   p.managedMediaSource.webmOpus === true || p.managedMediaSource.mp4Opus === true;
   if (canDecode && canStream) {

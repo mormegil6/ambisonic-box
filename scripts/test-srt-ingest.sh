@@ -294,7 +294,7 @@ SEGDEADLINE=60
 t0=$(date +%s)
 while :; do
     # Glob the extension: the container follows the video codec (.m4s under the
-    # committed -c:v copy + -dash_segment_type mp4 default, .webm under VP9).
+    # committed -c:v copy + -dash_segment_type mp4 default, .webm in WebM output).
     # Stream 1 on purpose, not "the audio": earshot writes two audio streams
     # now and stream 2 is the silent keep-alive, which check-tones.py would
     # report as a channel-order fault.
@@ -333,9 +333,8 @@ MPD=$(ls output/*.mpd 2>/dev/null | head -1)
 CHANNELS=$(python3 scripts/lib/programme-channels.py "$MPD") \
     || fail "cannot read the programme's channel count"
 [ "$CHANNELS" = 16 ] || fail "the DASH programme has $CHANNELS channels, not 16"
-# Neutral extension: the segment container follows the video codec policy, so
-# this is fMP4 under the committed -c:v copy default and WebM under the VP9
-# opt-in. ffmpeg probes the content either way, so do not pin it back to .webm.
+# Neutral extension: this is fMP4 with -dash_segment_type mp4, the default, and
+# WebM with webm. ffmpeg probes the content either way, so do not pin it back to .webm.
 cat "$INIT" "$CHUNK" > "$WORK/dash-audio.seg"
 
 # Decode to a file first, and assert it is non-empty, so a decode failure says

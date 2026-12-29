@@ -15,7 +15,10 @@ Run:  python3 tests/config/test_keepalive_codec.py
 
 Checks:
   - the docker-compose.yml default and every FFMPEG_FLAGS line in
-    .env.example name -dash_segment_type explicitly, as mp4 or webm;
+    .env.example ask for fragmented MP4 (-dash_segment_type mp4), the only
+    container the live profile covers and gpac writes;
+  - a line that encodes with libvpx-vp9 also has -lag-in-frames 0: an encoder
+    that holds frames back stops the output for 10 s under -shortest;
   - the entrypoint and scripts/test-pipeline.sh, which mirrors it, still read
     the flags word by word (the entrypoint half is skipped when the
     services/earshot/src submodule is not checked out);
@@ -97,8 +100,10 @@ class KeepaliveCodec(unittest.TestCase):
         self.assertGreaterEqual(len(flags), 3, "expected the compose default and two .env.example lines")
         for where, f in flags:
             with self.subTest(where=where):
-                self.assertIn(segment_type(f), ("mp4", "webm"),
-                              f"{where} does not set -dash_segment_type to mp4 or webm: {f}")
+                self.assertEqual(segment_type(f), "mp4",
+                                 f"{where} does not set -dash_segment_type to mp4: {f}")
+                if "libvpx-vp9" in f.split():
+                    self.assertIn(" -lag-in-frames 0 ", f, f"{where} lets libvpx hold frames back: {f}")
 
     def test_pipeline_mirror(self):
         text = squeeze(read(PIPELINE))

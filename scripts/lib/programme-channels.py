@@ -15,7 +15,7 @@ the element out. FFmpeg and GPAC wrote the count there before earshot's patches
 The init segment's name is read from the manifest, since each packager has its
 own (init-stream1.m4s, run0003-init-stream1.mp4, init-stream1.webm). Of several
 Periods the newest one with an Opus track counts, and of several Opus tracks
-the widest: on the WebM opt-in the stereo keep-alive track is Opus too.
+the widest: in WebM output the stereo keep-alive track is Opus too.
 
 telemetry/collect.py reads the count the same way for the dashboard. Its image
 does not contain this folder, so it has its own copy;

@@ -8,7 +8,7 @@
 # ./output/:
 #   - <stream>.mpd manifest: valid XML, 16-ch Opus audio (the count from the
 #     Opus header in the init segment it names), the silent stereo keep-alive
-#     set (AAC in fMP4, Opus on the WebM opt-in), and the video codec that the
+#     set (AAC in fMP4, Opus in WebM), and the video codec that the
 #     EFFECTIVE FFMPEG_FLAGS imply - read from docker compose, never assumed
 #   - chunk files within FIRST_SEGMENT_DEADLINE seconds of the push start
 #   - at least MIN_CHUNKS chunks per stream (all three) after the push completes
@@ -407,7 +407,7 @@ grep -q "$VIDEO_CODEC" "$mpd" || fail "manifest lacks expected video codec $VIDE
 # The count from the Opus header, not from the manifest, whose
 # AudioChannelConfiguration is a loudspeaker layout code that ambisonics does
 # not have (scripts/lib/programme-channels.py). The widest Opus track has to
-# have 16: on the WebM opt-in the keep-alive set is Opus too, so an Opus set on
+# have 16: in WebM output the keep-alive set is Opus too, so an Opus set on
 # its own proves nothing about the programme - which is what the `opus` entry
 # in scripts/verify-tests-can-fail.sh mutates.
 channels=$(python3 scripts/lib/programme-channels.py "$mpd") || fail "manifest lacks Opus audio, or its init segment cannot be read"
@@ -467,9 +467,8 @@ log "chunks written: stream0=$chunks_v stream1=$chunks_a stream2=$chunks_k"
 # satisfies all of it. Order is the property the whole exercise exists to
 # protect - it is what ACN/SN3D means in practice - and the SRT harness has
 # asserted it while this one, which runs on every PR, did not.
-# The audio init segment's EXTENSION follows the container, which follows the
-# video codec: .webm on the VP9 path, .m4s under -dash_segment_type mp4 (the
-# H.264 passthrough default). Glob for it rather than naming one, so this check
+# The audio init segment's EXTENSION follows the packager and the container
+# (.m4s from ffmpeg, .mp4 from gpac, .webm with -dash_segment_type webm). Glob for it rather than naming one, so this check
 # does not silently stop finding it the next time the container changes - which
 # is exactly what it did when the passthrough path moved to fMP4.
 # Stream 1 on purpose, not "the audio": stream 2 is the silent keep-alive, and

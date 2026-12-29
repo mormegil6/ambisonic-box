@@ -169,7 +169,7 @@ touch "$WORK/push-start"
 # a channel-order fault.
 sleep 2
 # Glob the extension: the container follows the video codec (.m4s under the
-# committed -c:v copy + -dash_segment_type mp4 default, .webm under VP9).
+# committed -c:v copy + -dash_segment_type mp4 default, .webm in WebM output).
 # Only chunks written since the push began. Sorting every chunk by name picked
 # a leftover of the demo loop (chunk 247 against our 1 to 7) and failed a
 # stream that was in order (2026-12-11).
@@ -184,7 +184,7 @@ CHANNELS=$(python3 scripts/lib/programme-channels.py "output/${DASH_NAME}.mpd") 
     || fail "cannot read the programme's channel count"
 [ "$CHANNELS" = 16 ] || fail "the DASH programme has $CHANNELS channels, not 16"
 # no extension: the container follows FFMPEG_FLAGS (fMP4 under the committed
-# -c:v copy default, WebM under the VP9 opt-in), and ffmpeg probes by content
+# -c:v copy default, WebM with -dash_segment_type webm), and ffmpeg probes by content
 cat "$INIT" "$CHUNK" > "$WORK/dash-audio"
 ffmpeg -v error -i "$WORK/dash-audio" -ss 0.2 -t 1.5 -f s16le -c:a pcm_s16le - 2>/dev/null \
     | python3 scripts/check-tones.py 16 48000 200 100 2 \

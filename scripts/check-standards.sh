@@ -198,6 +198,11 @@ while IFS="$TAB" read -r m period rid _mime codecs init segs; do
         row codecs "$label" PASS "manifest \"$codecs\" matches the sample entry"
       elif [ "$lo_m" = "$lo_r" ] && { [ "$rfc" = Opus ] || [ "$rfc" = fLaC ]; }; then
         row codecs "$label" KNOWN "manifest \"$codecs\", sample entry \"$rfc\"; ffmpeg writes the WebM name; FFmpeg issue 27029, fixed in FFmpeg master by pull request 27030, carried by earshot from v1.7.3"
+      elif case "$lo_r" in "$lo_m".0[01].0[12].0[12].0[12].00) case "$lo_m" in vp09.*.*.*.*) false ;; vp09.*.*.*) : ;; *) false ;; esac ;; *) false ;; esac; then
+        # VP Codec ISO-BMFF binding, "Codecs Parameter String": the five colour
+        # fields may be left out, all together, and then stand for BT.709 in
+        # limited range. Only a stream marked so, or not marked, passes here.
+        row codecs "$label" PASS "manifest \"$codecs\" matches the sample entry \"$rfc\"; the optional colour fields are left out"
       else
         row codecs "$label" FAIL "manifest \"$codecs\", sample entry gives \"$rfc\""
       fi

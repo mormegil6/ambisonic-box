@@ -133,7 +133,7 @@ ENTRIES=(
 
 # The keep-alive track that stops WebKit suspending a backgrounded player.
 # Widens it from stereo to 16 channels rather than swapping its codec: the
-# codec is container-dependent (Opus already, on the WebM opt-in), so a codec
+# codec is container-dependent (Opus already, in WebM output), so a codec
 # swap is a no-op there and the harness would report a false NOT CAUGHT. The
 # channel count is asserted on every path, so this mutation bites on all of
 # them, and it breaks exactly the property the track exists for.
