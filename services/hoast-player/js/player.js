@@ -174,7 +174,7 @@ function loudnessFromClip(url) {
         .then(function (j) {
             if (!j) return;
             if (typeof j.lufs === 'number' && isFinite(j.lufs)) loudness.lufs = j.lufs;
-            // peak_dbfs: the sample peak, all that a clip measured before v1.8 has
+            // peak_dbfs: the sample peak, all that a clip measured before v1.7.4 has
             var pk = typeof j.peak_dbtp === 'number' ? j.peak_dbtp : j.peak_dbfs;
             if (typeof pk === 'number' && isFinite(pk))
                 loudness.peak = Math.max(loudness.peak == null ? -Infinity : loudness.peak, pk);

@@ -19,7 +19,7 @@ Each clip carries a `loudness.json` beside its manifest, written by [`scripts/me
 | field | what it is |
 |---|---|
 | `lufs` | the clip on headphones, facing front |
-| `peak_dbtp` | the true peak on headphones, whichever way the viewer faces (see below); a clip measured before v1.8 has `peak_dbfs`, its loudest sample, which the player still reads |
+| `peak_dbtp` | the true peak on headphones, whichever way the viewer faces (see below); a clip measured before v1.7.4 has `peak_dbfs`, its loudest sample, which the player still reads |
 | `w_lufs` | the W channel alone, for comparison with live |
 | `order` | the ambisonic order |
 
