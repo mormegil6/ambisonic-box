@@ -2,6 +2,8 @@
 
 What the stream and the player follow, standard by standard. Every departure is in [one table](#departures) with its reason and whether a fix is planned. The detail lives in the linked files. Standards that are sold and were not consulted are listed at the end; nothing here rests on them.
 
+From v1.7.4 every [release](https://github.com/mormegil6/ambisonic-box/releases) has a report attached, `standards-report-vX.Y.Z.md`: the live stream of that version, under each packager, checked with the MPEG-DASH schema, the DASH-IF validator, Compliance Warden and GPAC's MP4Box. [`scripts/release-report.sh`](../scripts/release-report.sh) makes it.
+
 ## The stream
 
 - **MPEG-DASH, [ISO/IEC 23009-1:2019](https://www.iso.org/standard/75485.html).** A dynamic manifest under the ISO BMFF live profile, written by ffmpeg's DASH muxer (the default) or by GPAC's dasher (`PACKAGER=gpac`, from v1.7.3; [DEPLOYMENT.md](DEPLOYMENT.md#the-live-manifest-ffmpeg-or-gpac)). Earshot builds both with patches; each names its upstream report ([UPSTREAM.md](UPSTREAM.md)).

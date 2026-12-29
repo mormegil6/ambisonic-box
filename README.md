@@ -187,7 +187,7 @@ Running a box:
 How it works:
 
 - [docs/architecture/README.md](docs/architecture/README.md): the services and the diagram
-- [docs/STANDARDS.md](docs/STANDARDS.md): the standards the stream and the player follow, and where they depart
+- [docs/STANDARDS.md](docs/STANDARDS.md): the standards the stream and the player follow, and where they depart. From v1.7.4 every [release](https://github.com/mormegil6/ambisonic-box/releases) has a standards report attached, the results of the validators on its live stream
 - [docs/AV-SYNC.md](docs/AV-SYNC.md): sound against picture at each stage, from the sender to the viewer's screen
 - [docs/AMBISONIC-ORDER.md](docs/AMBISONIC-ORDER.md): why the live path stops at 3rd order
 - [services/earshot/README.md](services/earshot/README.md): the transcoder, a fork of Envelop Earshot
