@@ -11,6 +11,7 @@
 // holes(fx) -> [[fromMediaS, toMediaS], ...] spans that cannot be played,
 // actions [{ at: mediaS, seek: toMediaS } | { at, pauseFor: s } | { at,
 // stallFor: s } (the element waits for data, not paused, sim.mjs stall)],
+// secs: the length of the clip (default 40),
 // loop + duration (element loops over the first `duration` seconds),
 // startAt (media time the picture starts from), and limits on how long the
 // sound may take to come back: startLimitS, seekLimitS (1.5 s), wrapLimitS (0.5 s).
@@ -515,6 +516,27 @@ export const SCENARIOS = [
             const n = pumpLog.filter(t => t >= from && t < to).length;
             const most = Math.floor(to - from);
             return n > most ? [n + ' pumps besides the tick while the element waited ' + (to - from).toFixed(1) + ' s, where at most ' + most + ' are allowed'] : [];
+        },
+    },
+    {
+        // The last audio segment of a clip is often shorter than the 30 ms
+        // within which the feed takes a chunk to start at the junction (6.5 ms
+        // here, 7 ms from Shaka), so it matched again after it had been
+        // placed. When its start plus its length rounded down, it was placed
+        // again at zero length, which ended at once and ran the pump, which
+        // placed it again: about 1000 audio nodes a second from the moment
+        // the clip's end came within the feed's horizon. An iPhone Xs could
+        // not keep up and its sound fell 0.2 s behind the picture (measured
+        // with the photodiode rig, 2026-12-30). Whether the sum rounds down
+        // depends on the clip's length: 30 s does it, 40 s does not.
+        name: 'short-last-segment',
+        what: 'a 30 s clip whose last audio segment is 6.5 ms, played to its end: that segment is placed once',
+        runS: 13,
+        startAt: 17, secs: 30,
+        check: ({ counters }) => {
+            // one node per segment played, and one for each that a correction split
+            const n = counters.xfades + counters.fadedJoins;
+            return n > 12 ? [n + ' audio nodes joined on for a clip of 7 segments, where at most 12 are expected'] : [];
         },
     },
     {

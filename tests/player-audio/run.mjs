@@ -82,7 +82,7 @@ function feedDir(o) {
 // The clips a scenario plays: one, or for a live scenario one per encoder run.
 function fixtureSpecs(sc) {
     const signal = sc.signal || 'tones';
-    if (!sc.live) return [{ addressing: sc.addressing || 'timeline', signal, secs: 40, offset: 0 }];
+    if (!sc.live) return [{ addressing: sc.addressing || 'timeline', signal, secs: sc.secs || 40, offset: 0 }];
     const specs = [{ addressing: 'timeline', signal, secs: LIVE_FIRST_RUN_S, offset: 0 }];
     restartsOf(sc.live).forEach((at, k) =>
         specs.push({ addressing: 'timeline', signal, secs: LIVE_SECOND_RUN_S, offset: LIVE_RESTART_OFFSETS_S[k] }));
