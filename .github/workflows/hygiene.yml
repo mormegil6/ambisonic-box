@@ -532,6 +532,9 @@ jobs:
         # about 40 statements in the docs and comments no longer matched the code before this check existed
         run: python3 tests/docs/test_values_agree.py
 
+      - name: every open upstream report says whether its fix is carried here, and the patch exists
+        run: python3 tests/docs/test_upstream_rows.py
+
   version-agrees:
     name: version metadata agrees
     runs-on: ubuntu-latest

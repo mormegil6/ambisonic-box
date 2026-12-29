@@ -19,3 +19,11 @@ python3 tests/docs/test_values_agree.py
 ```
 
 Its earshot and player parts need the submodules and are skipped without them.
+
+[`test_upstream_rows.py`](test_upstream_rows.py) reads the open rows of [docs/UPSTREAM.md](../../docs/UPSTREAM.md) that belong to a project this repository carries patches for (FFmpeg, GPAC, dash.js, Shaka Packager). Each has to say "Carried in" and an existing patch file, or "Not carried:" and the reason. It also compares the rows with earshot's patches: a patch names the report of its row, no patch is for a report called "Not carried", and every submitted patch is in a row.
+
+```
+python3 tests/docs/test_upstream_rows.py
+```
+
+Needs both submodules.
