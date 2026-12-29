@@ -50,7 +50,7 @@ RUN git clone "$SHAKA_REPO" . \
 COPY dops-endianness.patch /tmp/
 RUN git apply --check /tmp/dops-endianness.patch \
     && git apply /tmp/dops-endianness.patch \
-    && grep -q "dOps stores PreSkip big-endian" packager/media/formats/mp4/box_definitions.cc
+    && grep -q "SwapOpusHeaderFieldsByteOrder" packager/media/formats/mp4/box_definitions.cc
 
 # Debug, matching upstream's own Dockerfile. That is the configuration this
 # patch was built and verified under; Release was tried and is not what the

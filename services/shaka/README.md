@@ -14,7 +14,7 @@ Roughly 20 minutes. It builds the image `ambi-box-shaka:local`, which `scripts/p
 
 `OpusSpecific::ReadWriteInternal` copied the `OpusHead` body into the `dOps` box verbatim. `OpusHead` stores `PreSkip`, `InputSampleRate` and `OutputGain` little-endian (RFC 7845); `dOps` stores them big-endian, like every ISO BMFF field. Identical field order and widths, so the copy produced a valid box holding reversed numbers: `PreSkip` 312 written as 14337, `InputSampleRate` 48000 written as 2159738880.
 
-The patch byte-swaps those three fields on write and reverses the same conversion on read. Everything else in the box is single bytes and needs nothing.
+The patch swaps the bytes of those three fields on write and again on read. Everything else in the box is single bytes and needs nothing. Until 29 December 2026 the patch converted only `PreSkip` on read, so an Opus MP4 packaged to MP4 came out with the bytes reversed. The clips here are packaged from WebM and were not affected.
 
 ## Verifying a build
 
@@ -25,7 +25,7 @@ Read the `dOps` payload of `out.mp4`. For a 48 kHz source it must contain `01 38
 
 ## The trap when testing
 
-Packaging an existing Opus **MP4** comes out correct even on a stock build, because the reader carries the mirror defect and the two cancel exactly. Only WebM to MP4 exposes it. Test with a WebM input or you will conclude there is nothing wrong.
+Packaging an existing Opus **MP4** comes out correct even on a stock build, because the reader carries the mirror defect and the two cancel exactly. Only WebM to MP4 exposes it. Test with a WebM input or you will conclude there is nothing wrong. After a change to the patch, test MP4 to MP4 as well: a patch that corrects only one direction breaks it.
 
 ## Deleting this
 
