@@ -6,9 +6,10 @@ between 50 ms before and 150 ms after the beep, timed at half its height as in a
 is taken from the whole run (the sign most edges share). Each pair is kept only if its edge stands at least 1.5 times
 above the largest light excursion in the dark second after the flash.
   analyze-targeted.py <tag>    writes runs/<tag>.targeted.tsv (beep_min, offset_ms, edge, dark); negative: sound first"""
-import sys, wave, numpy as np
+import sys, numpy as np
+from wavread import open_wav
 tag = sys.argv[1]; sr = 48000
-w = wave.open(f'runs/{tag}.rig.wav'); x = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, 4).astype(float) / 32768
+w = open_wav(f'runs/{tag}.rig.wav'); x = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, 4).astype(float) / 32768
 l = x[:, 2] - np.median(x[:, 2]); left = x[:, 1]
 W = 240; e = np.convolve(np.abs(left), np.ones(W) / W, 'same'); thr = 0.5 * e.max(); beeps = []; last = -10**9
 for i in np.where(e > thr)[0]:

@@ -2,9 +2,10 @@
 """Sound-card skew between two Maya inputs, from a click-ios.html recording: the same noise burst arrives on both
 inputs, and the lag of input B behind input A is read per burst by cross-correlation (parabolic peak, sub-sample).
   analyze-skew.py <tag> [A B]     inputs counted from 1, default 2 3; positive lag: B recorded later than A"""
-import sys, wave, numpy as np
+import sys, numpy as np
+from wavread import open_wav
 tag = sys.argv[1]; A, B = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (2, 3)
-w = wave.open(f'runs/{tag}.rig.wav'); sr = w.getframerate()
+w = open_wav(f'runs/{tag}.rig.wav'); sr = w.getframerate()
 x = np.frombuffer(w.readframes(w.getnframes()), '<i2').reshape(-1, w.getnchannels()).astype(float) / 32768
 a, b = x[:, A - 1] - np.median(x[:, A - 1]), x[:, B - 1] - np.median(x[:, B - 1])
 env = np.abs(a); thr = 0.3 * env.max(); hits = []; last = -10**9

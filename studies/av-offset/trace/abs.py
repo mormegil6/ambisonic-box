@@ -4,7 +4,9 @@
 # what Chrome said: for each flash-onset video frame, the page's rVFC expectedDisplayTime (E), Chrome's internal
 # FrameExpectedDisplayTime, and the SurfaceFlinger present of the display frame its buffer went into (SF); for each
 # beep, where getOutputTimestamp aimed it. usage: abs.py <tag>   (reads ../runs/<tag>.*; needs numpy and perfetto)
-import sys, os, re, json, wave, bisect, statistics as st
+import sys, os, re, json, bisect, statistics as st
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from wavread import open_wav
 import numpy as np
 from perfetto.trace_processor import TraceProcessor
 # FLASH0: media time of the first flash frame, 2.7 s in native.mp4; native-frag.mp4 (the MSE clip) has it at 2.721354,
@@ -28,7 +30,7 @@ def rig_to_bt(sec):     # seconds into the wav -> phone BOOTTIME ms
     pi_rt = ck['T0_realtime'] + sec * 48000 / ck['rate']
     return pi_rt * 1000 + phone_off(pi_rt) - rt_minus_bt
 # rig events, as analyze-rig.py finds them
-w = wave.open(R + '.rig.wav'); sr = w.getframerate(); ch = w.getnchannels()
+w = open_wav(R + '.rig.wav'); sr = w.getframerate(); ch = w.getnchannels()
 x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').reshape(-1, ch).astype(np.float64) / 32768
 left, light = x[:, 1], x[:, 2] - np.median(x[:, 2])
 a = np.abs(light); thr = 0.4 * a.max(); ev = []; last = -10**9

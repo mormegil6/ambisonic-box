@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Offset from the photodiode rig: the flash is timed from the light on the screen and the beep from the phone's sound
 output, both on one sound card's clock, so nothing the browser reports is involved.
-usage: python3 analyze-rig.py <tag> [--refresh HZ]   (reads runs/<tag>.rig.wav: input 1 phone right, 2 phone left,
+usage: python3 analyze-rig.py <tag> [--refresh HZ]   (reads runs/<tag>.rig.wav or .rig.flac: input 1 phone right, 2 phone left,
        3 photodiode; writes runs/<tag>.pairs.tsv, one row per flash/beep pair)
 offset = beep - flash in ms, positive = audio late.
 A display shows a new picture only at a refresh, so each flash reaches the glass up to one refresh period T after the
@@ -12,10 +12,11 @@ sets T (default 60 Hz); a range wider than T means something other than refresh 
 The sound card's inputs block a steady voltage, so the photodiode shows each change of light as a spike: one polarity
 when the screen turns white, the other when it turns black. A flash starts at the first spike of each pair 0.5 s apart,
 timed at half of that spike's height. The beep is timed at half of its 1 kHz envelope, on the left channel."""
-import json, sys, wave, numpy as np
+import json, sys, numpy as np
+from wavread import open_wav
 tag = sys.argv[1]
 T = 1000 / float(sys.argv[sys.argv.index('--refresh') + 1]) if '--refresh' in sys.argv else 1000 / 60
-w = wave.open(f'runs/{tag}.rig.wav'); sr = w.getframerate(); ch = w.getnchannels()
+w = open_wav(f'runs/{tag}.rig.wav'); sr = w.getframerate(); ch = w.getnchannels()
 x = np.frombuffer(w.readframes(w.getnframes()), dtype='<i2').reshape(-1, ch).astype(np.float64) / 32768
 right, left, light = x[:, 0], x[:, 1], x[:, 2]
 light = light - np.median(light)

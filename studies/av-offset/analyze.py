@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Pair the flash (video element) with the beep (system output capture). offset = beep - flash, ms; positive = audio late.
-usage: python3 analyze.py <tag>      (reads runs/<tag>.json and runs/<tag>.wav, prints one tab-separated line)
+usage: python3 analyze.py <tag>      (reads runs/<tag>.json and runs/<tag>.wav or .flac, prints one tab-separated line)
 The flash is timed from the frames' media time: its media time is the earliest slot position at which the flash was seen to
 start or end at least twice, and media time is mapped to the page clock by the median of (frame time - media time) over the frames within
 1 s of the flash. Timing it by the first callback that shows a bright frame instead reads one frame late whenever the
 browser delivers no callback for that frame, which Firefox did for 1 to 7 flashes of 10 (HISTORY.md); that number is still
 printed, as first_callback."""
 import json, subprocess, sys, numpy as np
+from wavread import find
 tag = sys.argv[1]
 d = json.load(open(f'runs/{tag}.json'))
-raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', f'runs/{tag}.wav', '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'], capture_output=True).stdout
+raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', find(f'runs/{tag}.wav'), '-f', 'f32le', '-ac', '1', '-ar', '48000', '-'], capture_output=True).stdout
 a = np.frombuffer(raw, dtype=np.float32).astype(np.float64); sr = 48000
 W = 240  # 5 ms
 def env(f):
