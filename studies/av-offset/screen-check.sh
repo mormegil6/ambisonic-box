@@ -27,4 +27,4 @@ for e in $ENGINES; do
     echo "$tag: $(tail -1 "runs/$tag.sc.log")"
   done
 done
-echo "finished; tell Claude the prefix: $PREFIX"
+echo "finished; the recordings start with: $PREFIX"

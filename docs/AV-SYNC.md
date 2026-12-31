@@ -16,7 +16,7 @@ Measured on 2026-12-23 and 24 on a local stack built as v1.7.3, except the scree
 |---|---|---|---|
 | Sender: ffmpeg, a file pushed as RTMP (FLV) | the FLV it sends | +0.4 | within |
 | Sender: ffmpeg, a file pushed as SRT (MPEG-TS) | the TS it sends | 0.0 | within |
-| Sender: OBS 33.0.3, a Media Source playing the test file, x264 or VideoToolbox H.264, 30 or 60 fps | OBS's SRT output, captured on the same machine, and in one run the segments it produced | -24.7 to -47.0, different on each launch | outside: sound early |
+| Sender: OBS 33.0.3, a Media Source playing the test file, x264 or VideoToolbox H.264, 30 or 60 fps | OBS's SRT output, captured on the same machine, and in one run the segments it produced | -24.7 to -47.0, different on each launch | outside: sound early ([OBS issue 7874](https://github.com/obsproject/obs-studio/issues/7874)) |
 | SRT gateway, earshot and the ffmpeg packager (guest, direct to earshot) | segments | 0.0 with and without B-frames | within |
 | SRT gateway, earshot and the GPAC packager | segments | 0.0 with and without B-frames | within |
 | The same, fed OBS's captured stream (one 4.0 track) | segments against OBS's own -26.7 | -26.7: nothing added | within |
