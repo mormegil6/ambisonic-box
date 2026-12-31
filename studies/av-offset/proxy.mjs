@@ -2,7 +2,9 @@
 import http from 'http'; import fs from 'fs'; import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url); const { INSTRUMENT } = require('./page-probes.cjs');
 const here = path.dirname(new URL(import.meta.url).pathname);
-export function startProxy({ port, clip, bundle, base = 'https://stream.bmroz.eu' }) {
+// probe: put the frame probe (page-probes.cjs) into the page. It reads every frame back, which on a Zenfone 9 put the 360
+// view one refresh (7 ms) later than a viewer has it (measured 2026-12-30), so a rig run leaves it out.
+export function startProxy({ port, clip, bundle, base = 'https://stream.bmroz.eu', probe = true }) {
   const fx = path.join(here, 'fx-' + clip);
   const bundleTag = bundle ? fs.statSync(bundle).mtimeMs.toString(36).replace('.', '') : '';
   const server = http.createServer(async (req, res) => {
@@ -24,13 +26,15 @@ export function startProxy({ port, clip, bundle, base = 'https://stream.bmroz.eu
       }
       const headers = {}; for (const h of ['accept', 'accept-language', 'range', 'user-agent']) if (req.headers[h]) headers[h] = req.headers[h];
       const r = await fetch((base || 'https://stream.bmroz.eu') + req.url, { method: req.method, headers, redirect: 'manual' });
-      const out = {}; r.headers.forEach((v, k) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'strict-transport-security'].includes(k)) out[k] = v; });
+      const out = {}; r.headers.forEach((v, k) => { if (!['content-encoding', 'content-length', 'transfer-encoding', 'connection', 'strict-transport-security', ...(probe ? ['content-security-policy'] : [])].includes(k)) out[k] = v; });
+      // the page's policy (since v1.7.1) refuses inline scripts, the probe included, without any error here: dropped with it
       let body = Buffer.from(await r.arrayBuffer());
       if (u.pathname === '/brand.json') {   // keep VOD same-origin (production offloads it to vod.bmroz.eu) and send no analytics beacon
         try { const j = JSON.parse(body.toString('utf8')); delete j.vodBase; delete j.webAnalyticsToken; body = Buffer.from(JSON.stringify(j)); } catch (_) {}
       }
-      if (u.pathname.startsWith('/vod') && (r.headers.get('content-type') || '').includes('text/html')) {
-        let html = body.toString('utf8').replace('<head>', '<head><script>' + INSTRUMENT + '</script>');
+      if ((u.pathname === '/' || u.pathname.startsWith('/vod')) && (r.headers.get('content-type') || '').includes('text/html')) {
+        let html = body.toString('utf8');
+        if (probe) html = html.replace('<head>', '<head><script>' + INSTRUMENT + '</script>');
         // NO_WEBGL=1: the page gets no WebGL context, as Chrome on the OnePlus 5T sometimes refuses one (measured
         // 2026-12-14, an earlier player tab still holding its own); tests the player's plain-video fallback on demand
         if (process.env.NO_WEBGL === '1') html = html.replace('<head>', '<head><script>(() => { const g = HTMLCanvasElement.prototype.getContext;'

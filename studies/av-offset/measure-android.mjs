@@ -9,6 +9,8 @@
 //          FLAT=1 shows the player's own <video> flat over the whole page and hides the WebGL sphere once playback has
 //          started, as the iPhone driver's --flat does; the sound path is unchanged, so 360 against flat isolates the picture
 //        BUNDLE=/path/to/hoast360.bundle.js  BASE=https://stream.bmroz.eu
+//        LIVE=1 opens the live page of BASE instead of the clip; <clip> then only names the run's source
+//        PROBE=1 adds the frame probe (window.__lum), which delays the 360 view: not for timing runs
 //        PI_DIR=/mnt/pihole-backup/rig (where the Pi records: its USB drive, since /tmp is RAM and filled on 2026-12-14)
 // Needs: adb connected to the phone (wireless debugging, since its USB port carries the audio adapter), Chrome open on
 // the phone, and the Pi's card wired as: input 1 phone right, input 2 phone left, input 3 photodiode.
@@ -29,16 +31,19 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
   + 'z-index:2147483646!important;object-fit:fill!important;transform:none!important}';
 
 (async () => {
-  const proxy = await startProxy({ port: PROXY, clip, bundle: process.env.BUNDLE || '', base: process.env.BASE });
+  const proxy = await startProxy({ port: PROXY, clip, bundle: process.env.BUNDLE || '', base: process.env.BASE, probe: process.env.PROBE === '1' });
   adb('reverse', `tcp:${PROXY}`, `tcp:${PROXY}`);              // the phone's 127.0.0.1:8770 is this Mac's proxy
   adb('forward', `tcp:${CDP}`, 'localabstract:' + (process.env.DEVTOOLS_SOCKET || 'chrome_devtools_remote'));
   const remote = `${process.env.PI_DIR || '/mnt/pihole-backup/rig'}/${tag}.wav`, secs = dur + 25;
+  // A full drive cuts the recording short without a word (two 21-minute runs were lost that way): check before and after.
+  const bytes = secs * 48000 * CH * 2 + 44, free = +execFileSync('ssh', [PI, `df --output=avail -B1 "$(dirname ${remote})" | tail -1`]).toString();
+  if (free < bytes * 1.1) throw new Error(`${Math.round(free / 1e6)} MB free on the Pi, the recording needs ${Math.round(bytes / 1e6)} MB`);
   const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} -c ${CH} -r 48000 -f S16_LE -d ${secs} ${remote}`], { stdio: 'inherit' });
   const recDone = new Promise(r => rec.on('close', r));   // set up now: the recording can end before playback does
   await sleep(1500);
   // Open the page as Chrome's visible tab and find it there: the first page CDP lists can be a background tab, which
   // never paints (with several tabs open on the OnePlus 5T every sweep step went unseen).
-  const url = `http://127.0.0.1:${PROXY}/vod/?clip=colortones${process.env.AUDIO_DELAY ? '&audioDelay=' + process.env.AUDIO_DELAY : ''}${process.env.QS ? '&' + process.env.QS : ''}&t=${Date.now()}`;
+  const url = `http://127.0.0.1:${PROXY}/${process.env.LIVE === '1' ? '?live' : 'vod/?clip=colortones'}${process.env.AUDIO_DELAY ? '&audioDelay=' + process.env.AUDIO_DELAY : ''}${process.env.QS ? '&' + process.env.QS : ''}&t=${Date.now()}`;
   adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `'${url}'`, 'com.android.chrome');
   await sleep(4000);
   const b = await chromium.connectOverCDP(`http://127.0.0.1:${CDP}`);
@@ -70,7 +75,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
     await sleep(dur * 1000 - 8000);
     const res = await p.evaluate(() => {
       const f = window.__hoastAudioFeed && window.__hoastAudioFeed(); const v = document.querySelector('video');
-      return { lum: window.__lum, rv: window.__rv || null, pfLog: window.__pfLog || null, pfFrames: window.__pfFrames || null, timeOrigin: performance.timeOrigin, ct: v.currentTime, paused: v.paused, ua: navigator.userAgent,
+      return { lum: window.__lum || null, rv: window.__rv || null, pfLog: window.__pfLog || null, pfFrames: window.__pfFrames || null, timeOrigin: performance.timeOrigin, ct: v.currentTime, paused: v.paused, ua: navigator.userAgent,
         feed: f ? { state: f.state, N: f.N, decoded: f.decoded, drift: f.drift, outputLatencyMs: f.outputLatency, shiftMs: f.presentationShiftMs, elstEdit: f.elstEdit, engineEdit: f.engineEdit } : null,
         // everything the feed reports (its AudioContext state changes, what it has scheduled) and whether Chrome counted
         // the scripted touch as a user activation, for a run that records no sound while the feed says it is running
@@ -78,7 +83,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
         // with an instrumented bundle (scratch/offset-cause/anchor/instrument.py): its anchors, the last drift readings and
         // the anchor in force at the end, whose `exact` says whether a frame-clock bundle ran on the frame clock
         // the binaural filters (HOASTloader, /irs/): until all three are loaded the feed starts nothing (renderReady)
-        rr: f ? f.renderReady : null, dad: window.__dad || null, xrlog: window.__xrlog || null,
+        rr: f ? f.renderReady : null, ring: window.__ring || null, dad: window.__dad || null, xrlog: window.__xrlog || null,
         hs: (typeof hoast360 !== 'undefined') ? { xr: hoast360._xrReady, feedN: hoast360._feedN, a: hoast360.audioSetupComplete, v: hoast360.videoSetupComplete, deg: hoast360._feedDegraded, irs: hoast360._irsReady, useFeed: hoast360._useSegmentFeed, xrInit: (() => { try { return hoast360.videoPlayer.xr().initialized_; } catch (e) { return String(e); } })(), xrListeners: (() => { try { const l = hoast360.videoPlayer.xr().eventBusEl_; return l ? 'bus' : null; } catch (e) { return null; } })() } : null,
         irs: performance.getEntriesByType('resource').filter(r => r.name.includes('/irs/')).map(r => ({ n: r.name.split('/').pop(), s: Math.round(r.startTime), end: Math.round(r.responseEnd), st: r.responseStatus, sz: r.encodedBodySize })),
         anc: window.__anc || null, drsN: (window.__drs || []).length, drsTail: (window.__drs || []).slice(-3),
@@ -87,6 +92,8 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
     await p.evaluate(() => document.querySelector('video').pause()).catch(() => {});
     await recDone;
     execFileSync('scp', ['-q', `${PI}:${remote}`, path.join(outDir, tag + '.rig.wav')]);
+    const got = fs.statSync(path.join(outDir, tag + '.rig.wav')).size;
+    if (got !== bytes) throw new Error(`the recording has ${got} bytes instead of ${bytes}`);
     const version = (res.ua.match(/Chrome\/[\d.]+/) || [''])[0];
     fs.writeFileSync(path.join(outDir, tag + '.json'), JSON.stringify({ tag, exe: 'android-chrome', version, clip, bundle: process.env.BUNDLE || 'deployed', flat: FLAT, audioDelayMs: +(process.env.AUDIO_DELAY || 0), qs: process.env.QS || '', ...res, errs }));
     console.log(tag, version, 'ct=' + res.ct.toFixed(1), JSON.stringify(res.feed), errs.length ? 'ERRS ' + errs.join(' | ') : '');

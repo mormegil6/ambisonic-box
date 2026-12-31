@@ -1,6 +1,6 @@
 # Sound against picture in the player
 
-State on 2026-12-16, player release v1.6.3. Every measurement behind it, by date and with its method, is in [HISTORY.md](HISTORY.md).
+State on 2026-12-16, player release v1.6.3; v1.7.6 is under [The player of v1.7.6](#the-player-of-v176). Every measurement behind it, by date and with its method, is in [HISTORY.md](HISTORY.md).
 
 ## The question
 
@@ -35,6 +35,17 @@ Only the Zenfone and the OnePlus have been measured on v1.6.3 itself. The other 
 - **Mac: about 40 to 50 ms early in 360°.** The Android allowance does not apply on the Mac, and nothing yet measures the Mac's screen delay from the page.
 - **Silent sessions are gone since v1.6.2.** Up to v1.6.1, when Chrome refused the page a WebGL context, the picture played on in silence (13 of 52 sessions on Android with an earlier player tab still open). Since v1.6.2 the page plays the plain video with sound instead.
 - **The browser's timing alone cannot see any of this.** Measured by the browser's own frame reports and a loopback recording, the player reads within about 20 ms of zero on the Mac, while the photodiode on the same Mac reads it 44 to 61 ms early ([HISTORY.md](HISTORY.md#2026-11-27-part-1-the-edit-list-defect-by-the-browsers-timing-v1313-and-v1314)). The browser timing is still how the edit-list fix of v1.3.14 was proved.
+
+## The player of v1.7.6
+
+In v1.7.6 the 360° view holds the sound 120 ms behind the video element and draws the frame that belongs to the sound being heard. Measured on 2026-12-31, two 21-minute runs per cell:
+
+| Phone, headphone jack | v1.7.5, 360° | v1.7.6, 360° | v1.7.5, flat | v1.7.6, flat |
+|---|---|---|---|---|
+| ASUS Zenfone 9, 120 Hz | +21.5, +23.4 ms | +3.3, +2.9 ms | +10.4, +10.3 ms | +1.7, +1.5 ms |
+| OnePlus 5T, 60 Hz | -13.2, -15.3 ms | -0.2, +0.6 ms | +11.1, +10.9 ms | +2.3, +2.3 ms |
+
+A trial build of the same design read +1 to +5 ms in 360° on the iPhone XS, against about -50 ms with v1.7.5. The finished player has not been measured on the iPhone, the S25 or the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
 
 ## Against the broadcast recommendation
 

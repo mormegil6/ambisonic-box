@@ -6,14 +6,13 @@
 // env: WA=1 the clip muted, Web Audio beeps aimed by getOutputTimestamp (how the player sounds); RIG=1 the clip's own
 //      sound; MSE=1 the clip fed through Media Source Extensions instead of a plain src; OLD=1 for Android 10 (no frame
 //      timeline, no track_event_config); PI=pi-hole (ssh host, ON_MAC only), PI_DIR=/mnt/pihole-backup/rig (where the
-//      Pi records), PI_CARD=hw:3,0, PI_REPO=this repo's path (where the Pi has its copy, ON_MAC only)
+//      Pi records), PI_CARD=hw:3,0
 // The page puts the video box at CSS 22,206 (367x184), where the sensor sat on the OnePlus 5T; move it in tr.html for
 // another phone, and sweep the sensor's place first.
 const { chromium } = require('playwright-core');
 const { execFileSync } = require('child_process'); const http = require('http'); const fs = require('fs'); const path = require('path');
 const tag = process.argv[2]; const RIG = !!process.env.RIG || !!process.env.WA; const WA = !!process.env.WA; const TREC = !!process.env.TREC; const MAC = !!process.env.ON_MAC;   // ON_MAC: driver on the Mac, rig recording on the Pi over ssh
 const PI = process.env.PI || 'pi-hole', PI_DIR = process.env.PI_DIR || '/mnt/pihole-backup/rig', CARD = process.env.PI_CARD || 'hw:3,0';
-const PI_TRACE = path.join(process.env.PI_REPO || path.resolve(__dirname, '../../..'), 'studies/av-offset/trace');
 const { spawn } = require('child_process'); const S = ['-s', process.env.ADB_SERIAL]; const PORT = 8774;
 const RUNS = path.join(__dirname, '../runs'); fs.mkdirSync(RUNS, { recursive: true });
 // the page is served from here, the clip from ../rig/www; the MSE clip is native.mp4 cut into fragments, made once
@@ -45,7 +44,7 @@ duration_ms: 62000
 // TREC runs (overnight): only what abs.py reads, so a 60 s trace stays small
 const CFG_TREC = `buffers { size_kb: 131072 fill_policy: RING_BUFFER }
 data_sources { config { name: "android.surfaceflinger.frametimeline" } }
-data_sources { config { name: "track_event" track_event_config { disabled_categories: "*" enabled_categories: "media" enabled_categories: "viz" enabled_categories: "blink.user_timing" enabled_categories: "disabled-by-default-display.framedisplayed" } } }
+data_sources { config { name: "track_event" track_event_config { disabled_categories: "*" enabled_categories: "media" enabled_categories: "audio" enabled_categories: "viz" enabled_categories: "blink.user_timing" enabled_categories: "disabled-by-default-display.framedisplayed" } } }
 duration_ms: 62000
 `;
 (async () => {
@@ -72,11 +71,11 @@ duration_ms: 62000
     // on the Mac the phone's offset is to the Mac's clock; the Pi's offset to the Mac goes alongside (abs.py chains them)
     if (MAC) fs.writeFileSync(path.join(RUNS, `${tag}.psync${n}.json`), execFileSync('python3', [path.join(__dirname, 'tsync.py'), 'ssh:' + PI, '300'], { encoding: 'utf8' })); };
   if (TREC) sync(0);
-  let rec, recDone; if (RIG) { rec = TREC ? (MAC ? spawn('ssh', [PI, `PI_CARD=${CARD} python3 ${PI_TRACE}/trec.py ${PI_DIR}/${tag} 54 >/dev/null`]) : spawn('python3', [path.join(__dirname, 'trec.py'), `${PI_DIR}/${tag}`, '54'], { stdio: 'ignore', env: { ...process.env, PI_CARD: CARD } }))
-    : spawn('ssh', [PI, `arecord -q -D ${CARD} -c 4 -r 48000 -f S16_LE -d 54 ${PI_DIR}/${tag}.wav`]); recDone = new Promise(r => rec.on('close', r)); await p.waitForTimeout(1500); }
+  let rec, recDone; if (RIG) { rec = TREC ? (MAC ? spawn('ssh', [PI, `PI_CARD=${CARD} python3 - ${PI_DIR}/${tag} 54 >/dev/null`], { stdio: [fs.openSync(path.join(__dirname, 'trec.py'), 'r'), 'ignore', 'inherit'] }) : spawn('python3', [path.join(__dirname, 'trec.py'), `${PI_DIR}/${tag}`, '54'], { stdio: 'ignore', env: { ...process.env, PI_CARD: CARD } }))
+    : spawn('ssh', [PI, `arecord -q -D ${CARD} -c 4 -r 48000 -f S16_LE -d 54 ${PI_DIR}/${tag}.wav`]); let recEnd = null; recDone = new Promise(r => rec.on('close', c => { recEnd = c; r(c); })); await p.waitForTimeout(1500); if (recEnd !== null) throw new Error(`the rig recording ended at once, exit ${recEnd}`); }
   console.log(await p.evaluate(() => window.__start().catch(e => 'ERR ' + e)));
   await p.waitForFunction(() => window.__done, null, { timeout: RIG ? 75000 : 40000, polling: 500 });
-  if (RIG) { await recDone;
+  if (RIG) { const c = await recDone; if (c) throw new Error(`the rig recording failed, exit ${c}`);
     if (TREC && MAC) { for (const [a, b] of [['wav', 'rig.wav'], ['clock.json', 'clock.json']]) execFileSync('scp', ['-q', `${PI}:${PI_DIR}/${tag}.${a}`, path.join(RUNS, `${tag}.${b}`)]); sync(1); }
     else if (TREC) { fs.copyFileSync(`${PI_DIR}/${tag}.wav`, path.join(RUNS, tag + '.rig.wav')); fs.copyFileSync(`${PI_DIR}/${tag}.clock.json`, path.join(RUNS, tag + '.clock.json')); sync(1); }
     else execFileSync('scp', ['-q', `${PI}:${PI_DIR}/${tag}.wav`, path.join(RUNS, tag + '.rig.wav')]); }

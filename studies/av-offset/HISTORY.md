@@ -259,7 +259,29 @@ The 360° view takes about 32 ms longer. The rig agrees: in the same runs the 36
 
 Is the second part GPU load, from drawing at the phone's full pixel ratio (2.625) with antialiasing? Four more rounds (18:12 to 18:26, shuffled) played the 360° view at the phone's pixel ratio and at pixel ratio 1 (`?legacydpr`): -15.7, -26.8, -20.1 and -21.5 ms (mean -21.0) against -20.0, -16.2, -26.5 and -19.9 ms (mean -20.7). The same. Chrome's events were missing from those four traces, so this answer rests on the rig alone.
 
-So the delay is the path (canvas, then composition on the GPU, then one more refresh), not the amount drawn. A page cannot see when a canvas frame reaches the screen (`requestVideoFrameCallback` reports the video element's own path), so the player cannot measure it per session. The rig runs of both sets are in `rig-results.tsv` (`opd-*`, `opdpr-*`); the analysis is [trace/canvas-chain.py](trace/canvas-chain.py).
+So the delay is the path (canvas, then composition on the GPU, then one more refresh), not the amount drawn. At the time the player had no way to see when a canvas frame reaches the screen (`requestVideoFrameCallback` reports the video element's own path). Since player rf92 it has one in Chrome 145 and later: a small element painted together with the canvas is timed by the Element Timing API, whose `presentationTime` is when that drawing was shown. Other browsers report nothing about it, and there the player uses a fixed 50 ms, 44 ms in Safari. The rig runs of both sets are in `rig-results.tsv` (`opd-*`, `opdpr-*`); the analysis is [trace/canvas-chain.py](trace/canvas-chain.py).
+
+## 2026-12-31: the sound held behind the picture (the player for v1.7.6)
+
+Up to v1.7.5 the sound was placed by the video element's frames, with a fixed allowance for the 360° canvas. The canvas path takes a different time on each phone, and on the OnePlus it changes during playback (49, 66 or 82 ms), while the sound is scheduled seconds ahead and cannot follow. In v1.7.6 the 360° view holds the sound 120 ms behind the video element, keeps the decoded frames, and draws the frame that belongs to the sound heard when that drawing is on the screen. Chrome 145 and later report the time from drawing to screen (Element Timing).
+
+Two phones played the 21-minute clip through the headphone jack, two runs per cell with about 307 pairs each. The table gives the mean of each run and, in brackets, the standard deviation of its pairs.
+
+| Phone, view | v1.7.5 | Build rf92, for v1.7.6 |
+|---|---|---|
+| Zenfone 9, 120 Hz, 360° | +21.5, +23.4 ms (5.5, 6.5) | +3.3, +2.9 ms (5.3, 5.6) |
+| Zenfone 9, 120 Hz, flat | +10.4, +10.3 ms (9.8, 10.0) | +1.7, +1.5 ms (9.9, 10.2) |
+| OnePlus 5T, 60 Hz, 360° | -13.2, -15.3 ms (13.9, 12.5) | -0.2, +0.6 ms (7.3, 6.6) |
+| OnePlus 5T, 60 Hz, flat | +11.1, +10.9 ms (9.9, 10.2) | +2.3, +2.3 ms (10.2, 10.2) |
+
+- With the new build both phones and both views read within 4 ms of zero. With v1.7.5 the two phones were 35 to 39 ms apart in 360°, so no single allowance could have suited both.
+- In 360° on the OnePlus the pairs spread half as much, because the picture now follows the changes in the path.
+- The new build does not drift: a line through the pairs of a run changes by at most 1.0 ms in 10 minutes. On the OnePlus in 360°, v1.7.5 changed by 2.5 and 3.1 ms in 10 minutes.
+- The flat view does not use the canvas, yet it moved by 9 ms on both phones. 6 ms of that is the delay of the player's own limiter, which v1.7.5 left out when it placed the sound by the video frames. The other 3 ms have not been traced.
+
+On the iPhone XS (Safari 18.7) a trial build of the same design read +1.3 to +4.9 ms in 360° (five runs of ten pairs) and +3.3 ms over 21 minutes, where v1.7.5 reads about -50 ms. Flat it read -3.3 and -3.1 ms. Safari does not report the time from drawing to screen, so a fixed value is used there. The finished player has not been measured on the iPhone.
+
+One OnePlus run of v1.7.5 was stopped after 38 pairs, when the phone was used during the run; it read -14.2 ms and is not in the table. After rf92 the player changed in two places, how many frame textures it keeps and a message in Safari's log, and neither touches the timing.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
