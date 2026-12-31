@@ -289,6 +289,24 @@ function driftCheckNoFine({ counters }) {
     if (counters.resyncs) p.push(counters.resyncs + ' resync(s)');
     return p;
 }
+// The picture the 360 view is told to draw is the element's own, leadMs back,
+// from one second after the sound has (re)started; before that there may be none.
+const pictureDueCheck = (leadMs) => ({ dueLog }) => {
+    const problems = [];
+    let since = null, checked = 0, worst = 0;
+    dueLog.forEach((d, i) => {
+        const jumped = i && Math.abs((d.el - dueLog[i - 1].el) - (d.at - dueLog[i - 1].at)) > 0.05;
+        if (d.due === null || jumped) { since = d.due === null || jumped ? null : since; if (d.due === null) return; }
+        if (since === null) since = d.at;
+        if (d.at - since < 1) return;
+        checked++;
+        worst = Math.max(worst, Math.abs(d.due - (d.el - leadMs / 1000)) * 1000);
+    });
+    if (checked < 800) problems.push('the picture was asked for by the sound at only ' + checked + ' drawings');
+    if (worst > 3) problems.push('the picture asked for is up to ' + worst.toFixed(1) + ' ms off');
+    return problems;
+};
+
 export const SCENARIOS = [
     {
         name: 'baseline',
@@ -316,6 +334,104 @@ export const SCENARIOS = [
         runS: 24,
         graphLatencyMs: 6,
         actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+    },
+    // The same on the presented-frame clock, which Chrome uses: there the
+    // sound is placed by the output timestamp and not by the output latency,
+    // and up to rf91 the 6 ms were missing.
+    {
+        name: 'graph-latency-frames',
+        what: 'the same 6 ms with the frame clock: seek from 5 s to 15 s, then from 19 s back to 3 s',
+        runS: 24,
+        graphLatencyMs: 6,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+    },
+    // Short seeks land on sound that is decoded already, so a run starts at
+    // once: in Chrome 4 to 15 ms after 'seeking', before a frame of the new place is
+    // reported. Up to rf91 it took its clock from the frames of the old place.
+    {
+        name: 'seek-short-frames',
+        what: 'the frame clock, seeks of 5, 2 and -3 s that land on decoded sound',
+        runS: 24,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 5, seek: 10 }, { at: 14, seek: 16 }, { at: 21, seek: 18 }],
+    },
+    {
+        name: 'picture-lead-seek-short',
+        what: 'the same with the sound 120 ms behind the element for the 360 view',
+        runS: 24,
+        pictureLeadMs: 120,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 5, seek: 10 }, { at: 14, seek: 16 }, { at: 21, seek: 18 }],
+        check: pictureDueCheck(120),
+    },
+    // A pause or a stall shorter than a quarter second: the element stood, so
+    // what the frames said about media against page time is over. Up to rf91 the
+    // sound came back early by the length of the pause and stayed so for 14 s.
+    {
+        name: 'pause-short-frames',
+        what: 'the frame clock, a pause of 150 ms at 14 s',
+        runS: 24,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 14, pauseFor: 0.15 }],
+    },
+    {
+        name: 'stall-short-frames',
+        what: 'the frame clock, the element out of data for 150 ms at 14 s',
+        runS: 24,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 14, stallFor: 0.15 }],
+    },
+    {
+        name: 'picture-lead-pause-short',
+        what: 'the pause of 150 ms with the sound 120 ms behind the element for the 360 view',
+        runS: 24,
+        pictureLeadMs: 120,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 14, pauseFor: 0.15 }],
+        check: pictureDueCheck(120),
+    },
+    // Two seeks 0.3 s apart, as with an arrow key pressed twice. The second
+    // start waits for the frame clock afresh; up to rf91 it had only what the
+    // first had left of the wait, and took the element's clock.
+    {
+        name: 'seek-twice-frames',
+        what: 'the frame clock, a seek at 14 s and another 0.3 s later, both onto decoded sound: every run starts on the frame clock',
+        runS: 24,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 14, seek: 17 }, { at: 17.3, seek: 18.5 }],
+        check: ({ anchorLog }) => (anchorLog.every((a) => a.exact) ? [] : ['a run started on the element clock at ' + anchorLog.filter((a) => !a.exact).map((a) => a.at.toFixed(2) + ' s').join(', ')]),
+    },
+    // The 360 view keeps the last frames and draws the one that belongs to the
+    // sound, which is held a fixed time behind the element for it (FrameRing.js).
+    // Chrome has the frame clock, Safari only the element's. The picture asked
+    // for (pictureDueAt) is compared with the sound as well, see run.mjs.
+    {
+        name: 'picture-lead-frames',
+        what: 'the sound 120 ms behind the element for the 360 view, on the frame clock, also after seeks at 5 and 19 s',
+        runS: 24,
+        pictureLeadMs: 120,
+        frames: { fps: 30, refreshHz: 60 },
+        lagTolMs: 0.5,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+        check: pictureDueCheck(120),
+    },
+    {
+        name: 'picture-lead-element',
+        what: 'the same without the frame clock, with a page delay of 40 ms and a graph latency of 9 ms on top',
+        runS: 24,
+        pictureLeadMs: 120,
+        audioDelayMs: 40,
+        graphLatencyMs: 9,
+        actions: [{ at: 5, seek: 15 }, { at: 19, seek: 3 }],
+        check: pictureDueCheck(120),
     },
     {
         name: 'audio-delay-earlier',
@@ -880,6 +996,21 @@ export const SCENARIOS = [
         runS: 9,
         signal: 'bursts',
         actions: [{ at: 3, seek: 30.01, settleMs: 1000 }],
+        check: ({ counters }) => (counters.coldFronts ? ['a cold chunk was played from inside its discarded front ' + counters.coldFronts + ' time(s)'] : []),
+    },
+    {
+        // The seek of the next one, in Safari's 360 view: no frame clock, and the run
+        // starts 120 ms earlier in the media, so the wait for the segment
+        // before has to reach that much further. Without it the sound began
+        // 91 ms into a front of 210 ms that the cold decode had silenced.
+        name: 'picture-lead-slow-predecessor',
+        what: 'bursts clip, seek to a segment start with the segment before it 840 ms late and the sound 120 ms behind the element',
+        runS: 9,
+        signal: 'bursts',
+        decodeMs: 15,
+        pictureLeadMs: 120,
+        plan: only({ 15: () => ({ ms: 840 }) }),
+        actions: [{ at: 3, seek: 30.01, settleMs: 200 }],
         check: ({ counters }) => (counters.coldFronts ? ['a cold chunk was played from inside its discarded front ' + counters.coldFronts + ' time(s)'] : []),
     },
     {

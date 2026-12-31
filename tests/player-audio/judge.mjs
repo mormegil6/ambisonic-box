@@ -76,7 +76,8 @@ export function judge({ sc, fx, el, out, sr, playAtMs, endMs, fallback }) {
     // carry the content just before it, or silence at the clip's start. A
     // graph latency (sc.graphLatencyMs) the feed places the sound early for
     // counts the other way.
-    const delaySmp = Math.round(((sc.audioDelayMs || 0) - (sc.graphLatencyMs || 0)) / 1000 * sr);
+    const delaySmp = Math.round(((sc.audioDelayMs || 0) - (sc.graphLatencyMs || 0)
+        + (sc.pictureLeadMs || 0)) / 1000 * sr);
     const expected = out.map(() => new Float32Array(len));
     for (let k = 0; k < len; k++) {
         const j = media[k] < 0 ? -1 : media[k] - delaySmp;

@@ -776,7 +776,8 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         if (sc.clockRate) el.rate = sc.clockRate;
         // the presented-frame clock: requestVideoFrameCallback on the element and
         // getOutputTimestamp on the context (sim.mjs, SimElement.frames)
-        if (sc.frames) { el.frames(sc.frames); ctx.enableOutputTimestamp(); }
+        if (sc.frames) el.frames(sc.frames);
+        if (sc.frames || sc.pictureLeadMs !== undefined) ctx.enableOutputTimestamp();
         if (L) el._pos = L.onAirS - L.delayS;
         else if (sc.startAt) el._pos = sc.startAt;
         // decode latency: serial, like the one decoder the browser has
@@ -999,6 +1000,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
             renderReady: true,
             audioDelayS: (sc.audioDelayMs || 0) / 1000,
             graphLatencyS: (sc.graphLatencyMs || 0) / 1000,
+            pictureLeadS: () => sc.pictureLeadMs === undefined ? null : sc.pictureLeadMs / 1000,
             onReady: () => feed.connectTo(ctx.destination),
             onDegrade: (reason, h) => {
                 if (degradedAt === null) degradedAt = clock.now / 1000;
@@ -1044,6 +1046,20 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
         feed._pump = function () { pumpLog.push(clock.now / 1000); return pump0.apply(this, arguments); };
         feed.attach(mp);
         const dashMpd = L && L.dashMpd ? dashManifestRefresh(clock, live, mp, L.dashMpd) : null;
+        // what the 360 view asks the feed for at each drawing: the media time
+        // of the picture that belongs to the sound heard now
+        const dueLog = [];
+        if (sc.pictureLeadMs !== undefined) clock.setInterval(() => {
+            if (!el.paused && !el.seeking) dueLog.push({ at: clock.now / 1000, due: feed.pictureDueAt(clock.now), el: el.currentTime });
+        }, 16);
+        // every anchor a run was given: at which context second, and whether on
+        // the frame clock
+        const anchorLog = [];
+        const startNode0 = feed._startNode; let anchorSeen = null;
+        feed._startNode = function () {
+            if (feed.anchor && feed.anchor !== anchorSeen) { anchorSeen = feed.anchor; anchorLog.push({ at: clock.now / 1000, exact: feed.anchor.exact }); }
+            return startNode0.apply(this, arguments);
+        };
         // every change of the feed's epoch, at its context second
         const epochLog = [];
         let epochSeen = feed.epoch;
@@ -1176,7 +1192,7 @@ async function runScenario(sc, fxs, Feed, Backend, lib, opts) {
             checkProblems.push(counters.badRecord + ' breach' + (counters.badRecord > 1 ? 'es' : '')
                 + ' of what a segment record\'s phase requires (see _recordFault in the feed)');
         // what the run must also have done, beyond the sound (live window slides and the like)
-        if (sc.check) checkProblems.push(...(sc.check({ counters, fetchLog, decodeLog, mpdLog: live ? live.mpdLog : [],
+        if (sc.check) checkProblems.push(...(sc.check({ counters, dueLog, anchorLog, fetchLog, decodeLog, mpdLog: live ? live.mpdLog : [],
             handovers, recoveries, statusLog, degradedAt, pumpLog, timeline: el.timeline,
             epochLog, dashMpdLog: dashMpd ? dashMpd.log : [], lagTrace: verdict.lagTrace || [], sr: SR }) || []));
         if (checkProblems.length) {
