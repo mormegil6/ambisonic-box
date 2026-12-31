@@ -28,8 +28,13 @@ PATCHES = "services/earshot/src/patches"
 SECTIONS = ("Open", "Reported upstream (no patch attached)")
 PROJECT = re.compile(r"https://(?:code\.ffmpeg\.org/FFmpeg/FFmpeg|github\.com/(?:gpac/gpac|"
                      r"Dash-Industry-Forum/dash\.js|shaka-project/shaka-packager))/(?:pulls?|issues)/(\d+)")
-CARRIED = re.compile(r"\bCarried in `([^`]+)`")
+CARRIED = re.compile(r"\bCarried in (`[^`]+`(?:(?:, | and )`[^`]+`)*)")   # one report can be carried as several patches
 NOT_CARRIED = re.compile(r"\bNot carried: (\S.{8,}\.) \|$")
+
+
+def carried(row):
+    """The patch files the row names after 'Carried in'."""
+    return [path for files in CARRIED.findall(row) for path in re.findall(r"`([^`]+)`", files)]
 
 
 def read(rel):
@@ -79,7 +84,7 @@ class UpstreamRows(unittest.TestCase):
 
     def test_the_carried_patch_exists_and_is_for_the_row(self):
         for n, row in self.rows:
-            for path in CARRIED.findall(row):
+            for path in carried(row):
                 with self.subTest(report=n, patch=path):
                     self.assertTrue(path.endswith(".patch") and os.path.isfile(os.path.join(REPO, path)),
                                     "no such patch file")
@@ -95,7 +100,7 @@ class UpstreamRows(unittest.TestCase):
                 self.assertNotIn(n, ours, "the row says 'Not carried', and this patch is for it")
 
     def test_each_submitted_patch_has_a_row(self):
-        named = {p for _, row in self.rows for p in CARRIED.findall(row)}
+        named = {p for _, row in self.rows for p in carried(row)}
         missing = [p for p in earshot_patches() if p not in named
                    and not read(p).split("\n", 1)[0].rstrip().endswith("not submitted yet")]
         self.assertFalse(missing, "patches that no row of docs/UPSTREAM.md names")
