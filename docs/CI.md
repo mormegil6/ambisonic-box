@@ -17,7 +17,7 @@ A docs-only push (`**.md`, `docs/**`, `LICENSE`) skips `build`, `integration` an
 | `security` | pushes, PRs, Mondays | 14 to 21 min |
 | `memcheck` | nightly 02:40 UTC, a push that changes it or earshot, and manual dispatch | about 20 min |
 | `ghcr-publish` | `v[0-9]*` tags (so not `vod-clips`), and manual dispatch | 10 min |
-| `release sources` | a release being published (not `vod-clips`), and manual dispatch | 1 min |
+| `release sources` | a release being published (not `vod-clips`), and manual dispatch; without attaching anything, a push to `main` that changes the earshot submodule, the srt-gateway Dockerfile or the workflow | 1 min |
 | `mirror to gitlab` | pushes to `main`, tags, daily 05:17 UTC, and manual dispatch | under 1 min |
 | `release to gitlab` | a release being published or edited, and manual dispatch | under 1 min |
 

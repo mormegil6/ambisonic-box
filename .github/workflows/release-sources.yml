@@ -45,11 +45,16 @@ name: release sources
 # It runs when a release is published (releases are created by hand after the
 # tag, see scripts/set-version.sh), and by hand for an existing release. An
 # asset already on the release is left as it is: a release, once published,
-# does not change.
+# does not change. A push to main that moves the earshot submodule or changes
+# the srt-gateway Dockerfile or this file does everything except attach, so a
+# patch this job cannot handle shows up before the release and not on it.
 
 on:
   release:
     types: [published]
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-sources.yml, services/earshot/src, services/srt-gateway/Dockerfile]
   workflow_dispatch:
     inputs:
       tag:
@@ -61,12 +66,12 @@ permissions: {}
 jobs:
   attach:
     # the vod-clips release carries media, not images, and has no earshot build
-    if: github.event_name == 'workflow_dispatch' || !startsWith(github.event.release.tag_name, 'vod')
+    if: github.event_name != 'release' || !startsWith(github.event.release.tag_name, 'vod')
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
-      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,9 +120,12 @@ jobs:
             mkdir -p ffp
             tar -xJf "out/ffmpeg-$ver.tar.xz" -C ffp
             names=""
+            # The Dockerfile's own command, and no --dry-run first: a dry run
+            # writes nothing, so it fails on a patch whose second commit
+            # changes lines the first one added.
             for p in services/earshot/src/patches/ffmpeg/*.patch; do
               [ -f "$p" ] || { echo "::error::the Dockerfile applies patches/ffmpeg/ but it holds no patch"; exit 1; }
-              patch -d "ffp/ffmpeg-$ver" -p1 -F0 --dry-run < "$p" >/dev/null && patch -d "ffp/ffmpeg-$ver" -p1 -F0 < "$p" >/dev/null || { echo "::error::$p does not apply to the tarball"; exit 1; }
+              patch -d "ffp/ffmpeg-$ver" -p1 -F0 < "$p" >/dev/null || { echo "::error::$p does not apply to the tarball"; exit 1; }
               n="ffmpeg-$ver-$(basename "$p")"
               cp "$p" "out/$n"
               names="$names $n"
@@ -205,6 +213,7 @@ jobs:
           ls -l out
 
       - name: attach to the release
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
