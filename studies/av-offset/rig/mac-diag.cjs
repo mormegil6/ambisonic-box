@@ -14,7 +14,7 @@ const out = path.join(__dirname, '../runs');
   await p.mouse.click(500, 400);
   await p.waitForFunction(() => window.__done, null, { timeout: 70000, polling: 500 });
   const log = await p.evaluate(() => window.__log); await b.close();
-  await done; execFileSync('scp', ['-q', `${PI}:/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]);
+  await done; execFileSync(path.join(__dirname, 'fetch.sh'), [PI, `/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]);
   fs.writeFileSync(path.join(out, tag + '.json'), JSON.stringify({ tag, version: 'mac-diag-' + mode, clip: 'diag', log }));
   console.log(tag, 'OL ms', log[0] && (log[0].ol * 1000).toFixed(1), 'raf-minus-due', log.map(l => (l.rafT - l.due).toFixed(1)).join(' '));
   srv.close(); process.exit(0);

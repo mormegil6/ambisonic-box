@@ -78,7 +78,7 @@ duration_ms: 62000
   if (RIG) { const c = await recDone; if (c) throw new Error(`the rig recording failed, exit ${c}`);
     if (TREC && MAC) { for (const [a, b] of [['wav', 'rig.wav'], ['clock.json', 'clock.json']]) execFileSync('scp', ['-q', `${PI}:${PI_DIR}/${tag}.${a}`, path.join(RUNS, `${tag}.${b}`)]); sync(1); }
     else if (TREC) { fs.copyFileSync(`${PI_DIR}/${tag}.wav`, path.join(RUNS, tag + '.rig.wav')); fs.copyFileSync(`${PI_DIR}/${tag}.clock.json`, path.join(RUNS, tag + '.clock.json')); sync(1); }
-    else execFileSync('scp', ['-q', `${PI}:${PI_DIR}/${tag}.wav`, path.join(RUNS, tag + '.rig.wav')]); }
+    else execFileSync(path.join(__dirname, '../rig/fetch.sh'), [PI, `${PI_DIR}/${tag}.wav`, path.join(RUNS, tag + '.rig.wav')]); }
   // the page's rVFC marks are kept here too: Android 10's tracing drops blink.user_timing, and abs.py then places them
   // with timeOrigin (checked 2026-12-16 against the trace marks on three newer-phone runs: within 0.1 ms)
   const info = await p.evaluate(() => ({ ua: navigator.userAgent, timeOrigin: performance.timeOrigin, refresh: null,

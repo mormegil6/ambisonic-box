@@ -25,5 +25,5 @@ try {
   const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} -c 4 -r 48000 -f S16_LE -d 52 /tmp/${tag}.wav`], { stdio: 'inherit' }); const done = new Promise(r => rec.on('close', r));
   await sleep(1500);
   console.log(tag, await call('POST', `/session/${id}/execute/async`, { script: 'const d = arguments[arguments.length - 1]; document.querySelector("video").play().then(() => d("playing"), e => d("play failed " + e));', args: [] }));
-  await done; execFileSync('scp', ['-q', `${PI}:/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]);
+  await done; execFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), 'fetch.sh'), [PI, `/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]);
 } finally { try { await call('DELETE', `/session/${id}`); } catch {} driver.kill(); srv.close(); }

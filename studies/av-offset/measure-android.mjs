@@ -91,7 +91,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
     });
     await p.evaluate(() => document.querySelector('video').pause()).catch(() => {});
     await recDone;
-    execFileSync('scp', ['-q', `${PI}:${remote}`, path.join(outDir, tag + '.rig.wav')]);
+    execFileSync(path.join(here, 'rig/fetch.sh'), [PI, remote, path.join(outDir, tag + '.rig.wav')], { stdio: 'inherit' });
     const got = fs.statSync(path.join(outDir, tag + '.rig.wav')).size;
     if (got !== bytes) throw new Error(`the recording has ${got} bytes instead of ${bytes}`);
     const version = (res.ua.match(/Chrome\/[\d.]+/) || [''])[0];

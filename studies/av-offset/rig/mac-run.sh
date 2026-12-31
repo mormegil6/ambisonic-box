@@ -17,4 +17,4 @@ case $eng in
   safari|firefox) WINDOW_RECT=$WIN,1100,800 BOX_AT=$BOX node measure-wd.mjs "$tag" "$eng" "$clip" ;;
 esac > "runs/$tag.log" 2>&1
 wait $rec
-scp -q "$PI:/tmp/$tag.wav" "runs/$tag.rig.wav"
+rig/fetch.sh "$PI" "/tmp/$tag.wav" "runs/$tag.rig.wav"

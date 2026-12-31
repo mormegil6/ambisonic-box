@@ -14,5 +14,5 @@ const exe = process.env.EXE || '/Applications/Google Chrome.app/Contents/MacOS/G
   await p.goto('http://127.0.0.1:8771/native.html'); await p.waitForTimeout(1500);
   console.log(tag, await p.evaluate(() => document.querySelector('video').play().then(() => 'playing', e => 'play failed ' + e)));
   await p.waitForTimeout(43000); await b.close(); await done;
-  execFileSync('scp', ['-q', `${PI}:/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]); srv.close(); process.exit(0);
+  execFileSync(path.join(__dirname, 'fetch.sh'), [PI, `/tmp/${tag}.wav`, path.join(out, tag + '.rig.wav')]); srv.close(); process.exit(0);
 })().catch(e => { console.error('FAILED', e.message); process.exit(1); });
