@@ -30,9 +30,9 @@ At the screen, against BT.1359 (from [studies/av-offset](../studies/av-offset/RE
 | Screen and view | Result | BT.1359 detectability (-45 to +125) |
 |---|---|---|
 | Android phones through the headphone jack, either view | -30 to +22 | within |
-| Galaxy S25 through a USB-C audio adapter | -25 to +37 | within |
-| iPhone XS, flat view | -5 to 0 | within |
-| iPhone XS, 360° view | -46 to -52 | outside by up to 7 ms |
+| Galaxy S25 through a USB-C audio adapter (Unitek M1204A) | -25 to +37 | within |
+| iPhone XS through Apple's Lightning adapter (A1749), flat view | -5 to 0 | within |
+| iPhone XS through Apple's Lightning adapter (A1749), 360° view | -46 to -52 | outside by up to 7 ms |
 | MacBook Pro, Chrome, either view | -32 to -52 | outside by up to 7 ms |
 | MacBook Pro, Safari, either view | -25 to -41 | within |
 

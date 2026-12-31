@@ -15,8 +15,8 @@ Offset on this page = time of the beep minus time of the flash, in milliseconds.
 | ASUS Zenfone 9, headphone jack, 120 Hz | Chrome 158 | +3 to +10, median 7 (11 runs) | -3 to +8, median 6 (11) | -5 to -12 (4) | v1.6.3 |
 | ASUS Zenfone 9, headphone jack, 60 Hz | Chrome 158 | +1 to +10 (4) | +1 to +17 (4) | -6, -1, +15 | v1.6.3 |
 | OnePlus 5T, headphone jack, 60 Hz | Chrome 159 | -16 to -30, median -20 (6) | +5 to +22, median 16 (6) | -2 to 0 (4) | v1.6.3 |
-| Galaxy S25, USB-C audio adapter | Chrome 159 | +20 to +32 (12) | -25 to +37 (12) | +2, +154, +160 | v1.6.2 |
-| iPhone XS, 60 Hz | Safari 18.7 | -46 to -52 (11) | -5 to 0 (12) | -17 to -19 (3) | v1.6.1 |
+| Galaxy S25, USB-C audio adapter (Unitek M1204A) | Chrome 159 | +20 to +32 (12) | -25 to +37 (12) | +2, +154, +160 | v1.6.2 |
+| iPhone XS, 60 Hz, Apple's Lightning adapter (A1749) | Safari 18.7 | -46 to -52 (11) | -5 to 0 (12) | -17 to -19 (3) | v1.6.1 |
 | MacBook Pro, built-in, 120 Hz | Chrome 159 | -41 to -49 (12) | -32 to -52 (12) | -34, -38 (Chrome 157) | v1.6.2 |
 | MacBook Pro, built-in, 120 Hz | Safari 27.2 | -39 to -41 (4) | -25 to -29 (4) | -58 | v1.6.2 |
 | ASUS VA24EQSB monitor, 75 Hz | Chrome 157 / Safari 27.2 | -66, -78 / -34 | | -14 / -20 | v1.3.14 |
