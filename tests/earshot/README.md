@@ -1,6 +1,6 @@
 # Tests of the earshot image
 
-All three need docker and an earshot image, `ambi-box-earshot:local` unless you name another, and CI runs them on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
+All four need docker and an earshot image, `ambi-box-earshot:local` unless you name another, and CI runs them on the image it has just built ([.github/workflows/build.yml](../../.github/workflows/build.yml)).
 
 ## A restarted container
 
@@ -21,6 +21,16 @@ tests/earshot/test_sparse_input.sh [image]
 ```
 
 It runs the image's own `dash-package.sh` on 16 seconds of a still picture with first-order silence and counts the segments that are there after 14 seconds. It takes about 20 seconds.
+
+## A picture that begins after the sound
+
+An encoder rarely starts picture and sound at the same moment, and players put each track where its segments say it begins. As released, GPAC loses the distance: it takes the start of the picture for the start of the show, and the picture plays early by that much. Earshot carries a patch for GPAC that keeps it (`19-period-start-skipped-samples.patch`).
+
+```bash
+tests/earshot/test_start_offset.sh [image]
+```
+
+It packages four streams whose picture begins 0, 33, 300 and 2000 ms after the sound, and compares the manifest and the first segments with that. It needs python3 as well and takes a few seconds.
 
 ## The parts of GPAC
 

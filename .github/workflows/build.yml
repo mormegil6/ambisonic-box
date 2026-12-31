@@ -143,6 +143,9 @@ jobs:
       - name: a still, silent stream gets its segments on time
         run: tests/earshot/test_sparse_input.sh ambi-box-earshot:local
 
+      - name: a picture that begins after the sound keeps its distance
+        run: tests/earshot/test_start_offset.sh ambi-box-earshot:local
+
       - name: GPAC carries only the parts the packager uses
         run: tests/earshot/test_gpac_parts.sh ambi-box-earshot:local
 
