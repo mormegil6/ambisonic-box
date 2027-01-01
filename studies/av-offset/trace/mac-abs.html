@@ -1,0 +1,37 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>pt</title>
+<style>html,body{height:100%;margin:0;background:#000;overflow:hidden}#v{position:absolute;left:122px;top:179px;width:856px;height:428px;background:#000}#m{position:fixed;left:2px;top:2px;color:#0c0c0c;font:10px sans-serif;margin:0}</style>
+<body><script>
+// Does Chrome's PerformanceElementTiming.presentationTime say when a frame of the page reached the screen?
+// Every 2.6 s a 0.5 s flash is drawn in one animation frame, on a WebGL canvas made like the 360 view's (view=gl) or as a
+// plain element (view=dom), with a 0.5 s beep aimed at a known page time (getOutputTimestamp) as the clock reference.
+// On every other flash a small text element with elementtiming is added in the same animation frame, so its entry carries
+// that frame's presentation time; the flashes without it show whether the marker itself moves the picture.
+const VIEW = new URLSearchParams(location.search).get('view') || 'gl', N = 14, log = window.__log = []; window.__done = false;
+const sleep = ms => new Promise(r => setTimeout(r, ms)); let gl, box, white = false, stop = false;
+if (VIEW === 'gl') { box = document.createElement('canvas'); box.id = 'v'; document.body.append(box);
+  box.width = Math.round(856 * devicePixelRatio); box.height = Math.round(428 * devicePixelRatio);
+  gl = box.getContext('webgl2', { alpha: false, antialias: true }); }
+else { box = document.createElement('div'); box.id = 'v'; document.body.append(box); }
+const paint = w => { if (gl) { gl.clearColor(w, w, w, 1); gl.clear(gl.COLOR_BUFFER_BIT); } else box.style.background = w ? '#fff' : '#000'; };
+const loop = () => { if (gl) paint(white ? 1 : 0); if (!stop) requestAnimationFrame(loop); };
+if ((PerformanceObserver.supportedEntryTypes || []).includes('element')) new PerformanceObserver(l => { for (const e of l.getEntries()) { const r = log.find(x => 'f' + x.k === e.identifier);
+  if (r) Object.assign(r, { paintTime: e.paintTime, presentationTime: e.presentationTime, renderTime: e.renderTime, got: performance.now() }); } }).observe({ type: 'element', buffered: true });
+window.__wall = () => { let m = -Infinity; const e = performance.now() + 60; while (performance.now() < e) { const p = performance.now(), d = Date.now(); m = Math.max(m, d - p); } return m; };
+window.__start = async () => { window.__w0 = window.__wall(); const rf = window.__rf = []; { let n = 0; const q = t => { rf.push(t); if (++n < 120) requestAnimationFrame(q); }; requestAnimationFrame(q); }
+  const c = new AudioContext(); await c.resume(); const sr = c.sampleRate, n = Math.round(sr * 0.5), b = c.createBuffer(1, n, sr), d = b.getChannelData(0);
+  const g = c.createGain(); g.gain.value = window.__mute ? 0 : 1; g.connect(c.destination);
+  for (let i = 0; i < n; i++) d[i] = 0.5 * Math.sin(2 * Math.PI * 1000 * i / sr);
+  if (gl) requestAnimationFrame(loop); await sleep(1500);
+  for (let k = 0; k < N; k++) {
+    const T = c.currentTime + 0.8, ts = c.getOutputTimestamp(), due = ts.performanceTime + (T - ts.contextTime) * 1000;
+    const s = c.createBufferSource(); s.buffer = b; s.connect(g); s.start(T);
+    const r = { T, lat: c.outputLatency, base: c.baseLatency, ts0: [ts.contextTime, ts.performanceTime, c.currentTime, performance.now()], k, view: VIEW, marker: k % 2 === 0, due, jit: Math.random() * 17 }; log.push(r);
+    await sleep(due - performance.now() - 60 + r.jit);
+    await new Promise(res => requestAnimationFrame(t => { r.rafT = t; r.now = performance.now(); white = true; paint(1);
+      if (r.marker) { const p = document.createElement('p'); p.id = 'm'; p.setAttribute('elementtiming', 'f' + k); p.textContent = 'x' + k; document.body.append(p); } res(); }));
+    await sleep(500); requestAnimationFrame(() => { white = false; paint(0); }); await sleep(120); const m = document.getElementById('m'); if (m) m.remove();
+    await sleep(2600 - 1420);
+  }
+  stop = true; window.__w1 = window.__wall(); window.__done = true;
+};
+</script>

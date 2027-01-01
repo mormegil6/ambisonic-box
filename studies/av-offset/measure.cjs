@@ -15,6 +15,8 @@ const fxDir = path.join(__dirname, 'fx-' + clip);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const { INSTRUMENT, CLICKS } = require('./page-probes.cjs');
+// PROBE=0: without the frame probe, which reads every frame back and can itself hold the 360 picture back (proxy.mjs)
+const PROBE = process.env.PROBE !== '0';
 // FLAT=1: the player's own <video> flat over the whole page, the WebGL sphere hidden, as measure-android.mjs and the
 // iPhone driver do; the sound path is unchanged, so 360 against flat isolates the picture
 const FLAT = process.env.FLAT === '1';
@@ -31,7 +33,8 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
   const p = await ctx.newPage();
   await p.bringToFront();   // screen-check.sh records the screen, so the window must be in front
   const errs = []; p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
-  await p.addInitScript(INSTRUMENT);
+  if (PROBE) await p.addInitScript(INSTRUMENT);
+  if (process.env.EXTRA_PROBE) await p.addInitScript({ path: process.env.EXTRA_PROBE });   // another script for the page; what it leaves in window.__marks is saved
   let served = 0;
   await p.route('**/vod-dash/colortones/**', route => {
     const name = new URL(route.request().url()).pathname.split('/').pop();
@@ -54,7 +57,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
   await sleep(dur * 1000);
   const res = await p.evaluate(() => {
     const f = window.__hoastAudioFeed && window.__hoastAudioFeed(); const v = document.querySelector('video');
-    return { lum: window.__lum, lumErr: window.__lumErr || null, timeOrigin: performance.timeOrigin, ct: v.currentTime,
+    return { lum: window.__lum || [], lumErr: window.__lumErr || null, marks: window.__marks, timeOrigin: performance.timeOrigin, ct: v.currentTime,
       feed: f ? { state: f.state, N: f.N, decoded: f.decoded, drift: f.drift, shiftMs: f.presentationShiftMs, elstEdit: f.elstEdit, engineEdit: f.engineEdit, frameClock: f.frameClock } : null };
   });
   const version = b.version();

@@ -48,18 +48,31 @@ In v1.7.6 the 360° view holds the sound 120 ms behind the video element and dra
 
 Later builds read the same on 2027-01-01: +0.2 ms in 360° and +3.1 ms flat on the OnePlus, +2.7 and +1.1 ms on the Zenfone (10 minutes each).
 
-Chrome reports when a drawing reaches the screen, and the player follows it. Safari does not, so a fixed 34 ms is used there. That value comes from one iPhone XS; other iPhones have not been measured.
+Chrome reports when a drawing reaches the screen, and the player follows it. Safari does not, so a fixed 34 ms is used there. That value comes from one iPhone XS and also fits Safari on a Mac; other iPhones have not been measured.
 
 The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minutes on 2027-01-01, steady. About 12 ms of that is probably the adapter, going by what it added on the Zenfone. Flat, the S25 moves the picture by a whole video frame when its screen changes the refresh rate: the sound was 30 ms early at 30 Hz and mostly 38 ms late at 120 Hz. The page is not told, so the player cannot correct it yet.
 
-The finished player has not been measured on the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
+**On a Mac** (2027-01-01, headphone jack, 360°, runs of 30 to 40 s; the number of flashes in brackets):
+
+| Screen | Browser | v1.7.5 | v1.7.6 |
+|---|---|---|---|
+| MacBook Pro, built-in, 120 Hz | Safari 27.3.1 | -44.3 ms (26) | +6.2 ms (28) |
+| MacBook Pro, built-in, 120 Hz | Chrome 159 | -34.2 ms (25) | -18.7 ms (25) |
+| ASUS VA24EQSB, 75 Hz | Safari 27.3.1 | | +20.5 ms (21) |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | | -5.3 ms (21) |
+
+Two things are left over there. The MacBook's own screen lights up 17 ms later than the ASUS after the time Chrome reports, and a page cannot tell which screen it is on. Where the 17 ms arise is not known, so the player does not correct them. And Safari's sound leaves the headphone jack 12 ms later than Safari says. Shown flat on the MacBook the sound is early, -32 ms in Safari and -40 in Chrome, because the browser's own picture comes late there and the player does not correct that.
+
+**The original HOAST360** (May 2021) on the same phones, 360°, 10 minutes each: -58.0 ms on the OnePlus, moving between -35 and -82 ms, and -22.9 ms on the Zenfone, between -38 and -13. It does nothing to bring the two together, so its offset is whatever the phone makes of it.
+
+Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
 
 ## Against the broadcast recommendation
 
 Recommendation ITU-R BT.1359-1 [1] puts the detectability thresholds for sound relative to picture at about 45 ms with the sound ahead and 125 ms with it behind, and the acceptability thresholds at about 90 and 185 ms. In this page's sign the detectability window is -45 to +125 ms.
 
 - On Android through the headphone jack the current player sits well inside the detectability window.
-- In 360° the player is past the -45 ms limit, or within a few ms of it, on the iPhone (-46 to -52) and in Chrome on the Mac (-41 to -49). Shown flat, the iPhone is well inside.
+- In 360° the players before v1.7.6 are past the -45 ms limit, or within a few ms of it, on the iPhone (-46 to -52) and in Chrome on the Mac (-41 to -49); v1.7.6 is well inside on both. Shown flat, the iPhone is well inside.
 - Every run of the player since v1.3.14 in which sound reached the output is inside the acceptability window.
 
 The thresholds come from subjective tests on television material, so they are a scale for these numbers. No listening test of this player has been run.

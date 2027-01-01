@@ -12,6 +12,8 @@ from wavread import seconds
 
 here = os.path.dirname(os.path.abspath(__file__))
 DEVICES = [   # (tag prefix pattern, device), first match wins
+    (r'absasus|a[sm]010\d', 'ASUS VA24EQSB monitor'),
+    (r'[tmnpsv]0101-(safari|chrome)|abs(1|2|60|usb)', 'MacBook Pro'),
     (r'op|ptop', 'OnePlus 5T'),
     (r'zf|zabs|rf9[12]', 'Zenfone 9'),
     (r's25|s\d|a\d', 'Galaxy S25'),

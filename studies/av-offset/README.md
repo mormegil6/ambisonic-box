@@ -87,15 +87,21 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 
 | device | recorded | runs |
 |---|---|---|
-| Zenfone 9 | 19.5 h | 680 |
-| OnePlus 5T | 17.4 h | 692 |
+| Zenfone 9 | 19.9 h | 694 |
+| OnePlus 5T | 17.9 h | 708 |
 | iPhone | 9.1 h | 342 |
 | Galaxy S25 | 8.2 h | 394 |
-| MacBook Pro | 1.7 h | 91 |
-| ASUS VA24EQSB monitor | 7 min | 7 |
+| MacBook Pro | 2.3 h | 129 |
+| ASUS VA24EQSB monitor | 20 min | 20 |
 | rig checks and other | 6 min | 10 |
-| all | 56.2 h | 2216 |
+| all | 57.9 h | 2297 |
 
+
+### On a Mac: picture and sound timed apart
+
+`trace/mac-abs.cjs <tag> <chrome|safari> <gl|dom>` plays 14 flashes and beeps in a bare page at the rig's window position (`WIN=x,y`), records them on the Pi with the Pi's clock, and compares the two clocks before and after; `trace/mac-abs.py <tag>` then gives the light against the animation frame and against the time Chrome reports, and the beep against the page's audio clock. Each value is good to about 2.5 ms, the limit of the clock comparison over Wi-Fi.
+
+Plug the stereo jack straight into the Mac. Through a TRRS splitter the Mac keeps looking for a microphone, and every 3.8 s a full-scale pulse goes down the line and spoils any beep it meets. `PROBE=0` leaves the frame probe out of a player run; on the Mac it made no difference, on a Zenfone it held the 360° picture back by a refresh.
 
 ### Traces: Chrome's frame times against the light
 

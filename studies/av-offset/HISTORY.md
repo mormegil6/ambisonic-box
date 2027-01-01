@@ -327,6 +327,50 @@ A third pair of runs on 2027-01-01, with the sensor still in place and the playe
 
 **Gaps in the long recordings.** From the evening of 2026-12-31 on, most of the 21-minute recordings of the Android phones have one to three places where 0.5 to 1.3 s of both light and sound is missing. Those recordings are written to the Pi's USB drive; the iPhone's are written to memory and have none. So the recorder probably lost them, which has not been shown. Light and sound are lost together, so the offsets of the other pairs are not touched. The recorder has had a buffer of 2 s since 12:47 on 2027-01-01.
 
+## 2027-01-01, evening: the original HOAST360, and v1.7.6 on a Mac
+
+**The original HOAST360** (commit afee17d, May 2021) against v1.7.5 and rf97, in turn, four runs of 44 s each, then 10 minutes of the original. 360° view, Chrome 159, headphone jack.
+
+| Phone | Original, 10 minutes | v1.7.5 | rf97 |
+|---|---|---|---|
+| OnePlus 5T, 60 Hz | -58.0 ms (spread 10.4, from -82 to -35, 155 flashes) | -14.4 ms | +0.8 ms |
+| Zenfone 9, 120 Hz | -22.9 ms (spread 5.1, from -38 to -13, 155 flashes) | +20.9 ms | +3.0 ms |
+
+It plays the sound through the browser's own element and does not correct the offset. It cannot be compared on an iPhone, where Safari does not play the 16-channel Opus it needs.
+
+**A MacBook Pro (M3 Max, macOS 15.8.5)**, headphone jack into the Maya, runs of 30 to 40 s, all flashes of a kind pooled:
+
+| Screen | Browser | View | Build | Mean (spread) | Flashes |
+|---|---|---|---|---|---|
+| built-in, 120 Hz | Safari 27.3.1 | 360° | rf91 (v1.7.5) | -44.3 ms (4.2) | 26 |
+| built-in, 120 Hz | Safari 27.3.1 | 360° | rf97 | +6.2 ms (6.3) | 28 |
+| built-in, 120 Hz | Safari 27.3.1 | flat | rf97 | -32.3 ms (6.7) | 24 |
+| built-in, 120 Hz | Chrome 159 | 360° | rf91 (v1.7.5) | -34.2 ms (8.4) | 25 |
+| built-in, 120 Hz | Chrome 159 | 360° | rf97 | -18.7 ms (2.5) | 25 |
+| built-in, 120 Hz | Chrome 159 | 360° | 18 ms added | +1.2 ms (2.8) | 21 |
+| built-in, 120 Hz | Chrome 159 | flat | rf97 | -40.1 ms (10.1) | 24 |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | rf97 | -5.3 ms (8.0) | 21 |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | 18 ms added | +8.9 ms (9.1) | 7 |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | 10 ms added | +5.8 ms (8.2) | 21 |
+| ASUS VA24EQSB, 75 Hz | Safari 27.3.1 | 360° | rf97 | +20.5 ms | 21 |
+
+Picture and sound timed apart against the Mac's clock, 14 flashes and beeps per run (`trace/mac-abs.cjs`, WebGL canvas):
+
+| | Chrome: light after the reported time | Chrome: sound after its own time | Safari: light after the animation frame | Safari: sound after its own time |
+|---|---|---|---|---|
+| built-in, 120 Hz | 27.1 ms | 0.7 ms | 49.9 ms | 12.1 ms |
+| built-in, 120 Hz, no second screen | 26.9 ms | 0.5 ms | 49.7 ms | 12.1 ms |
+| built-in, set to 60 Hz | 26.1 ms | 0.4 ms | 56.2 ms | 12.0 ms |
+| ASUS VA24EQSB, 75 Hz | 10.1 ms | 0.1 ms | 34.6 ms | 12.1 ms |
+| built-in, sound through a Unitek M1204A | 26.9 ms | 8.0 ms | 49.2 ms | 18.4 ms |
+
+- The built-in screen shows the picture about 17 ms later than the ASUS, in both browsers. At 60 Hz it is the same as at 120, so it is not a number of refreshes. Where in macOS or the panel it arises is not known. The browsers' own playback had shown it in November: -34 and -38 ms in Chrome on the built-in screen, -14 on the ASUS.
+- A page cannot tell the two screens apart: Chrome reports neither as high dynamic range. Adding 18 ms, right for the built-in screen, put the ASUS 9 ms late in one run. Adding 10 ms, the middle, was tried too and dropped: it would only share out a difference whose cause is not known. The player stays at rf97.
+- Safari reports 2 ms of output latency and its sound leaves 12 ms after its own time. Its 34 ms stays, since the two errors partly cancel on the built-in screen and the iPhone.
+- The Unitek adapter adds 6 to 7.5 ms on the Mac that the browser does not know of, where the Zenfone had shown 12 to 14. So at most part of the S25's 12 ms is the adapter itself.
+
+**The jack's pulses.** Through a TRRS splitter, the Mac looked for a microphone every 3.8 s ("Begin mic detection" in the kernel log), each time with a full-scale pulse on the headphone line. 28 of the 180 beeps of the first set were hit and are left out. With the plain stereo plug there are none. 36 of the 98 Mac recordings of November and December have the pulses too. Their offsets have not been computed again; the 53 recordings of the `mac2-` set behind the v1.6.2 rows of RESULTS.md have none.
+
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
 - **Spread between runs, Part 1.** Within a run the ten pairs agree to about 2 ms in Chrome and Firefox (standard deviation 0 to 2 ms) and less well in Safari (up to 9 ms). Between runs they do not: outside Safari there is one run per cell, and single cells sit 20 to 30 ms from their neighbours for no reason this harness can name (Canary `live` at 18 ms, Canary with the empty edit skipped `trim` at 21 ms). Differences under about 30 ms between cells are not results. Safari's two runs near -60 ms are 40 to 50 ms from their neighbours and are described under Reading.

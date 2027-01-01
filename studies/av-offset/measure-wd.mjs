@@ -25,7 +25,7 @@ async function call(method, p, body) {
   const j = await r.json(); if (j.value && j.value.error) throw new Error(j.value.error + ': ' + (j.value.message || '').slice(0, 200)); return j.value;
 }
 (async () => {
-  const proxy = await startProxy({ port: PROXY, clip, bundle, base: process.env.BASE });
+  const proxy = await startProxy({ port: PROXY, clip, bundle, base: process.env.BASE, probe: process.env.PROBE !== '0' });
   for (let i = 0; i < 40; i++) { try { await fetch(base + '/status'); break; } catch { await sleep(250); } }
   const wav = path.join(outDir, tag + '.wav');
   const rec = spawn(path.join(here, 'cap'), [DEVICE, wav], { stdio: ['pipe', 'ignore', 'inherit'] });
@@ -69,7 +69,7 @@ async function call(method, p, body) {
       return JSON.stringify({ video: [r.left, r.top, r.width, r.height], canvas: c ? getComputedStyle(c).display : null });`, [FLAT_CSS]));
     await sleep(dur * 1000);
     const resJson = await exec(`const f = window.__hoastAudioFeed && window.__hoastAudioFeed(); const v = document.querySelector('video');
-      return JSON.stringify({ lum: window.__lum, lumErr: window.__lumErr || null, timeOrigin: performance.timeOrigin, ct: v.currentTime, ua: navigator.userAgent,
+      return JSON.stringify({ lum: window.__lum || [], lumErr: window.__lumErr || null, timeOrigin: performance.timeOrigin, ct: v.currentTime, ua: navigator.userAgent,
         feed: f ? { state: f.state, N: f.N, decoded: f.decoded, drift: f.drift, shiftMs: f.presentationShiftMs, elstEdit: f.elstEdit, engineEdit: f.engineEdit, frameClock: f.frameClock } : null });`);
     const res = JSON.parse(resJson);
     const version = (res.ua.match(/(Firefox\/[\d.]+|Version\/[\d.]+)/) || [''])[0];
