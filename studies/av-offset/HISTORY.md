@@ -279,7 +279,7 @@ Two phones played the 21-minute clip through the headphone jack, two runs per ce
 - The new build does not drift: a line through the pairs of a run changes by at most 1.0 ms in 10 minutes. On the OnePlus in 360°, v1.7.5 changed by 2.5 and 3.1 ms in 10 minutes.
 - The flat view does not use the canvas, yet it moved by 9 ms on both phones. 6 ms of that is the delay of the player's own limiter, which v1.7.5 left out when it placed the sound by the video frames. The other 3 ms have not been traced.
 
-On the iPhone XS (Safari 18.7) a trial build of the same design read +1.3 to +4.9 ms in 360° (five runs of ten pairs) and +3.3 ms over 21 minutes, where v1.7.5 reads about -50 ms. Flat it read -3.3 and -3.1 ms. Safari does not report the time from drawing to screen, so a fixed value is used there. The finished player has not been measured on the iPhone.
+On the iPhone XS (Safari 18.7) a trial build of the same design read +1.3 to +4.9 ms in 360° (five runs of ten pairs) and +3.3 ms over 21 minutes, where v1.7.5 reads about -50 ms. Flat it read -3.3 and -3.1 ms. Safari does not report the time from drawing to screen, so a fixed value is used there. The finished player was measured on the iPhone the next day (below).
 
 One OnePlus run of v1.7.5 was stopped after 38 pairs, when the phone was used during the run; it read -14.2 ms and is not in the table. After rf92 the player changed in how many frame textures it keeps, a message in Safari's log, and how a live stream starts when Play is pressed some time after the page opened.
 
@@ -297,6 +297,35 @@ A third pair of runs on 2027-01-01, with the sensor still in place and the playe
 - In 360° the offset is steady, 0.4 ms of change in 10 minutes. The same adapter made the sound of the Zenfone 9 about 12 ms later than its headphone jack did (2026-12-31), which would leave about 4 ms here. The S25 has no headphone jack to check that with.
 - Flat, the picture moves by whole video frames of 33 ms. The system traces of December had shown that the S25 queues the plain video 0, 1 or 2 frames deep, and that Chrome's frame time does not tell the page. The two 10-minute runs show that the depth goes with the screen's refresh rate. At 120 Hz it still changed, for about 10 % of the pairs. The rate was not recorded in the 21-minute run.
 - The 360° view does not use that queue, and the player measures its path to the screen.
+
+**The Zenfone 9 on 2027-01-01** (Chrome 159, build rf96, headphone jack, screen held at 120 Hz where the phone allowed it):
+
+| View | Length | Mean (spread) | Pairs moved by a frame |
+|---|---|---|---|
+| 360° | 10 min, 155 pairs | +2.7 ms (5.0) | 0 |
+| flat | 10 min, 154 pairs | +1.1 ms (10.5) | 12 |
+| 360°, screen rate logged | 21 min, 315 pairs | +1.0 ms (8.7) | 17 |
+| flat, screen rate logged | 21 min, 315 pairs | -4.3 ms (22.6) | 87 |
+
+- The first two rows are the result. The other two were recorded before them, minutes after the phone had restarted and while a script read the screen rate from SurfaceFlinger once a second. The averages hold, but the picture moved by a frame far more often. Which of the two did that was not separated, so the script is not used any more.
+- In the logged flat run the phone went from 120 to 60 Hz after 17 s, although both limits were set to 120.
+
+**The iPhone XS on 2027-01-01** (iOS 18.7, Safari 18.7, 60 Hz, Lightning adapter), 21 minutes per run:
+
+| Player | View | Mean (spread) | Pairs |
+|---|---|---|---|
+| v1.7.5 (rf91) | 360° | -53.6 ms (9.6) | 309 |
+| rf96 | 360° | +10.2 ms (5.0) | 311 |
+| rf96 | flat | -4.2 ms (4.8) | 311 |
+| rf97 | 360° | +0.2 ms (5.2) | 311 |
+| rf97 | 360° | -0.3 ms (8.9) | 310 |
+
+- Safari does not report when a drawing reaches the screen, so the player uses a fixed value there. In rf96 it was 44 ms, and the sound came 10 ms late. In short runs taken turn about, the trial build of the day before read +3.8 to +5.6 ms (three runs) and rf96 +6.7 to +11.0 ms (eight runs).
+- The cause was an assumption. The trial build used 35 ms. The finished player also counts the output latency that Safari's sound timestamp leaves out ([WebKit 332977](https://bugs.webkit.org/show_bug.cgi?id=332977)), and the value was raised by 9 ms because that latency was taken to be 11 ms. Logged on the phone, it is 2 ms. rf97 uses 34 ms and read -0.4 to +0.9 ms in four short runs.
+- 34 ms is the value of one phone. Another iPhone, or Safari on a Mac, may need another one.
+- No run drifts: a line through the pairs changes by at most 0.6 ms in 10 minutes.
+
+**Gaps in the long recordings.** From the evening of 2026-12-31 on, most of the 21-minute recordings of the Android phones have one to three places where 0.5 to 1.3 s of both light and sound is missing. Those recordings are written to the Pi's USB drive; the iPhone's are written to memory and have none. So the recorder probably lost them, which has not been shown. Light and sound are lost together, so the offsets of the other pairs are not touched. The recorder has had a buffer of 2 s since 12:47 on 2027-01-01.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 

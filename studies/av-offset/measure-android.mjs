@@ -38,7 +38,7 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
   // A full drive cuts the recording short without a word (two 21-minute runs were lost that way): check before and after.
   const bytes = secs * 48000 * CH * 2 + 44, free = +execFileSync('ssh', [PI, `df --output=avail -B1 "$(dirname ${remote})" | tail -1`]).toString();
   if (free < bytes * 1.1) throw new Error(`${Math.round(free / 1e6)} MB free on the Pi, the recording needs ${Math.round(bytes / 1e6)} MB`);
-  const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} -c ${CH} -r 48000 -f S16_LE -d ${secs} ${remote}`], { stdio: 'inherit' });
+  const rec = spawn('ssh', [PI, `arecord -q -D ${CARD} --buffer-time=2000000 -c ${CH} -r 48000 -f S16_LE -d ${secs} ${remote}`], { stdio: 'inherit' });
   const recDone = new Promise(r => rec.on('close', r));   // set up now: the recording can end before playback does
   await sleep(1500);
   // Open the page as Chrome's visible tab and find it there: the first page CDP lists can be a background tab, which

@@ -38,18 +38,21 @@ Only the Zenfone and the OnePlus have been measured on v1.6.3 itself. The other 
 
 ## The player of v1.7.6
 
-In v1.7.6 the 360° view holds the sound 120 ms behind the video element and draws the frame that belongs to the sound being heard. Measured on 2026-12-31, two 21-minute runs per cell:
+In v1.7.6 the 360° view holds the sound 120 ms behind the video element and draws the frame that belongs to the sound being heard. Each number is one 21-minute run, the phones with a headphone jack on 2026-12-31 and the iPhone on 2027-01-01:
 
-| Phone, headphone jack | v1.7.5, 360° | v1.7.6, 360° | v1.7.5, flat | v1.7.6, flat |
+| Phone | v1.7.5, 360° | v1.7.6, 360° | v1.7.5, flat | v1.7.6, flat |
 |---|---|---|---|---|
 | ASUS Zenfone 9, 120 Hz | +21.5, +23.4 ms | +3.3, +2.9 ms | +10.4, +10.3 ms | +1.7, +1.5 ms |
 | OnePlus 5T, 60 Hz | -13.2, -15.3 ms | -0.2, +0.6 ms | +11.1, +10.9 ms | +2.3, +2.3 ms |
+| iPhone XS, 60 Hz, Lightning adapter | -53.6 ms | +0.2, -0.3 ms | | -4.2 ms |
 
-A trial build of the same design read +1 to +5 ms in 360° on the iPhone XS, against about -50 ms with v1.7.5. A third pair of runs on the OnePlus the next morning, with a later build, read +0.2 ms in 360° and +3.1 ms flat.
+Later builds read the same on 2027-01-01: +0.2 ms in 360° and +3.1 ms flat on the OnePlus, +2.7 and +1.1 ms on the Zenfone (10 minutes each).
+
+Chrome reports when a drawing reaches the screen, and the player follows it. Safari does not, so a fixed 34 ms is used there. That value comes from one iPhone XS; other iPhones have not been measured.
 
 The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minutes on 2027-01-01, steady. About 12 ms of that is probably the adapter, going by what it added on the Zenfone. Flat, the S25 moves the picture by a whole video frame when its screen changes the refresh rate: the sound was 30 ms early at 30 Hz and mostly 38 ms late at 120 Hz. The page is not told, so the player cannot correct it yet.
 
-The finished player has not been measured on the iPhone or the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
+The finished player has not been measured on the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
 
 ## Against the broadcast recommendation
 
