@@ -45,7 +45,7 @@ In v1.7.6 the 360° view holds the sound 120 ms behind the video element and dra
 | ASUS Zenfone 9, 120 Hz | +21.5, +23.4 ms | +3.3, +2.9 ms | +10.4, +10.3 ms | +1.7, +1.5 ms |
 | OnePlus 5T, 60 Hz | -13.2, -15.3 ms | -0.2, +0.6 ms | +11.1, +10.9 ms | +2.3, +2.3 ms |
 
-A trial build of the same design read +1 to +5 ms in 360° on the iPhone XS, against about -50 ms with v1.7.5. The finished player has not been measured on the iPhone, the S25 or the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
+A trial build of the same design read +1 to +5 ms in 360° on the iPhone XS, against about -50 ms with v1.7.5. A third pair of runs on the OnePlus the next morning, with a later build, read +0.2 ms in 360° and +3.1 ms flat. The finished player has not been measured on the iPhone, the S25 or the Mac. Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behind-the-picture-the-player-for-v176).
 
 ## Against the broadcast recommendation
 

@@ -281,7 +281,9 @@ Two phones played the 21-minute clip through the headphone jack, two runs per ce
 
 On the iPhone XS (Safari 18.7) a trial build of the same design read +1.3 to +4.9 ms in 360° (five runs of ten pairs) and +3.3 ms over 21 minutes, where v1.7.5 reads about -50 ms. Flat it read -3.3 and -3.1 ms. Safari does not report the time from drawing to screen, so a fixed value is used there. The finished player has not been measured on the iPhone.
 
-One OnePlus run of v1.7.5 was stopped after 38 pairs, when the phone was used during the run; it read -14.2 ms and is not in the table. After rf92 the player changed in two places, how many frame textures it keeps and a message in Safari's log, and neither touches the timing.
+One OnePlus run of v1.7.5 was stopped after 38 pairs, when the phone was used during the run; it read -14.2 ms and is not in the table. After rf92 the player changed in how many frame textures it keeps, a message in Safari's log, and how a live stream starts when Play is pressed some time after the page opened.
+
+A third pair of runs on 2027-01-01, with the sensor still in place and the player build rf95, which has those changes: 360° +0.2 ms (spread 6.4), flat +3.1 ms (spread 10.3), 314 pairs each. A line through the pairs changes by 0.2 ms in 10 minutes or less.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
