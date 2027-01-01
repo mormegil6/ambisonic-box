@@ -8,6 +8,7 @@
 //          QS=<a=b&c=d> adds those options to the page address (QS=legacydpr renders the 360 view at pixel ratio 1)
 //          FLAT=1 shows the player's own <video> flat over the whole page and hides the WebGL sphere once playback has
 //          started, as the iPhone driver's --flat does; the sound path is unchanged, so 360 against flat isolates the picture
+//        PROXY_MODULE=/path/to/server.mjs serves another player's page instead of ours (same interface as proxy.mjs)
 //        BUNDLE=/path/to/hoast360.bundle.js  BASE=https://stream.bmroz.eu
 //        LIVE=1 opens the live page of BASE instead of the clip; <clip> then only names the run's source
 //        PROBE=1 adds the frame probe (window.__lum), which delays the 360 view: not for timing runs
@@ -15,7 +16,7 @@
 // Needs: adb connected to the phone (wireless debugging, since its USB port carries the audio adapter), Chrome open on
 // the phone, and the Pi's card wired as: input 1 phone right, input 2 phone left, input 3 photodiode.
 import { execFileSync, spawn } from 'child_process'; import fs from 'fs'; import path from 'path';
-import { createRequire } from 'module'; import { startProxy } from './proxy.mjs';
+import { createRequire } from 'module'; const { startProxy } = await import(process.env.PROXY_MODULE || './proxy.mjs');
 const require = createRequire(import.meta.url); const { chromium } = require('playwright-core');
 const [tag, clip] = process.argv.slice(2);
 if (!tag || !clip) { console.error('usage: node measure-android.mjs <tag> <clip>'); process.exit(2); }

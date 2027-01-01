@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.." || exit 1
 tag=$1 eng=$2 clip=$3 DUR=${DUR:-40} PI=${PI:-pi-hole} CARD=${PI_CARD:-hw:3,0}
 WIN=${WIN:-80,60}   # window top-left in global screen points; the video box lands at x+122, y+266
 BOX="$(( ${WIN%,*} + 122 )),$(( ${WIN#*,} + 266 ))"
-ssh "$PI" "arecord -q -D $CARD -c 4 -r 48000 -f S16_LE -d $((DUR + 30)) /tmp/$tag.wav" &
+ssh "$PI" "arecord -q -D $CARD --buffer-time=2000000 -c 4 -r 48000 -f S16_LE -d $((DUR + 30)) /tmp/$tag.wav" &
 rec=$!
 sleep 1
 case $eng in
