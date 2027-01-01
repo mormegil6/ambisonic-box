@@ -83,18 +83,18 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 
 **Checking the rig's own timing.** Drive an LED from a Pi GPIO pin (GPIO17, physical pin 11, through 330 Ω to the LED and on to ground) and feed the same pin through a second 10 kΩ / 10 kΩ divider into input 4 as the electrical reference, with the photodiode taped to the LED and both covered. `rig/led-check.sh <tag>` does it: it blinks the pin 20 times, records on the Pi, times each edge at half its height and appends a row to `rig-results.tsv`. On the soldered rig the light's edge came 0.21 and 0.22 ms after the electrical one (sd 0.03 ms, two runs a minute apart), so the rig adds nothing that matters at this scale. The reading depends on how the sensor sits: held to the LED by hand it gave 0.3 to 0.6 ms, and with the module's back toward the light or the potentiometer turned down, 0.9 to 1.2 ms. Run it before and after each phone run.
 
-**Time on the rig.** Recorded time and runs per device from the first rig run (2026-11-27) to 2027-01-01, by `python3 rig-hours.py`. It counts only the recordings, 40 s to 21 minutes each, not the time around them: setting up, sweeping the sensor's place, and repeating spoiled sets.
+**Time on the rig.** Recorded time and runs per device from the first rig run (2026-11-27) to 2027-01-02, by `python3 rig-hours.py`. It counts only the recordings, 40 s to 21 minutes each, not the time around them: setting up, sweeping the sensor's place, and repeating spoiled sets.
 
 | device | recorded | runs |
 |---|---|---|
 | Zenfone 9 | 20.4 h | 728 |
-| OnePlus 5T | 18.2 h | 722 |
+| OnePlus 5T | 18.3 h | 726 |
 | iPhone | 9.1 h | 342 |
 | Galaxy S25 | 8.2 h | 394 |
 | MacBook Pro | 2.8 h | 155 |
 | ASUS VA24EQSB monitor | 30 min | 31 |
 | rig checks and other | 7 min | 11 |
-| all | 59.3 h | 2383 |
+| all | 59.5 h | 2387 |
 
 
 ### On a Mac: picture and sound timed apart

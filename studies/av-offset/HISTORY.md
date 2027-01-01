@@ -428,6 +428,19 @@ On the OnePlus the change from 34 ms to three refreshes should move the offset b
 
 The release carries rf99, which is rf99e built from the committed source. Six runs of the evening are left out: Firefox's question about notifications covered the picture, or the flat view stayed black.
 
+## 2027-01-02: Firefox in the background, and a check of the offset
+
+rf99 muted the video element in Firefox. With the app in the background on the OnePlus, the element then ran on a clock of its own: after 38 s the picture was 6 s ahead of the sound. Firefox also offered no media control. In rf100 the element is captured at zero gain and follows the clock of the sound, as it did up to rf98. In two background runs of 45 s each the two stayed together within 0.1 s. The sound itself ran about 10 % slow in the background in both, and 13 % slow in two runs of rf98.
+
+The offset in the 360° view, OnePlus 5T, Firefox 162, 60 Hz, runs of 240 s one after the other:
+
+| Build | Mean (spread) | Flashes |
+|---|---|---|
+| rf99 | -57.5 ms (15.7) | 61 |
+| rf100 | -62.1 ms (17.6) | 61 |
+
+The difference is within the noise (standard error 3 ms), and rf99e had given -60.9 ms the evening before. The MacBook and the Zenfone have not been measured again with rf100.
+
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
 - **Spread between runs, Part 1.** Within a run the ten pairs agree to about 2 ms in Chrome and Firefox (standard deviation 0 to 2 ms) and less well in Safari (up to 9 ms). Between runs they do not: outside Safari there is one run per cell, and single cells sit 20 to 30 ms from their neighbours for no reason this harness can name (Canary `live` at 18 ms, Canary with the empty edit skipped `trim` at 21 ms). Differences under about 30 ms between cells are not results. Safari's two runs near -60 ms are 40 to 50 ms from their neighbours and are described under Reading.
