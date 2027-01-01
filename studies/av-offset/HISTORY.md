@@ -285,6 +285,19 @@ One OnePlus run of v1.7.5 was stopped after 38 pairs, when the phone was used du
 
 A third pair of runs on 2027-01-01, with the sensor still in place and the player build rf95, which has those changes: 360° +0.2 ms (spread 6.4), flat +3.1 ms (spread 10.3), 314 pairs each. A line through the pairs changes by 0.2 ms in 10 minutes or less.
 
+**The Galaxy S25 on 2027-01-01** (Chrome 159, build rf96, on battery, through the Unitek M1204A USB-C adapter):
+
+| View | Length | Screen rate | Mean (spread) |
+|---|---|---|---|
+| 360° | 21 min, 315 pairs | chosen by the phone | +16.0 ms (3.6) |
+| flat | 21 min, 315 pairs | chosen by the phone | -7.7 ms (16.4), two levels: about +5 and -29 ms |
+| flat | 10 min, 148 pairs | chosen by the phone: 30 Hz from 25 s on | -29.8 ms (6.5) |
+| flat | 10 min, 149 pairs | held at 120 Hz | +35.2 ms (9.5), two levels: about +38 and +6 ms |
+
+- In 360° the offset is steady, 0.4 ms of change in 10 minutes. The same adapter made the sound of the Zenfone 9 about 12 ms later than its headphone jack did (2026-12-31), which would leave about 4 ms here. The S25 has no headphone jack to check that with.
+- Flat, the picture moves by whole video frames of 33 ms. The system traces of December had shown that the S25 queues the plain video 0, 1 or 2 frames deep, and that Chrome's frame time does not tell the page. The two 10-minute runs show that the depth goes with the screen's refresh rate. At 120 Hz it still changed, for about 10 % of the pairs. The rate was not recorded in the 21-minute run.
+- The 360° view does not use that queue, and the player measures its path to the screen.
+
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
 - **Spread between runs, Part 1.** Within a run the ten pairs agree to about 2 ms in Chrome and Firefox (standard deviation 0 to 2 ms) and less well in Safari (up to 9 ms). Between runs they do not: outside Safari there is one run per cell, and single cells sit 20 to 30 ms from their neighbours for no reason this harness can name (Canary `live` at 18 ms, Canary with the empty edit skipped `trim` at 21 ms). Differences under about 30 ms between cells are not results. Safari's two runs near -60 ms are 40 to 50 ms from their neighbours and are described under Reading.
