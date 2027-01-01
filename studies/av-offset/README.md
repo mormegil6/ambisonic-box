@@ -70,7 +70,7 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 | `analyze-skew.py` | the sound card's own skew between two inputs, from a recording of `rig/www/click-ios.html` |
 | `plot-rig.py` | draws `rig-offsets.png` and `rig-offsets.svg`, the Part 2 figure, from `rig-results.tsv` |
 | `rig-hours.py` | how much the rig has recorded, per device, from the recordings in `runs/`; prints the table below |
-| `rig/pack.py` | packs the recordings in `runs/` to FLAC, about 30 % of the size; a `.wav` is removed only once its `.flac` has given back the same file (needs `flac`) |
+| `rig/pack.py` | packs the recordings in `runs/` to FLAC, about 30 % of the size; a `.wav` is removed only once its `.flac` has given back the same file, or the same samples for silent float recordings and for 16-bit ones with an unfinished header. The Mac's other captures are 32-bit float, which FLAC cannot store, and stay `.wav` (needs `flac`) |
 | `wavread.py` | opens a recording as `.wav` or `.flac`, for the scripts here |
 | `rig/www/diag-ios.html`, `rig/www/native-ios.html`, `rig/www/click-ios.html` | the bare page, the browser's own playback and the skew test, in versions for the iPhone |
 | `rig/diag.cjs`, `rig/www/diag.html` | a Web Audio beep and a page-painted flash due together by Chrome's clocks, to separate the display path from the video element |
