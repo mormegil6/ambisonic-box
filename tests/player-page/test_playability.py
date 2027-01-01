@@ -91,7 +91,7 @@ class Playability(unittest.TestCase):
             "const IS_CHROMIUM = typeof navigator !== 'undefined' && /Chrome\\//.test(navigator.userAgent);",
             "this._feedBackend = (qpEarly.has('wasmaudio') || (!IS_CHROMIUM && !mseOpus)) ? 'wasm' : 'native';",
             "if (!IS_CHROMIUM && this._feedBackend === 'native' && !opus.ok) {",
-            "&& !qpEarly.has('legacyaudio') && (IS_CHROMIUM || this._feedBackend === 'wasm');",
+            "this._useSegmentFeed = String(newMediaUrl).includes('.mpd') && !qpEarly.has('legacyaudio');",
             "if (!this.opusSupport && !wasmFeedPlanned) {",
         ):
             with self.subTest(needle=needle[:50]):

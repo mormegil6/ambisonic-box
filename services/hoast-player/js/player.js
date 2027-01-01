@@ -51,7 +51,7 @@ function cannotPlayMessage(probe, what) {
 // a value. Screens show the picture after the sound reaches the ear,
 // by 0 to 80 ms in what has been measured (studies/av-offset,
 // RESULTS.md Part 2). Where the <video> element plays the sound
-// itself (Firefox) it does nothing.
+// itself (?legacyaudio) it does nothing.
 (function () {
     var q = new URLSearchParams(location.search).get('audioDelay');
     if (q === null || q.trim() === '' || typeof hoast360.setAudioDelay !== 'function') return;
