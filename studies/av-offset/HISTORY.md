@@ -364,12 +364,69 @@ Picture and sound timed apart against the Mac's clock, 14 flashes and beeps per 
 | ASUS VA24EQSB, 75 Hz | 10.1 ms | 0.1 ms | 34.6 ms | 12.1 ms |
 | built-in, sound through a Unitek M1204A | 26.9 ms | 8.0 ms | 49.2 ms | 18.4 ms |
 
-- The built-in screen shows the picture about 17 ms later than the ASUS, in both browsers. At 60 Hz it is the same as at 120, so it is not a number of refreshes. Where in macOS or the panel it arises is not known. The browsers' own playback had shown it in November: -34 and -38 ms in Chrome on the built-in screen, -14 on the ASUS.
+- The built-in screen shows the picture about 17 ms later than the ASUS, in both browsers. The next section traces it. The browsers' own playback had shown it in November: -34 and -38 ms in Chrome on the built-in screen, -14 on the ASUS.
 - A page cannot tell the two screens apart: Chrome reports neither as high dynamic range. Adding 18 ms, right for the built-in screen, put the ASUS 9 ms late in one run. Adding 10 ms, the middle, was tried too and dropped: it would only share out a difference whose cause is not known. The player stays at rf97.
 - Safari reports 2 ms of output latency and its sound leaves 12 ms after its own time. Its 34 ms stays, since the two errors partly cancel on the built-in screen and the iPhone.
 - The Unitek adapter adds 6 to 7.5 ms on the Mac that the browser does not know of, where the Zenfone had shown 12 to 14. So at most part of the S25's 12 ms is the adapter itself.
 
 **The jack's pulses.** Through a TRRS splitter, the Mac looked for a microphone every 3.8 s ("Begin mic detection" in the kernel log), each time with a full-scale pulse on the headphone line. 28 of the 180 beeps of the first set were hit and are left out. With the plain stereo plug there are none. 36 of the 98 Mac recordings of November and December have the pulses too. Their offsets have not been computed again; the 53 recordings of the `mac2-` set behind the v1.6.2 rows of RESULTS.md have none.
+
+## 2027-01-01, late evening: the MacBook's 17 ms, and Firefox
+
+**Where the 17 ms come from.** A small program that draws through Metal, without a browser, asked macOS when each of 14 flashes was presented:
+
+| Screen | Light after the presented time |
+|---|---|
+| built-in, 120 Hz | 19.0 ms |
+| built-in, set to 60 Hz | 26.8 ms |
+| ASUS VA24EQSB, 75 Hz | 10.4 ms |
+
+The built-in screen's values are the ASUS's 10 ms and one refresh more (8.3 and 16.7 ms), so it lights up one refresh after the time macOS gives. Chrome's reported time is 8 ms earlier still at 120 Hz and the same as macOS's at 60, which is why the difference between the screens comes to 17 ms at both rates.
+
+**Firefox and Canary on the Mac**, rf97 and then the builds of the Firefox fix, runs of 30 s, 7 flashes each:
+
+| Screen | Browser | View | Build | Mean (spread) | Flashes |
+|---|---|---|---|---|---|
+| built-in, 120 Hz | Canary 162 | 360° | rf97 | -20.1 ms (2.8) | 21 |
+| built-in, 120 Hz | Firefox 163 | 360° | rf97 | -49.1 ms (12.7) | 21 |
+| built-in, 120 Hz | Firefox 163 | 360° | rf99a: the sound from the player's own feed | -20.2 ms (18.2) | 21 |
+| built-in, 120 Hz | Firefox 163 | 360° | rf99b: and each frame copied once it is on | -12.4 ms (13.2) | 21 |
+| built-in, 120 Hz | Firefox 163 | flat | rf97 | -30.0 ms (5.3) | 21 |
+| built-in, 120 Hz | Firefox 163 | flat | rf99b | -33.1 ms (6.0) | 21 |
+| ASUS VA24EQSB, 75 Hz | Firefox 163 | 360° | rf97 | -42.0 ms (12.9) | 21 |
+| ASUS VA24EQSB, 75 Hz | Firefox 163 | 360° | rf99a | -18.1 ms (16.5) | 21 |
+
+Up to rf97 Firefox played the sound through the video element, so the player could not hold it for the picture. Two faults of Firefox's frame callback showed up with the change. It names about a quarter of the frames one refresh before they are on, and a copy made then still holds the frame before: in a clip with numbered frames, 121 of 501 copies. And it runs at most about 25 times a second, so some frames are never named ([Mozilla 1935256](https://bugzilla.mozilla.org/show_bug.cgi?id=1935256)). The player waits for the first and can do nothing about the second.
+
+**Firefox 162 on two phones**, headphone jack, picture and sound timed apart against the phone's clock, 14 flashes and beeps per run:
+
+| Phone | Light after the animation frame | Sound after the page's clock | Delay Firefox reports |
+|---|---|---|---|
+| Zenfone 9, Android 14, 120 Hz | 28.5 or 37 ms | 18 ms | 15 ms |
+| Zenfone 9, set to 60 Hz | 62 ms | 19 ms | 15 ms |
+| OnePlus 5T, Android 10, 60 Hz | 58.5 or 75 ms | 28 ms | 80 ms |
+
+- The way to the screen is three refreshes, as Firefox's and Android's sources have it: Firefox composites at the next one, Android takes the result at the one after and shows it at the third. On some flashes it is four. A frame too many then probably waits in Android's queue: with the canvas drawn 30 times a second instead of 120, 25 of 28 flashes took three. The player draws at every refresh, as a phone held in the hand makes it do anyway, and allows three.
+- The OnePlus's 80 ms belongs to another output. Firefox asks Android for the delay of music in general (`AudioManager.getOutputLatency`). Qualcomm's Android answers for the deep buffer, which was asleep, while Firefox played on the fast output. With `audio.deep_buffer.media` switched off Firefox reports 48 ms. With the deep buffer taken out of the phone's audio configuration it also reports 48, and the sound still comes after 30. Both were put back. Firefox does this on Android 11 and older ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)).
+
+The same phones in the player:
+
+| Phone | View | Build | Mean (spread) | Flashes |
+|---|---|---|---|---|
+| Zenfone 9, 120 Hz | 360° | rf97 | -38.1 ms (9.6) | 20 |
+| Zenfone 9, 120 Hz | 360° | rf99d: sound from the feed, 34 ms allowed to the screen | +2.4 ms (13.5) | 98 |
+| Zenfone 9, 120 Hz | 360° | rf99e: three refreshes allowed | -2.5 ms (10.7) | 22 |
+| Zenfone 9, 60 Hz | 360° | rf99d | -20.1 ms (10.2) | 22 |
+| Zenfone 9, 60 Hz | 360° | rf99e | -9.0 ms (14.1) | 22 |
+| Zenfone 9, 120 Hz | flat | rf99d | -6.3 ms (2.8) | 10 |
+| OnePlus 5T, 60 Hz | 360° | rf97 | -48.5 ms (15.1) | 22 |
+| OnePlus 5T, 60 Hz | 360° | rf99d, 4 minutes | -76.3 ms (18.5) | 61 |
+| OnePlus 5T, 60 Hz | 360° | rf99e, 4 minutes | -60.9 ms (16.7) | 61 |
+| OnePlus 5T, 60 Hz | flat | rf99d | -82.6 ms (8.6) | 22 |
+
+On the OnePlus the change from 34 ms to three refreshes should move the offset by 16 ms and moved it by 15.4. In 22 s of playback there, 119 of about 655 frames were never named. Where the first frame of a flash is missing the flash is short, and those pairs read 28 ms earlier than the others (8 of 61 with rf99e, 13 of 61 with rf99d).
+
+The release carries rf99, which is rf99e built from the committed source. Six runs of the evening are left out: Firefox's question about notifications covered the picture, or the flat view stayed black.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 

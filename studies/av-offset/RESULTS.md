@@ -58,10 +58,24 @@ The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minute
 |---|---|---|---|
 | MacBook Pro, built-in, 120 Hz | Safari 27.3.1 | -44.3 ms (26) | +6.2 ms (28) |
 | MacBook Pro, built-in, 120 Hz | Chrome 159 | -34.2 ms (25) | -18.7 ms (25) |
+| MacBook Pro, built-in, 120 Hz | Chrome Canary 162 | | -20.1 ms (21) |
+| MacBook Pro, built-in, 120 Hz | Firefox 163 | -49.1 ms (21) | -12.4 ms (21) |
 | ASUS VA24EQSB, 75 Hz | Safari 27.3.1 | | +20.5 ms (21) |
 | ASUS VA24EQSB, 75 Hz | Chrome 159 | | -5.3 ms (21) |
 
-Two things are left over there. The MacBook's own screen lights up 17 ms later than the ASUS after the time Chrome reports, and a page cannot tell which screen it is on. Where the 17 ms arise is not known, so the player does not correct them. And Safari's sound leaves the headphone jack 12 ms later than Safari says. Shown flat on the MacBook the sound is early, -32 ms in Safari and -40 in Chrome, because the browser's own picture comes late there and the player does not correct that.
+Two things are left over there. The MacBook's own screen lights up one refresh later than macOS says, which the ASUS does not do; a small test program without any browser sees the same. At 120 Hz Chrome's own reported time is one more refresh early. Together that is the 17 ms between the two screens, and a page cannot tell which screen it is on, so the player does not correct it. And Safari's sound leaves the headphone jack 12 ms later than Safari says. Shown flat on the MacBook the sound is early, -32 ms in Safari and -40 in Chrome, because the browser's own picture comes late there and the player does not correct that.
+
+**Firefox on Android** (2027-01-01, Firefox 162, headphone jack, 360°). Before v1.7.6 Firefox played the sound through the video element, where the player could not hold it back. The number of flashes is in brackets. "Before", here and for Firefox on the Mac above, is a development build of v1.7.6 in which Firefox still played that way:
+
+| Phone | Before | v1.7.6 |
+|---|---|---|
+| Zenfone 9, 120 Hz | -38.1 ms (20) | -2.5 ms (22) |
+| Zenfone 9, set to 60 Hz | | -9.0 ms (22) |
+| OnePlus 5T, 60 Hz | -48.5 ms (22) | -60.9 ms (61) |
+
+On the OnePlus the sound is still early, and the player cannot correct it. Firefox reports 80 ms from the page to the headphone jack there, and the recording shows 28. On Android 11 and older Firefox asks Android for the delay of music in general, which on this phone describes another output than the one Firefox plays on ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)). The player from before read a little better only because its late picture hid part of the error.
+
+Firefox also leaves out some video frames: it hands a page at most about 25 a second ([Mozilla 1935256](https://bugzilla.mozilla.org/show_bug.cgi?id=1935256), being fixed). When the frame that starts a flash is missing, that flash reads 20 to 40 ms early.
 
 **The original HOAST360** (May 2021) on the same phones, 360°, 10 minutes each: -58.0 ms on the OnePlus, moving between -35 and -82 ms, and -22.9 ms on the Zenfone, between -38 and -13. It does nothing to bring the two together, so its offset is whatever the phone makes of it.
 
@@ -71,7 +85,7 @@ Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behin
 
 Recommendation ITU-R BT.1359-1 [1] puts the detectability thresholds for sound relative to picture at about 45 ms with the sound ahead and 125 ms with it behind, and the acceptability thresholds at about 90 and 185 ms. In this page's sign the detectability window is -45 to +125 ms.
 
-- On Android through the headphone jack the current player sits well inside the detectability window.
+- In Chrome on Android through the headphone jack the current player sits well inside the detectability window. Firefox does too on the Zenfone; on the OnePlus 5T it is past the -45 ms limit (-61), by Firefox's own fault described above.
 - In 360° the players before v1.7.6 are past the -45 ms limit, or within a few ms of it, on the iPhone (-46 to -52) and in Chrome on the Mac (-41 to -49); v1.7.6 is well inside on both. Shown flat, the iPhone is well inside.
 - Every run of the player since v1.3.14 in which sound reached the output is inside the acceptability window.
 

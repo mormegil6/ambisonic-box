@@ -87,14 +87,14 @@ Times a real device's screen and sound with nothing from the device itself: a ph
 
 | device | recorded | runs |
 |---|---|---|
-| Zenfone 9 | 19.9 h | 694 |
-| OnePlus 5T | 17.9 h | 708 |
+| Zenfone 9 | 20.4 h | 728 |
+| OnePlus 5T | 18.2 h | 722 |
 | iPhone | 9.1 h | 342 |
 | Galaxy S25 | 8.2 h | 394 |
-| MacBook Pro | 2.3 h | 129 |
-| ASUS VA24EQSB monitor | 20 min | 20 |
-| rig checks and other | 6 min | 10 |
-| all | 57.9 h | 2297 |
+| MacBook Pro | 2.8 h | 155 |
+| ASUS VA24EQSB monitor | 30 min | 31 |
+| rig checks and other | 7 min | 11 |
+| all | 59.3 h | 2383 |
 
 
 ### On a Mac: picture and sound timed apart

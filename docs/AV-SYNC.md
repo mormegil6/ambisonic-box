@@ -29,20 +29,23 @@ At the screen, against BT.1359 (from [studies/av-offset](../studies/av-offset/RE
 
 | Screen and view | Result | BT.1359 detectability (-45 to +125) |
 |---|---|---|
-| Zenfone 9 and OnePlus 5T through the headphone jack, either view, player v1.7.6 | 0 to +3 | within |
+| Zenfone 9 and OnePlus 5T through the headphone jack, Chrome, either view, player v1.7.6 | 0 to +3 | within |
 | Galaxy S25 through a USB-C audio adapter (Unitek M1204A) | -25 to +37 | within |
 | iPhone XS through Apple's Lightning adapter (A1749), flat view | -5 to 0 | within |
 | iPhone XS through Apple's Lightning adapter (A1749), 360° view | -46 to -52 | outside by up to 7 ms |
 | MacBook Pro, Chrome, either view | -32 to -52 | outside by up to 7 ms |
 | MacBook Pro, Safari, either view | -25 to -41 | within |
-| MacBook Pro, 360° view, player v1.7.6 | +6 in Safari, -19 in Chrome | within |
+| MacBook Pro, 360° view, player v1.7.6 | +6 in Safari, -12 in Firefox, -19 in Chrome | within |
 | ASUS VA24EQSB monitor on the same Mac, 360° view, player v1.7.6 | +20 in Safari, -5 in Chrome | within |
+| Zenfone 9, Firefox, 360° view, player v1.7.6 | -3 at 120 Hz, -9 at 60 Hz | within |
+| OnePlus 5T, Firefox, 360° view, player v1.7.6 | -61 | outside by 16 ms |
 | iPhone XS, 360° view, player v1.7.6 | 0 | within |
 
 ## Where the chain is outside
 
 - **OBS puts the sound 25 to 47 ms early.** This is OBS's own offset: the stack passes it through unchanged, it is the same with either encoder, and it does not shrink at 60 fps (-40.0 and -44.5). Tracing an OBS 33.0.3 build shows where it comes from. When a Media Source starts playing, OBS resets the source's sound to start "now" and empties its buffer, but sound that is already 64 ms further on arrives next. OBS treats any jump under 70 ms as jitter and appends the sound to the buffer instead of placing it by its time, so the sound starts early by the gap. When the first frame is drawn, the picture's timing moves too, and the sound again absorbs the change. Both amounts depend on thread timing at start, which is why each launch differs ([OBS issue 7874](https://github.com/obsproject/obs-studio/issues/7874) reports the same symptom). For the same reason the per-source Sync Offset cannot correct it. A change that places the sound by its time after either reset ([av-sync-preload-fix](https://github.com/mormegil6/obs-studio/tree/av-sync-preload-fix)) gives 0.0 ms on every pair in every run, after the Media Source is hidden and shown again too. A camera and an audio interface go through other parts of OBS and have not been measured. Reading the code, the camera's picture is timed when OBS draws it and the sound when it is captured, so the sound should come early by the camera's own delay.
 - **The 360° view on the iPhone and Chrome on the Mac put the sound up to 52 ms early,** past the 45 ms at which viewers start to notice, in the players measured there. Both browsers report frame times wrongly ([Chromium 597427358](https://issues.chromium.org/issues/597427358), [WebKit 336220](https://bugs.webkit.org/show_bug.cgi?id=336220)). From v1.7.6 the 360° view holds the sound back and draws the frame that belongs to it. With it the iPhone XS reads 0 ms and the MacBook Pro +6 in Safari and -19 in Chrome. What is left on the Mac is the screen: the MacBook's own lights up 17 ms later than an external monitor beside it, which no browser reports.
+- **Firefox on Android 11 and older can put the sound far too early,** by 61 ms on a OnePlus 5T. It reports the sound's delay as 80 ms where 28 was measured, and a page sees nothing else ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)). Newer Android is not affected.
 - **The two add up.** An OBS sender at -25 to -47 watched in the 360° view on an iPhone, on the players measured there, comes to about -71 to -99, past detectability and, at the far end, past acceptability.
 
 ## Not measured
