@@ -507,7 +507,7 @@ On the rig, runs of 3 minutes on 2027-01-02. The first six alternated, and the v
 | rf102, final | -57.3 ms (7.3) | 46 | -74 | 0 |
 | rf102, final | -57.4 ms (8.7) | 46 | -78 | 1 |
 
-The spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone.
+The spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone. The picture is still 15 ms or more late for 26 of the 230 flashes with rf102, and for 22 of the 138 with rf101. These are the drawings that reach the screen a refresh late, described above, and no copy can prevent that.
 
 Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 
