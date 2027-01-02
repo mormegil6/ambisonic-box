@@ -20,8 +20,9 @@
 #   DASHIF_IMAGE  a locally built DASH-IF Conformance image
 #               (github.com/Dash-Industry-Forum/DASH-IF-Conformance); runs the
 #               Global, IOP MPD and IOP Segments modules
-# The maxSegmentDuration, @lang (DASH-IF IOP 4.3 3.2.4) and msix-needs-sidx
-# (ISO/IEC 23009-1:2019 6.3.4.4) checks need only python3.
+# The maxSegmentDuration, @bandwidth (ISO/IEC 23009-1:2019 5.3.5.4), @lang
+# (DASH-IF IOP 4.3 3.2.4) and msix-needs-sidx (ISO/IEC 23009-1:2019 6.3.4.4)
+# checks need only python3.
 #
 # Other settings: SEGS=2 (media segments per Representation besides the last),
 # OUT=<folder> (default scratch/check-standards/<name>-<UTC time>).
@@ -122,6 +123,12 @@ for m in $MPDS; do
     row maxSegmentDuration "$m" "${r%%$TAB*}" "${r#*$TAB}"
   else
     row maxSegmentDuration "$m" FAIL "dash-check.py maxseg failed: $(first_lines "$OUT/log/maxseg-$m.err")"
+  fi
+  # Against the folder itself, not the snapshot: it needs every segment's size.
+  if r=$(python3 -I "$LIB" bandwidth "$IN/$m" "$SRC" 2>"$OUT/log/bandwidth-$m.err") && [ -n "$r" ]; then
+    row bandwidth "$m" "${r%%$TAB*}" "${r#*$TAB}"
+  else
+    row bandwidth "$m" FAIL "dash-check.py bandwidth failed: $(first_lines "$OUT/log/bandwidth-$m.err")"
   fi
   if r=$(python3 -I "$LIB" lang "$IN/$m" 2>"$OUT/log/lang-$m.err") && [ -n "$r" ]; then
     printf '%s\n' "$r" | while IFS="$TAB" read -r v msg; do row lang "$m" "$v" "$msg"; done

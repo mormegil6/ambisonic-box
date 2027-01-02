@@ -15,6 +15,11 @@
       SegmentTimeline (ISO/IEC 23009-1 5.3.9.6.1: no @d may exceed it).
       Prints one summary.tsv verdict and message, tab separated.
 
+  dash-check.py bandwidth <file.mpd> <folder with its segments>
+      ISO/IEC 23009-1:2019 5.3.5.4: delivered at @bandwidth from any segment
+      on, every frame arrives within MPD@minBufferTime of its time. Worked out
+      from the sizes of the segments. One verdict and message.
+
   dash-check.py lang <file.mpd>
       DASH-IF IOP 4.3 3.2.4: every audio Adaptation Set carries @lang. One
       summary.tsv verdict and message per Adaptation Set, tab separated.
@@ -35,6 +40,7 @@ with the upstream report that tracks it), WARN, SKIP, INFO.
 """
 import json
 import math
+import os
 import posixpath
 import re
 import sys
@@ -101,8 +107,10 @@ def templates(root):
                 yield period, aset, rep, tpl, tl
 
 
-def segments(path):
-    root = ET.parse(path).getroot()
+def timed_segments(root):
+    """Yield (period, aset, rep, [(start, duration, path), ...]) for every
+    Representation with a SegmentTemplate. Times are seconds on the Period's
+    timeline, paths relative to the manifest's folder."""
     mb = base(root, '')
     mpd_dur = iso_dur(root.get('mediaPresentationDuration'))
     for period, aset, rep, tpl, tl in templates(root):
@@ -113,14 +121,12 @@ def segments(path):
             continue
         pdur = iso_dur(period.get('duration')) or mpd_dur
         rid, bw = rep.get('id'), rep.get('bandwidth')
-        mime = rep.get('mimeType') or aset.get('mimeType') or ''
-        codecs = rep.get('codecs') or aset.get('codecs') or ''
-        init, media = tpl.get('initialization'), tpl.get('media')
+        media = tpl.get('media')
         start = int(tpl.get('startNumber', '1'))
+        ts = int(tpl.get('timescale', '1'))
         segs = []
         if tl is not None:
             n, t = start, 0
-            ts = int(tpl.get('timescale', '1'))
             entries = tl.findall(NS + 'S')
             for i, s in enumerate(entries):
                 if s.get('t') is not None:
@@ -137,19 +143,91 @@ def segments(path):
                         pdur * ts + int(tpl.get('presentationTimeOffset', '0')) if pdur else None)
                     count = max(1, math.ceil((end - t) / d - 1e-6)) if end is not None else 1
                 for _ in range(count):
-                    segs.append(fill(media, rid, bw, n, t))
+                    segs.append((t / ts, d / ts, posixpath.join(rb, fill(media, rid, bw, n, t))))
                     n += 1
                     t += d
         elif tpl.get('duration') and pdur:
-            ts = int(tpl.get('timescale', '1'))
-            count = int(-(-pdur * ts // int(tpl.get('duration'))))
-            segs = [fill(media, rid, bw, start + i) for i in range(count)]
+            d = int(tpl.get('duration'))
+            count = int(-(-pdur * ts // d))
+            segs = [(i * d / ts, d / ts, posixpath.join(rb, fill(media, rid, bw, start + i))) for i in range(count)]
+        yield period, aset, rep, rb, tpl, segs
+
+
+def segments(path):
+    root = ET.parse(path).getroot()
+    for period, aset, rep, rb, tpl, segs in timed_segments(root):
+        rid, bw = rep.get('id'), rep.get('bandwidth')
+        mime = rep.get('mimeType') or aset.get('mimeType') or ''
+        codecs = rep.get('codecs') or aset.get('codecs') or ''
+        init = tpl.get('initialization')
         ip = posixpath.join(rb, fill(init, rid, bw)) if init else ''
-        sp = [posixpath.join(rb, s) for s in segs]
         # '-' for a missing Period or Representation id: the shell reads these
         # lines with IFS=tab, and tab is whitespace to read, so an empty field
         # would vanish and shift every later one (GPAC writes a Period without @id)
-        print('\t'.join(['REP', period.get('id') or '-', rid or '-', mime, codecs, ip, ' '.join(sp)]))
+        print('\t'.join(['REP', period.get('id') or '-', rid or '-', mime, codecs, ip,
+                         ' '.join(p for _, _, p in segs)]))
+
+
+def needed_rate(segs, mbt):
+    """segs: [(deadline, bits), ...] in order. The lowest constant rate, in
+    bits per second, at which every segment is complete mbt seconds after its
+    deadline, counting from the deadline of whichever segment came first."""
+    worst = 0.0
+    for i, (t0, _) in enumerate(segs):
+        bits = 0
+        for t, b in segs[i:]:
+            bits += b
+            worst = max(worst, bits / (t - t0 + mbt))
+    return worst
+
+
+def bandwidth(path, src):
+    """A whole segment by its start + minBufferTime is enough (PASS). By its
+    end + minBufferTime is the least any reading allows, since the last frame
+    is due then (FAIL when even that does not hold). On a live stream that is
+    a WARN: its rate is declared before the segments exist."""
+    root = ET.parse(path).getroot()
+    mbt = iso_dur(root.get('minBufferTime'))
+    if not mbt:
+        print('SKIP\tno MPD@minBufferTime')
+        return
+    live = root.get('type') == 'dynamic'
+    short, near, n, missing = [], [], 0, 0
+    for period, aset, rep, rb, tpl, segs in timed_segments(root):
+        have = []
+        for start, dur, name in segs:
+            try:
+                have.append((start, dur, os.path.getsize(os.path.join(src, name)) * 8))
+            except OSError:
+                missing += 1
+        if not have:
+            continue
+        n += 1
+        bw = int(rep.get('bandwidth') or 0)
+        full = needed_rate([(s, b) for s, _, b in have], mbt)
+        # the same question with each deadline at the segment's end: shift the
+        # allowance by the first segment's duration
+        least = 0.0
+        for i, (t0, _, _) in enumerate(have):
+            bits = 0
+            for s, d, b in have[i:]:
+                bits += b
+                least = max(least, bits / (s + d - t0 + mbt))
+        where = '%s declares %d, needs %d' % (rep.get('id'), bw, math.ceil(full))
+        if least > bw + 1:
+            short.append('%s declares %d, needs at least %d' % (rep.get('id'), bw, math.ceil(least)))
+        elif full > bw + 1:
+            near.append(where)
+    note = '' if not missing else '; %d segments named by the manifest are not there' % missing
+    law = 'for minBufferTime %g s (ISO/IEC 23009-1:2019 5.3.5.4)' % mbt
+    if not n:
+        print('SKIP\tno segments to measure')
+    elif short:
+        print(('WARN' if live else 'FAIL') + '\t@bandwidth too low %s on %d of %d Representations: %s%s' % (law, len(short), n, '; '.join(short[:4]), note))
+    elif near:
+        print('WARN\t@bandwidth may be too low %s, to have each segment complete by its start: %s%s' % (law, '; '.join(near[:4]), note))
+    else:
+        print('PASS\t@bandwidth is enough %s on %d Representations, from any segment%s' % (law, n, note))
 
 
 def maxseg(path):
@@ -304,6 +382,8 @@ if __name__ == '__main__':
         segments(*args)
     elif cmd == 'maxseg':
         maxseg(*args)
+    elif cmd == 'bandwidth':
+        bandwidth(*args)
     elif cmd == 'lang':
         lang(*args)
     elif cmd == 'brands':

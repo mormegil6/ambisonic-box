@@ -26,6 +26,7 @@ Checks, with orderFromMpd run in node against a local HTTP server:
     that value, instead of leaving the caller waiting for good.
 """
 import functools
+import glob
 import http.server
 import json
 import os
@@ -206,15 +207,14 @@ class HoaOrder(unittest.TestCase):
 
     def test_real_init_segments(self):
         found = 0
-        for path, ch in (("content/vod/dash/directions/audio_init.m4s", 16),
-                         ("studies/av-offset/fx-live/init-stream1.m4s", 16)):
-            p = os.path.join(REPO, path)
+        paths = glob.glob(os.path.join(REPO, "content/vod/dash/directions/*/audio_init.m4s"))
+        for p, ch in [(f, 16) for f in paths + [os.path.join(REPO, "studies/av-offset/fx-live/init-stream1.m4s")]]:
             if not os.path.exists(p):
                 continue
             found += 1
             sub = "r%d" % found
             self.put(sub, {"m.mpd": MPD_LIVE.replace("{acc}", ""), "init-stream1.m4s": open(p, "rb").read()})
-            self.assertEqual(self.order(sub + "/m.mpd")["attr"], "3:%d" % ch, path)
+            self.assertEqual(self.order(sub + "/m.mpd")["attr"], "3:%d" % ch, p)
         if not found:
             self.skipTest("no packaged init segments in this checkout")
 

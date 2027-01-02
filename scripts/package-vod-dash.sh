@@ -10,6 +10,8 @@
 # device can actually play.
 #
 # Usage: scripts/package-vod-dash.sh <ladder-dir> <dash-out-dir> [mpd-basename]
+# The segments go into a folder of their own inside <dash-out-dir>, named after
+# the moment of packaging, with the manifest beside it.
 #   EARSHOT_IMAGE=<image>   the earshot image to use, v1.7.0 or later (default:
 #                           the one docker compose runs here)
 set -euo pipefail
@@ -30,16 +32,20 @@ if ! docker run --rm --network none --entrypoint gpac "$IMAGE" -h >/dev/null 2>&
 fi
 mkdir -p "$DASHARG"
 DASH="$(cd "$DASHARG" && pwd)"
-started="$(mktemp)"; trap 'rm -f "$started"' EXIT
+# A segment name is never used twice. Browsers keep segments for as long as the
+# server's Cache-Control allows, and a package made anew can differ inside under
+# the same names: the sound's timescale went from 1000000 (Shaka) to 48000
+# (GPAC). A viewer coming back would play a mixture of the two.
+RUN="$(date -u +%Y%m%dT%H%M%SZ)"
+[ ! -e "$DASH/$RUN" ] || { echo "ERROR: $DASH/$RUN is already there" >&2; exit 1; }
 
 # One AdaptationSet per codec (#ASID): left alone, GPAC puts the AV1 and the
 # H.264 rungs in one set, and the capability filter works on whole sets.
 args=()
-have_h264=0
 for f in "$LADDER"/v_*.mp4 "$LADDER"/h_*.mp4; do
   [ -e "$f" ] || continue          # h_* is optional; a clip may be AV1 only
   b="$(basename "$f")"; set_id=1
-  case "$b" in h_*) have_h264=1; set_id=2 ;; esac
+  case "$b" in h_*) set_id=2 ;; esac
   args+=(-i "/ladder/$b:#ASID=$set_id")
 done
 [ "${#args[@]}" -gt 0 ] || { echo "ERROR: no v_*.mp4 or h_*.mp4 in $LADDER" >&2; exit 1; }
@@ -61,51 +67,20 @@ args+=(-i "/audio.mp4:#ASID=3:#Language=zxx")
 # and rclone both trip over.
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "$LADDER:/ladder:ro" -v "$AUDIO:/audio.mp4:ro" -v "$DASH:/dash" --entrypoint gpac "$IMAGE" -logs=ncl -p=0 \
-  "${args[@]}" -o "/dash/$MPD:profile=live:segdur=2:stl:template=\$File\$_\$Number\$:initext=m4s:title=$(basename "$DASH")"
-[ -s "$DASH/$MPD" ] || { echo "ERROR: GPAC wrote no $DASH/$MPD" >&2; exit 1; }
-[ "$DASH/$MPD" -nt "$started" ] || { echo "ERROR: GPAC left the old $DASH/$MPD" >&2; exit 1; }
-# Repackaging into the same folder: segments of the package before this one
-# that this one has no file for would otherwise stay, and be uploaded with it.
-find "$DASH" -maxdepth 1 -name '*.m4s' ! -newer "$started" -exec rm -f {} +
+  "${args[@]}" -o "/dash/$RUN.mpd:profile=live:segdur=2:stl:template=$RUN/\$File\$_\$Number\$:initext=m4s:title=$(basename "$DASH")"
+[ -s "$DASH/$RUN.mpd" ] || { echo "ERROR: GPAC wrote no manifest" >&2; exit 1; }
+# @bandwidth from the real segment sizes, and selectionPriority, without which
+# the H.264 ladder replaces the AV1 one: see the top of the script it runs.
+python3 -I "$REPO/scripts/lib/vod-manifest.py" "$DASH/$RUN.mpd"
+# The new package is complete: put its manifest in place, then drop the segments
+# of the one before, in its own folder or, up to v1.7.6, beside the manifest.
+mv "$DASH/$RUN.mpd" "$DASH/$MPD"
+find "$DASH" -maxdepth 1 -name '*.m4s' -exec rm -f {} +
+for d in "$DASH"/2[0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z; do
+  [ "$d" = "$DASH/$RUN" ] || [ ! -d "$d" ] || rm -rf "$d"
+done
 
-# selectionPriority, WITHOUT WHICH THE SECOND LADDER IS A DOWNGRADE. GPAC has
-# no option for the attribute, so it is written here. dash.js defaults
-# selectionModeForInitialTrack to highestSelectionPriority and reads this off
-# the AdaptationSet, defaulting to 1 when absent; with both ladders at the
-# default it picked avc1 over av01, which would have silently dropped every
-# AV1-capable device from the 8K rungs to the 4K H.264 ones. Marking AV1 as 2
-# keeps those devices where they were, while a device that cannot decode AV1
-# never sees that set at all because the capability filter removed it first.
-if [ "$have_h264" = "1" ]; then
-  python3 - "$DASH/$MPD" <<'PYMPD'
-import re, sys
-p = sys.argv[1]
-s = open(p, encoding='utf-8').read()
-# Decide per AdaptationSet block, by the codecs of the Representations inside
-# it: the packager writes codecs on the Representation, not on the set.
-out, pos, written = [], 0, 0
-for m in re.finditer(r'<AdaptationSet[^>]*>.*?</AdaptationSet>', s, re.S):
-    block = m.group(0)
-    out.append(s[pos:m.start()])
-    if 'contentType="video"' in block or 'mimeType="video/' in block:
-        val = '2' if 'codecs="av01' in block else '1'
-        block, n = re.subn(r'<AdaptationSet', '<AdaptationSet selectionPriority="' + val + '"', block, count=1)
-        written += n
-    out.append(block)
-    pos = m.end()
-out.append(s[pos:])
-if written < 2:
-    # Never report success without checking. An earlier version of this step
-    # printed a confident message while a corrupted pattern matched nothing,
-    # which would have shipped a manifest where dash.js picks avc1 over av01 and
-    # every AV1-capable device silently loses the 8K rungs.
-    sys.exit('ERROR: expected 2 video AdaptationSets to mark, marked %d' % written)
-open(p, 'w', encoding='utf-8').write(''.join(out))
-print('  selectionPriority written: av01=2, avc1=1 (%d sets marked)' % written)
-PYMPD
-fi
-
-echo "packaged: $DASH/$MPD"; ls -lh "$DASH"
+echo "packaged: $DASH/$MPD"; du -sh "$DASH/$RUN"
 
 # The clip's loudness, for the player's loudness normalisation: loudness.json
 # beside the manifest (docs/LOUDNESS.md). Measured on the ladder's audio, which
