@@ -482,6 +482,33 @@ The Galaxy S25, Firefox 162, 360° view, 120 Hz, Unitek M1204A adapter, the same
 
 Together rf101 reads +12.3 ms (8.1) over 152 flashes.
 
+### Copies made at the edge of a frame
+
+The player can read the picture number back from the copy it draws, and on the OnePlus 5T some copies held the frame before or after the one they were made for. Firefox changes the picture of the element by its own clock, between two refreshes, and that moment wandered by up to 8 ms (3300 numbered frames). A copy made close to it can hold the wrong frame. rf102 keeps how far inside a frame's time each copy was made and copies the frame again at the next drawing when that one is further inside. Share of drawings with the right frame, OnePlus 5T, Firefox 162, 360° view, 60 Hz:
+
+| Clip | rf101 | rf102 |
+|---|---|---|
+| 25 fps | 95.6 % | 100 % |
+| 30 fps | 91.8 to 93.6 % | 99.9 to 100 % |
+| 60 fps | 82.9 to 84.6 % | 83.1 to 85.4 % |
+
+At 60 fps a frame is on for one drawing only, so there is no second copy.
+
+On the rig, runs of 3 minutes on 2027-01-02. The first six alternated, and the version called trial differs from the final one only in clips with few drawings per frame, such as 60 fps at 60 Hz:
+
+| Run | Mean (spread) | Flashes | Earliest | Flashes more than 25 ms too long or short |
+|---|---|---|---|---|
+| rf102, trial | -58.3 ms (9.2) | 46 | -78 | 0 |
+| rf101 | -61.9 ms (13.1) | 46 | -110 | 4 |
+| rf102, trial | -58.2 ms (9.1) | 46 | -79 | 0 |
+| rf101 | -63.9 ms (12.7) | 46 | -104 | 2 |
+| rf102, trial | -59.9 ms (11.4) | 46 | -83 | 1 |
+| rf101 | -60.2 ms (10.8) | 46 | -94 | 5 |
+| rf102, final | -57.3 ms (7.3) | 46 | -74 | 0 |
+| rf102, final | -57.4 ms (8.7) | 46 | -78 | 1 |
+
+The spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone.
+
 Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 
 | Browser and view | Mean (spread) | Flashes |
