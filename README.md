@@ -11,6 +11,7 @@ Containerised toolchain for live streaming 360 video with Higher-Order Ambisonic
 - **Live demo:** <https://stream.bmroz.eu/>
 - **Project page:** <https://bmroz.eu/projects/ambisonic-box/>
 - **Send your own stream to the demo:** [no server needed](#to-the-public-demo-no-server-needed)
+- **Is the sound in step with the picture?** [Measurements on phones and in desktop browsers](docs/AV-SYNC.md)
 
 <a id="what-it-looks-like-running"></a>
 
