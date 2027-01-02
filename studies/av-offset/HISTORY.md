@@ -470,7 +470,17 @@ The OnePlus 5T at 60 Hz gains less. Firefox 162, 360° view, headphone jack, run
 | rf100 | -64.4 ms (17.3) | 76 | 21 | 1 |
 | rf101, final | -60.0 ms (15.2) | 76 | 12 | 4 |
 
-Together rf101 reads -59.2 ms (14.6) over 152 flashes. About 50 ms of that is the wrong delay Firefox reports on this phone. Why one flash in six still comes late with rf101 is not known.
+Together rf101 reads -59.2 ms (14.6) over 152 flashes. About 50 ms of that is the wrong delay Firefox reports on this phone. One flash in six still comes late with rf101. Two traces on the phone without the photodiode (40 and 70 s) compared the time of each drawing in the page with the time SurfaceFlinger put it on the screen. The page drew at every refresh. In the longer trace 19 % of the drawings reached the screen one refresh, 16.7 ms, later than the others, and in the shorter one 0.1 %. They come in stretches of up to a few seconds, which often begin where a refresh got no new picture. The delay therefore arises after the page, which cannot see it.
+
+The Galaxy S25, Firefox 162, 360° view, 120 Hz, Unitek M1204A adapter, the same day and the same order:
+
+| Run | Mean (spread) | Flashes | 15 ms or more late | Early |
+|---|---|---|---|---|
+| rf101, final | +11.1 ms (9.0) | 76 | 6 | 1 |
+| rf100 | +5.2 ms (17.0) | 76 | 18 | 4 |
+| rf101, final | +13.5 ms (6.9) | 76 | 1 | 2 |
+
+Together rf101 reads +12.3 ms (8.1) over 152 flashes.
 
 Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 

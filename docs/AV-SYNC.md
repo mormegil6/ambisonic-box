@@ -38,7 +38,7 @@ At the screen, against BT.1359 (from [studies/av-offset](../studies/av-offset/RE
 | MacBook Pro, 360° view, player v1.7.6 | +6 in Safari, -12 in Firefox, -19 in Chrome | within |
 | ASUS VA24EQSB monitor on the same Mac, 360° view, player v1.7.6 | +20 in Safari, -6 in Chrome | within |
 | Zenfone 9, Firefox, 360° view, player v1.7.6 | -3 at 120 Hz | within |
-| Galaxy S25, 360° view, same USB-C adapter, player v1.7.6 | +16 in Chrome, +8 in Firefox | within |
+| Galaxy S25, 360° view, same USB-C adapter, player v1.7.6 | +16 in Chrome, +12 in Firefox | within |
 | OnePlus 5T, Firefox, 360° view, player v1.7.6 | -59 | outside by 14 ms |
 | iPhone XS, 360° view, player v1.7.6 | 0 | within |
 

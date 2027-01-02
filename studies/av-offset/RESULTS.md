@@ -74,11 +74,13 @@ Two things are left over there. The MacBook's own screen lights up one refresh l
 | Zenfone 9, 120 Hz | -38.1 ms (20) | -2.6 ms (225) |
 | Zenfone 9, set to 60 Hz | | -9.0 ms (22) |
 | OnePlus 5T, 60 Hz | -48.5 ms (22) | -59.2 ms (152) |
-| Galaxy S25, 120 Hz, USB-C adapter | | +8.0 ms (33) |
+| Galaxy S25, 120 Hz, USB-C adapter | | +12.3 ms (152) |
 
 On the OnePlus the sound is still early, and the player cannot correct it. Firefox reports 80 ms from the page to the headphone jack there, and the recording shows 28. On Android 11 and older Firefox asks Android for the delay of music in general, which on this phone describes another output than the one Firefox plays on ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)). The player from before read a little better only because its late picture hid part of the error.
 
-Firefox tells a page of at most about 25 video frames a second ([Mozilla 1935256](https://bugzilla.mozilla.org/show_bug.cgi?id=1935256), being fixed). When it did not report the frame that starts a flash, the 360° view drew that flash one frame late, and it read 20 to 40 ms early. The player of v1.7.6 finds these frames itself: on the Zenfone 1 flash of 225 came a frame late, against 45 of 150 with the build before, in runs of 5 minutes. Only the 120 Hz row of the Zenfone is measured with that change; the other Firefox figures in this section are from the builds just before it.
+Firefox tells a page of at most about 25 video frames a second ([Mozilla 1935256](https://bugzilla.mozilla.org/show_bug.cgi?id=1935256), being fixed). When it did not report the frame that starts a flash, the 360° view drew that flash one frame late, and it read 20 to 40 ms early. The player of v1.7.6 finds these frames itself: on the Zenfone 1 flash of 225 came a frame late, against 45 of 150 with the build before, and on the S25 7 of 152 against 18 of 76, in runs of 5 minutes. The Zenfone at 60 Hz is measured with the build just before that change.
+
+About 12 of the 12.3 ms on the S25 are probably the USB-C adapter's, as in Chrome.
 
 **The original HOAST360** (May 2021) on the same phones, 360°, 10 minutes each: -58.0 ms on the OnePlus, moving between -35 and -82 ms, and -22.9 ms on the Zenfone, between -38 and -13. It does nothing to bring the two together, so its offset is whatever the phone makes of it.
 
