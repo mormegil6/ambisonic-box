@@ -462,7 +462,17 @@ Firefox runs `requestVideoFrameCallback` at most about 25 times a second, so of 
 
 A flash counts as late or early when it lies more than 15 ms from the median of its run. Together rf101 reads -2.6 ms (5.8) over 225 flashes and rf100 -13.6 ms (15.8) over 150.
 
-Longer runs of rf100 the same night, up to 21 minutes each:
+The OnePlus 5T at 60 Hz gains less. Firefox 162, 360° view, headphone jack, runs of 5 minutes one after the other on 2027-01-02:
+
+| Run | Mean (spread) | Flashes | A refresh or more late | Early |
+|---|---|---|---|---|
+| rf101, final | -58.4 ms (13.9) | 76 | 12 | 1 |
+| rf100 | -64.4 ms (17.3) | 76 | 21 | 1 |
+| rf101, final | -60.0 ms (15.2) | 76 | 12 | 4 |
+
+Together rf101 reads -59.2 ms (14.6) over 152 flashes. About 50 ms of that is the wrong delay Firefox reports on this phone. Why one flash in six still comes late with rf101 is not known.
+
+Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 
 | Browser and view | Mean (spread) | Flashes |
 |---|---|---|

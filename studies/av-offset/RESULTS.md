@@ -73,7 +73,7 @@ Two things are left over there. The MacBook's own screen lights up one refresh l
 |---|---|---|
 | Zenfone 9, 120 Hz | -38.1 ms (20) | -2.6 ms (225) |
 | Zenfone 9, set to 60 Hz | | -9.0 ms (22) |
-| OnePlus 5T, 60 Hz | -48.5 ms (22) | -60.9 ms (61) |
+| OnePlus 5T, 60 Hz | -48.5 ms (22) | -59.2 ms (152) |
 | Galaxy S25, 120 Hz, USB-C adapter | | +8.0 ms (33) |
 
 On the OnePlus the sound is still early, and the player cannot correct it. Firefox reports 80 ms from the page to the headphone jack there, and the recording shows 28. On Android 11 and older Firefox asks Android for the delay of music in general, which on this phone describes another output than the one Firefox plays on ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)). The player from before read a little better only because its late picture hid part of the error.
@@ -88,7 +88,7 @@ Method and limits are in [HISTORY.md](HISTORY.md#2026-12-31-the-sound-held-behin
 
 Recommendation ITU-R BT.1359-1 [1] puts the detectability thresholds for sound relative to picture at about 45 ms with the sound ahead and 125 ms with it behind, and the acceptability thresholds at about 90 and 185 ms. In this page's sign the detectability window is -45 to +125 ms.
 
-- In Chrome on Android through the headphone jack the current player sits well inside the detectability window. Firefox does too on the Zenfone; on the OnePlus 5T it is past the -45 ms limit (-61), by Firefox's own fault described above.
+- In Chrome on Android through the headphone jack the current player sits well inside the detectability window. Firefox does too on the Zenfone; on the OnePlus 5T it is past the -45 ms limit (-59), by Firefox's own fault described above.
 - In 360° the players before v1.7.6 are past the -45 ms limit, or within a few ms of it, on the iPhone (-46 to -52) and in Chrome on the Mac (-41 to -49); v1.7.6 is well inside on both. Shown flat, the iPhone is well inside.
 - Every run of the player since v1.3.14 in which sound reached the output is inside the acceptability window.
 
