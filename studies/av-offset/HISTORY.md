@@ -439,7 +439,9 @@ The offset in the 360° view, OnePlus 5T, Firefox 162, 60 Hz, runs of 240 s one 
 | rf99 | -57.5 ms (15.7) | 61 |
 | rf100 | -62.1 ms (17.6) | 61 |
 
-The difference is within the noise (standard error 3 ms), and rf99e had given -60.9 ms the evening before. The MacBook and the Zenfone have not been measured again with rf100.
+The difference is within the noise (standard error 3 ms), and rf99e had given -60.9 ms the evening before. The MacBook has not been measured again with rf100.
+
+On the Zenfone 9 at 120 Hz, Firefox 162, three runs of 40 s with rf100 gave -8.4, -2.4 and -11.4 ms, together -7.4 ms (15.9) over 30 flashes. rf99e had given -2.5 ms over 22 flashes the evening before; the difference is within the noise (standard error 4 ms).
 
 **Firefox on the Galaxy S25** (Android 17, Firefox 162, 120 Hz, through the Unitek M1204A USB-C adapter), three runs each:
 

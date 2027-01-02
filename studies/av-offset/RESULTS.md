@@ -69,7 +69,7 @@ Two things are left over there. The MacBook's own screen lights up one refresh l
 
 | Phone | Before | v1.7.6 |
 |---|---|---|
-| Zenfone 9, 120 Hz | -38.1 ms (20) | -2.5 ms (22) |
+| Zenfone 9, 120 Hz | -38.1 ms (20) | -7.4 ms (30) |
 | Zenfone 9, set to 60 Hz | | -9.0 ms (22) |
 | OnePlus 5T, 60 Hz | -48.5 ms (22) | -60.9 ms (61) |
 | Galaxy S25, 120 Hz, USB-C adapter | | +8.0 ms (33) |
