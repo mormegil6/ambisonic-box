@@ -516,6 +516,17 @@ The Zenfone 9 gains as well. Firefox 162, 360° view, 120 Hz, headphone jack, ru
 | rf102 | -4.5 ms (2.5) | 45 | 0 | 0 |
 | rf101 | -0.9 ms (7.0) | 45 | 2 | 4 |
 
+So does the Galaxy S25. Firefox 162, 360° view, 120 Hz, Unitek M1204A adapter, runs of 3 minutes in this order:
+
+| Run | Mean (spread) | Flashes | 15 ms or more late | 15 ms or more early | Flashes more than 25 ms too long or short |
+|---|---|---|---|---|---|
+| rf102 | +8.6 ms (4.7) | 46 | 0 | 0 | 0 |
+| rf101 | +14.2 ms (9.1) | 46 | 4 | 1 | 4 |
+| rf102 | +8.1 ms (6.2) | 46 | 0 | 0 | 0 |
+| rf101 | +16.2 ms (7.4) | 46 | 0 | 2 | 2 |
+
+Together rf102 reads +8.4 ms (5.5) over 92 flashes and rf101 +15.2 ms (8.3) over 92. Both include the adapter's own delay, 12 to 14 ms on the Zenfone. Why the mean also fell by about 7 ms has not been examined.
+
 On the OnePlus the spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone. The picture is still 15 ms or more late for 26 of the 230 flashes with rf102, and for 22 of the 138 with rf101. These are the drawings that reach the screen a refresh late, described above, and no copy can prevent that.
 
 Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
