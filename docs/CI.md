@@ -73,7 +73,9 @@ git push origin main                 # check it was accepted before going on
 git tag -a v1.0.0 -m v1.0.0
 git push origin v1.0.0               # the tag by name, never --tags
 # once ghcr-publish is green and, for the newest release, its pin commit is on main:
-./scripts/release-report.sh          # with the released images running and the demo loop on air
+# with the released images running and the demo loop on air; CW and DASHIF_IMAGE name the two validators built locally (scripts/check-standards.sh), without them their rows say SKIP:
+CW=.../cw.exe DASHIF_IMAGE=... ./scripts/release-report.sh
+# the notes link the report: https://github.com/mormegil6/ambisonic-box/releases/download/v1.0.0/standards-report-v1.0.0.md
 gh release create v1.0.0 --verify-tag --title v1.0.0 --notes-file notes.md scratch/release-report/standards-report-v1.0.0.md
 git pull --ff-only origin main
 ./scripts/set-version.sh 1.0.1-dev && git commit -am "Back to development on 1.0.1" && git push origin main
