@@ -65,13 +65,14 @@ The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minute
 
 Two things are left over there. The MacBook's own screen lights up one refresh later than macOS says, which the ASUS does not do; a small test program without any browser sees the same. At 120 Hz Chrome's own reported time is one more refresh early. Together that is the 17 ms between the two screens, and a page cannot tell which screen it is on, so the player does not correct it. And Safari's sound leaves the headphone jack 12 ms later than Safari says. Shown flat on the MacBook the sound is early, -32 ms in Safari and -40 in Chrome, because the browser's own picture comes late there and the player does not correct that.
 
-**Firefox on Android** (2027-01-01, Firefox 162, headphone jack, 360°). Before v1.7.6 Firefox played the sound through the video element, where the player could not hold it back. The number of flashes is in brackets. "Before", here and for Firefox on the Mac above, is a development build of v1.7.6 in which Firefox still played that way:
+**Firefox on Android** (2027-01-01 and 02, Firefox 162, 360°, headphone jack, on the S25 the Unitek USB-C adapter). Before v1.7.6 Firefox played the sound through the video element, where the player could not hold it back. The number of flashes is in brackets. "Before", here and for Firefox on the Mac above, is a development build of v1.7.6 in which Firefox still played that way:
 
 | Phone | Before | v1.7.6 |
 |---|---|---|
 | Zenfone 9, 120 Hz | -38.1 ms (20) | -2.5 ms (22) |
 | Zenfone 9, set to 60 Hz | | -9.0 ms (22) |
 | OnePlus 5T, 60 Hz | -48.5 ms (22) | -60.9 ms (61) |
+| Galaxy S25, 120 Hz, USB-C adapter | | +8.0 ms (33) |
 
 On the OnePlus the sound is still early, and the player cannot correct it. Firefox reports 80 ms from the page to the headphone jack there, and the recording shows 28. On Android 11 and older Firefox asks Android for the delay of music in general, which on this phone describes another output than the one Firefox plays on ([Mozilla 1612093](https://bugzilla.mozilla.org/show_bug.cgi?id=1612093)). The player from before read a little better only because its late picture hid part of the error.
 

@@ -441,6 +441,11 @@ The offset in the 360° view, OnePlus 5T, Firefox 162, 60 Hz, runs of 240 s one 
 
 The difference is within the noise (standard error 3 ms), and rf99e had given -60.9 ms the evening before. The MacBook and the Zenfone have not been measured again with rf100.
 
+**Firefox on the Galaxy S25** (Android 17, Firefox 162, 120 Hz, through the Unitek M1204A USB-C adapter), three runs each:
+
+- Timed apart, 14 flashes and beeps a run: the sound came 14.5, 11.7 and 14.8 ms after the time Firefox gives (medians). The same adapter added 12 to 14 ms on the Zenfone in Chrome. The light came 47.3, 38.8 and 38.6 ms after the drawing. The clock link over Wi-Fi was good to about 5 ms.
+- In the 360° view with rf100: +11.2, +7.1 and +5.8 ms, together +8.0 ms (17.5) over 33 flashes.
+
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
 - **Spread between runs, Part 1.** Within a run the ten pairs agree to about 2 ms in Chrome and Firefox (standard deviation 0 to 2 ms) and less well in Safari (up to 9 ms). Between runs they do not: outside Safari there is one run per cell, and single cells sit 20 to 30 ms from their neighbours for no reason this harness can name (Canary `live` at 18 ms, Canary with the empty edit skipped `trim` at 21 ms). Differences under about 30 ms between cells are not results. Safari's two runs near -60 ms are 40 to 50 ms from their neighbours and are described under Reading.
