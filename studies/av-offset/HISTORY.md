@@ -325,7 +325,7 @@ A third pair of runs on 2027-01-01, with the sensor still in place and the playe
 - 34 ms is the value of one phone. Another iPhone, or Safari on a Mac, may need another one.
 - No run drifts: a line through the pairs changes by at most 0.6 ms in 10 minutes.
 
-**Gaps in the long recordings.** From the evening of 2026-12-31 on, most of the 21-minute recordings of the Android phones have one to three places where 0.5 to 1.3 s of both light and sound is missing. Those recordings are written to the Pi's USB drive; the iPhone's are written to memory and have none. So the recorder probably lost them, which has not been shown. Light and sound are lost together, so the offsets of the other pairs are not touched. The recorder has had a buffer of 2 s since 12:47 on 2027-01-01.
+**Gaps in the long recordings.** From the evening of 2026-12-31 on, most of the 21-minute recordings of the Android phones have one to three places where 0.5 to 1.3 s of both light and sound is missing. Those recordings are written to the Pi's USB drive; the iPhone's are written to memory and have none. So the recorder probably lost them, which has not been shown. Light and sound are lost together, so the offsets of the other pairs are not touched. The recorder has had a buffer of 2 s since 12:47 on 2027-01-01. That was the cause: 18 such places in 16 recordings (293 minutes) before the change, none in 7 Android recordings (about 120 minutes) after it.
 
 ## 2027-01-01, evening: the original HOAST360, and v1.7.6 on a Mac
 
@@ -447,6 +447,32 @@ On the Zenfone 9 at 120 Hz, Firefox 162, three runs of 40 s with rf100 gave -8.4
 
 - Timed apart, 14 flashes and beeps a run: the sound came 14.5, 11.7 and 14.8 ms after the time Firefox gives (medians). The same adapter added 12 to 14 ms on the Zenfone in Chrome. The light came 47.3, 38.8 and 38.6 ms after the drawing. The clock link over Wi-Fi was good to about 5 ms.
 - In the 360° view with rf100: +11.2, +7.1 and +5.8 ms, together +8.0 ms (17.5) over 33 flashes.
+
+### The frames Firefox does not report
+
+Firefox runs `requestVideoFrameCallback` at most about 25 times a second, so of a 30 fps video one frame in six is never reported, and rf100 drew the one before it in its place. In rf101 the player works out from the reported frames when the next one is on, and copies it then. Zenfone 9, Firefox 162, 360° view, 120 Hz, headphone jack, runs of 5 minutes in the order rf100, rf101, rf101, rf100, and the final build last:
+
+| Run | Mean (spread) | Flashes | A frame late | A frame early |
+|---|---|---|---|---|
+| rf100 | -12.7 ms (14.6) | 75 | 20 | 0 |
+| rf101, trial | -3.2 ms (4.9) | 75 | 1 | 0 |
+| rf101, trial | -2.2 ms (7.7) | 75 | 0 | 4 |
+| rf100 | -14.4 ms (16.9) | 75 | 25 | 1 |
+| rf101, final | -2.4 ms (4.3) | 75 | 0 | 1 |
+
+Late and early are counted from the median of the run, 15 ms to either side. Together rf101 reads -2.6 ms (5.8) over 225 flashes and rf100 -13.6 ms (15.8) over 150.
+
+Longer runs of rf100 the same night, up to 21 minutes each:
+
+| Browser and view | Mean (spread) | Flashes |
+|---|---|---|
+| Chrome, 360° | +3.8 ms (5.2) | 307 |
+| Chrome, flat | +1.7 ms (10.0) | 307 |
+| Firefox, 360° | 0.0 ms (16.3), stopped after 18 minutes | 266 |
+| Firefox, 360° | -8.5 ms (15.1) | 308 |
+| Firefox, flat | -7.3 ms (5.0) | 308 |
+
+In the flat view in Chrome the first flash came about 42 ms early in 7 of 8 short runs, at 60 and at 120 Hz. The cause is not known.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
