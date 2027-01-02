@@ -8,6 +8,7 @@
 //          QS=<a=b&c=d> adds those options to the page address (QS=legacydpr renders the 360 view at pixel ratio 1)
 //          FLAT=1 shows the player's own <video> flat over the whole page and hides the WebGL sphere once playback has
 //          started, as the iPhone driver's --flat does; the sound path is unchanged, so 360 against flat isolates the picture
+//          FLAT_FIRST=1 does so before playback starts
 //        PROXY_MODULE=/path/to/server.mjs serves another player's page instead of ours (same interface as proxy.mjs)
 //        BUNDLE=/path/to/hoast360.bundle.js  BASE=https://stream.bmroz.eu
 //        LIVE=1 opens the live page of BASE instead of the clip; <clip> then only names the run's source
@@ -59,14 +60,16 @@ const FLAT_CSS = 'canvas{display:none!important} video{display:block!important;v
     await sleep(6000);
     // A real touch on the player gives the page its user gesture, which unmuted Web Audio needs on Android.
     const box = await p.evaluate(() => { const c = document.querySelector('canvas') || document.querySelector('video'); const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const flat = async () => console.log('flat:', await p.evaluate(css => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
+      const v = document.querySelector('video'), c = document.querySelector('canvas'), r = v.getBoundingClientRect();
+      return JSON.stringify({ video: [r.left, r.top, r.width, r.height], canvas: c ? getComputedStyle(c).display : null }); }, FLAT_CSS));
+    if (FLAT && process.env.FLAT_FIRST === '1') await flat();
     const s = await ctx.newCDPSession(p);
     await s.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [box] });
     await s.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const pl = await p.evaluate(() => Promise.race([document.querySelector('video').play().then(() => 'ok', e => 'play failed: ' + e), new Promise(r => setTimeout(() => r('play() did not settle in 5 s'), 5000))]));
     if (pl !== 'ok') errs.push(pl);
-    if (FLAT) console.log('flat:', await p.evaluate(css => { const st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
-      const v = document.querySelector('video'), c = document.querySelector('canvas'), r = v.getBoundingClientRect();
-      return JSON.stringify({ video: [r.left, r.top, r.width, r.height], canvas: c ? getComputedStyle(c).display : null }); }, FLAT_CSS));
+    if (FLAT && process.env.FLAT_FIRST !== '1') await flat();
     await sleep(8000);
     console.log('after 8 s:', await p.evaluate(() => { const v = document.querySelector('video'); const f = window.__hoastAudioFeed && window.__hoastAudioFeed();
       return JSON.stringify({ paused: v.paused, ct: +v.currentTime.toFixed(2), feed: f ? { state: f.state, renderReady: f.renderReady, decoded: f.decoded, outputLatencyMs: f.outputLatency, shiftMs: f.presentationShiftMs, ctxStates: f.ctxStates, scheduled: f.scheduled, aheadS: f.scheduledAheadSec } : null,

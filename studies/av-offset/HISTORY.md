@@ -507,7 +507,16 @@ On the rig, runs of 3 minutes on 2027-01-02. The first six alternated, and the v
 | rf102, final | -57.3 ms (7.3) | 46 | -74 | 0 |
 | rf102, final | -57.4 ms (8.7) | 46 | -78 | 1 |
 
-The spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone. The picture is still 15 ms or more late for 26 of the 230 flashes with rf102, and for 22 of the 138 with rf101. These are the drawings that reach the screen a refresh late, described above, and no copy can prevent that.
+The Zenfone 9 gains as well. Firefox 162, 360° view, 120 Hz, headphone jack, runs of 3 minutes in this order:
+
+| Run | Mean (spread) | Flashes | 15 ms or more early | Flashes more than 25 ms too long or short |
+|---|---|---|---|---|
+| rf102 | -2.4 ms (2.8) | 45 | 0 | 0 |
+| rf101 | -1.5 ms (8.8) | 45 | 3 | 4 |
+| rf102 | -4.5 ms (2.5) | 45 | 0 | 0 |
+| rf101 | -0.9 ms (7.0) | 45 | 2 | 4 |
+
+On the OnePlus the spread is smaller and the mean hardly moves, because most of it is the wrong delay Firefox reports on this phone. The picture is still 15 ms or more late for 26 of the 230 flashes with rf102, and for 22 of the 138 with rf101. These are the drawings that reach the screen a refresh late, described above, and no copy can prevent that.
 
 Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 
@@ -519,7 +528,14 @@ Longer runs of rf100 on the Zenfone the night before, up to 21 minutes each:
 | Firefox, 360° | -8.5 ms (15.1) | 308 |
 | Firefox, flat | -7.3 ms (5.0) | 308 |
 
-In the flat view in Chrome the first flash came about 42 ms early in 7 of 8 short runs, at 60 and at 120 Hz. The cause is not known.
+In the flat view in Chrome the first flash came about 42 ms early in 7 of 8 short runs, at 60 and at 120 Hz. The measurement caused it: `FLAT=1` switched to the flat view just after playback had started. On 2027-01-02 ten short runs did so again and ten switched before the start (`FLAT_FIRST=1`), in turn, rf102, 120 Hz:
+
+| Switch to the flat view | First flash | The other flashes, mean (spread) |
+|---|---|---|
+| after the start | +38 to +40 ms in 5 runs, +7 or +8 ms in 5 | +4.0 ms (9.4), 80 flashes |
+| before the start | -11 to -20 ms | +2.0 ms (9.1), 79 flashes |
+
+Short flat runs therefore need `FLAT_FIRST=1`. In long ones the first flash hardly counts.
 
 ## Limits of the entries of 2026-11-27 to 2026-12-13
 
