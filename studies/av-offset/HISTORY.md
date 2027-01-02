@@ -259,7 +259,7 @@ The 360° view takes about 32 ms longer. The rig agrees: in the same runs the 36
 
 Is the second part GPU load, from drawing at the phone's full pixel ratio (2.625) with antialiasing? Four more rounds (18:12 to 18:26, shuffled) played the 360° view at the phone's pixel ratio and at pixel ratio 1 (`?legacydpr`): -15.7, -26.8, -20.1 and -21.5 ms (mean -21.0) against -20.0, -16.2, -26.5 and -19.9 ms (mean -20.7). The same. Chrome's events were missing from those four traces, so this answer rests on the rig alone.
 
-So the delay is the path (canvas, then composition on the GPU, then one more refresh), not the amount drawn. At the time the player had no way to see when a canvas frame reaches the screen (`requestVideoFrameCallback` reports the video element's own path). Since player rf92 it has one in Chrome 145 and later: a small element painted together with the canvas is timed by the Element Timing API, whose `presentationTime` is when that drawing was shown. Other browsers report nothing about it, and there the player uses a fixed 50 ms, 44 ms in Safari. The rig runs of both sets are in `rig-results.tsv` (`opd-*`, `opdpr-*`); the analysis is [trace/canvas-chain.py](trace/canvas-chain.py).
+So the delay is the path (canvas, then composition on the GPU, then one more refresh), not the amount drawn. At the time the player had no way to see when a canvas frame reaches the screen (`requestVideoFrameCallback` reports the video element's own path). Since player rf92 it has one in Chrome 145 and later: a small element painted together with the canvas is timed by the Element Timing API, whose `presentationTime` is when that drawing was shown. Other browsers report nothing about it, and there rf92 used a fixed 50 ms, 44 ms in Safari. Later builds use other values, given under the dates below. The rig runs of both sets are in `rig-results.tsv` (`opd-*`, `opdpr-*`); the analysis is [trace/canvas-chain.py](trace/canvas-chain.py).
 
 ## 2026-12-31: the sound held behind the picture (the player for v1.7.6)
 
@@ -338,7 +338,7 @@ A third pair of runs on 2027-01-01, with the sensor still in place and the playe
 
 It plays the sound through the browser's own element and does not correct the offset. It cannot be compared on an iPhone, where Safari does not play the 16-channel Opus it needs.
 
-**A MacBook Pro (M3 Max, macOS 15.8.5)**, headphone jack into the Maya, runs of 30 to 40 s, all flashes of a kind pooled:
+**A MacBook Pro (M3 Max, macOS 15.8.5)**, headphone jack into the Maya, runs of 30 to 40 s, the flashes of a kind pooled. On the built-in screen rf97 was also recorded in a few single runs (`t0101`, `n0101`, `p0101` and `s0101` in `rig-results.tsv`). They are not in the table and would change its means by less than 1 ms:
 
 | Screen | Browser | View | Build | Mean (spread) | Flashes |
 |---|---|---|---|---|---|
@@ -349,7 +349,7 @@ It plays the sound through the browser's own element and does not correct the of
 | built-in, 120 Hz | Chrome 159 | 360° | rf97 | -18.7 ms (2.5) | 25 |
 | built-in, 120 Hz | Chrome 159 | 360° | 18 ms added | +1.2 ms (2.8) | 21 |
 | built-in, 120 Hz | Chrome 159 | flat | rf97 | -40.1 ms (10.1) | 24 |
-| ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | rf97 | -5.3 ms (8.0) | 21 |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | rf97 | -5.6 ms (7.4) | 28 |
 | ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | 18 ms added | +8.9 ms (9.1) | 7 |
 | ASUS VA24EQSB, 75 Hz | Chrome 159 | 360° | 10 ms added | +5.8 ms (8.2) | 21 |
 | ASUS VA24EQSB, 75 Hz | Safari 27.3.1 | 360° | rf97 | +20.5 ms | 21 |

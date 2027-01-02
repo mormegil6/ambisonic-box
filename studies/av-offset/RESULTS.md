@@ -48,7 +48,7 @@ In v1.7.6 the 360° view holds the sound 120 ms behind the video element and dra
 
 Later builds read the same on 2027-01-01: +0.2 ms in 360° and +3.1 ms flat on the OnePlus, +2.7 and +1.1 ms on the Zenfone (10 minutes each).
 
-Chrome reports when a drawing reaches the screen, and the player follows it. Safari does not, so a fixed 34 ms is used there. That value comes from one iPhone XS and also fits Safari on a Mac; other iPhones have not been measured.
+Chrome reports when a drawing reaches the screen, and the player follows it. Safari does not, so a fixed 34 ms is used there. That value comes from one iPhone XS; other iPhones have not been measured. On a MacBook's own screen it gives a good result too, but only because two errors there nearly cancel: the picture comes about 16 ms later than the 34 ms allow for, and Safari's sound comes 12 ms late.
 
 The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minutes on 2027-01-01, steady. About 12 ms of that is probably the adapter, going by what it added on the Zenfone. Flat, the S25 moves the picture by a whole video frame when its screen changes the refresh rate: the sound was 30 ms early at 30 Hz and mostly 38 ms late at 120 Hz. The page is not told, so the player cannot correct it yet.
 
@@ -61,11 +61,13 @@ The Galaxy S25, through its USB-C adapter, read +16.0 ms in 360° over 21 minute
 | MacBook Pro, built-in, 120 Hz | Chrome Canary 162 | | -20.1 ms (21) |
 | MacBook Pro, built-in, 120 Hz | Firefox 163 | -49.1 ms (21) | -12.4 ms (21) |
 | ASUS VA24EQSB, 75 Hz | Safari 27.3.1 | | +20.5 ms (21) |
-| ASUS VA24EQSB, 75 Hz | Chrome 159 | | -5.3 ms (21) |
+| ASUS VA24EQSB, 75 Hz | Chrome 159 | | -5.6 ms (28) |
+
+The first Firefox figure is a development build of v1.7.6 that still played Firefox's sound through the video element, as v1.7.5 did. The second is the build before the last change to Firefox's sound (rf99b), and the MacBook has not been measured again since.
 
 Two things are left over there. The MacBook's own screen lights up one refresh later than macOS says, which the ASUS does not do; a small test program without any browser sees the same. At 120 Hz Chrome's own reported time is one more refresh early. Together that is the 17 ms between the two screens, and a page cannot tell which screen it is on, so the player does not correct it. And Safari's sound leaves the headphone jack 12 ms later than Safari says. Shown flat on the MacBook the sound is early, -32 ms in Safari and -40 in Chrome, because the browser's own picture comes late there and the player does not correct that.
 
-**Firefox on Android** (2027-01-01 and 02, Firefox 162, 360°, headphone jack, on the S25 the Unitek USB-C adapter). Before v1.7.6 Firefox played the sound through the video element, where the player could not hold it back. The number of flashes is in brackets. "Before", here and for Firefox on the Mac above, is a development build of v1.7.6 in which Firefox still played that way:
+**Firefox on Android** (2027-01-01 and 02, Firefox 162, 360°, headphone jack, on the S25 the Unitek USB-C adapter). Before v1.7.6 Firefox played the sound through the video element, where the player could not hold it back. The number of flashes is in brackets. "Before" is again the development build that still played that way:
 
 | Phone | Before | v1.7.6 |
 |---|---|---|
